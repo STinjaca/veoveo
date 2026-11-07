@@ -122,6 +122,7 @@ docs/lp/                   # literate programming: 00-intro.md, fase-<n>.md, bui
 - `vision_node` en modo `mock`: lee detecciones desde un YAML para elegir objetos sin cámara ni nube.
 - Todo junto: `ros2 launch veoveo juego_sin_robot.launch.py` (args `speed`, `seed`, `autostart`). La sesión se inicia con `{cmd: start}` en `/veoveo/control`; `autostart:=true` es solo para pruebas. Los avisos de unmute van a `/veoveo/mic_event` y la confirmación del retiro es `{cmd: retirado}` en `/veoveo/control`.
 - Prueba de cierre de la fase 4, reproducible: `make cierre-fase4` (`scripts/cierre_fase4.py`).
+- Registro: `event_logger` escribe `logs/<sesion>.jsonl` (en el contenedor, `logs/` del repo). Prueba de cierre de la fase 7a: `make cierre-fase7a`.
 
 ## Entorno de desarrollo aislado
 
@@ -223,7 +224,7 @@ Cada fase termina con una prueba. Las marcadas con 🤖 necesitan a Orion.
 | # | Fase | Sin robot (ahora) | Prueba de cierre en Orion | Estado |
 |---|---|---|---|---|
 | 4 | `game_manager` + juez | FSM y juez con pytest; 8 rondas con `fake_renderer` y asr manual (`make cierre-fase4`) | — | **cerrada** (tag `fase-4`; capítulo `docs/lp/fase-4.md`) |
-| 7a | `event_logger` | JSONL con todos los tipos de evento | — | pendiente |
+| 7a | `event_logger` | JSONL con todos los tipos de evento (`make cierre-fase7a`) | — | **terminada** (capítulo `docs/lp/fase-7a.md`; merge y tag `fase-7a` pendientes; `latencia` queda para la fase 5) |
 | 6 | Consola + rosbridge | Vistas de tallerista y operador contra `fake_renderer` | Pausar, corregir veredicto y vetar pista en plena ronda | pendiente |
 | 5 | `mic_client` + Whisper | Con cualquier micrófono: latencia STT y WER con frases de prueba. Requisitos de la fase 4: `/veoveo/mic_event` unmute, `turn_id` del turno abierto y respetar `{turn_id, cerrar: true}` (`docs/lp/fase-4.md` § Estado) | Latencia de mute a voz con el micrófono real | pendiente |
 | 3 🤖 | Renderer: `look_at`, `wait`, `plan_done` | Código y tests con publishers mockeados | Coro + pista + revelar sin frases pisadas | pendiente |

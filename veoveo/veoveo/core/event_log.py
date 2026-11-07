@@ -34,10 +34,12 @@ INVALIDOS = '_invalidos'
 _NOMBRE_SEGURO = re.compile(r'[^A-Za-z0-9_.-]+')
 
 
+# [lp:nombre-archivo]
 def nombre_archivo(sesion) -> str:
     """Nombre de archivo seguro para una sesión (sin rutas ni caracteres raros)."""
     limpio = _NOMBRE_SEGURO.sub('_', str(sesion)).strip('._')
     return limpio or 'sin_sesion'
+# [/lp]
 
 
 def ahora_iso() -> str:
@@ -57,13 +59,16 @@ class EventLog:
     def ruta(self, sesion) -> Path:
         return self.dir / f'{nombre_archivo(sesion)}.jsonl'
 
+    # [lp:abrir-append]
     def _archivo(self, nombre: str):
         f = self._archivos.get(nombre)
         if f is None:
             f = open(self.dir / f'{nombre}.jsonl', 'a', encoding='utf-8')
             self._archivos[nombre] = f
         return f
+    # [/lp]
 
+    # [lp:escribir-linea]
     def _escribir(self, nombre: str, obj: dict):
         f = self._archivo(nombre)
         f.write(json.dumps(obj, ensure_ascii=False) + '\n')
@@ -71,7 +76,9 @@ class EventLog:
         if self.fsync:
             os.fsync(f.fileno())
         self.escritos += 1
+    # [/lp]
 
+    # [lp:write]
     def write(self, evento: dict) -> list:
         """Escribe un evento. Devuelve las advertencias de ese evento (lista vacía si está bien)."""
         avisos = []
@@ -87,7 +94,9 @@ class EventLog:
         self._escribir(nombre_archivo(evento.get('sesion', '')), evento)
         self.advertencias.extend(avisos)
         return avisos
+    # [/lp]
 
+    # [lp:write-raw]
     def write_raw(self, data: str) -> Optional[list]:
         """Escribe un mensaje crudo de /veoveo/events. Si no es un objeto JSON, va a _invalidos."""
         try:
@@ -99,6 +108,7 @@ class EventLog:
             self.advertencias.append('mensaje que no es un objeto JSON')
             return ['mensaje que no es un objeto JSON']
         return self.write(evento)
+    # [/lp]
 
     def close(self):
         for f in self._archivos.values():

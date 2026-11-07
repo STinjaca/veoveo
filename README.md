@@ -47,9 +47,10 @@ make ros-test    # colcon build + test en el contenedor
 make ros-shell   # shell en el contenedor
 make ros-clean   # borra solo contenedores, red y volúmenes veoveo_*
 make cierre-fase4  # sesión completa sin robot (9 rondas) y verificación de eventos
+make cierre-fase7a # la misma sesión, verificando el JSONL del event_logger
 ```
 
-Para jugar a mano sin robot: `make ros-shell` y, dentro, `ros2 launch veoveo juego_sin_robot.launch.py` (game_manager, vision_node mock y fake_renderer), y se inicia la sesión con `ros2 topic pub --once /veoveo/control std_msgs/msg/String "{data: '{\"cmd\": \"start\"}'}"`.
+Para jugar a mano sin robot: `make ros-shell` y, dentro, `ros2 launch veoveo juego_sin_robot.launch.py` (event_logger, game_manager, vision_node mock y fake_renderer; los eventos quedan en `logs/<sesion>.jsonl`), y se inicia la sesión con `ros2 topic pub --once /veoveo/control std_msgs/msg/String "{data: '{\"cmd\": \"start\"}'}"`.
 
 El entorno usa un proyecto compose propio (`docker/compose.yaml`, `name: veoveo`), volúmenes `veoveo_build`, `veoveo_install` y `veoveo_log`, un `ROS_DOMAIN_ID` propio (17 por defecto) y ningún puerto publicado. Nunca toca contenedores, volúmenes ni el `build/`, `install/` y `log/` de otros proyectos. rosbridge se publica aparte con `make ros-bridge`.
 

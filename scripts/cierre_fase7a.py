@@ -54,6 +54,7 @@ def main() -> int:
     fallos = []
     flush_ok = []
 
+    # [lp:flush-check]
     def al_retirar(ronda):
         # La sesión sigue en curso: la ronda recién retirada ya debe estar en disco.
         # Margen de 2 s porque el logger es otro proceso.
@@ -66,6 +67,7 @@ def main() -> int:
                 return
             time.sleep(0.05)
         fallos.append(f'ronda {ronda}: no estaba en el archivo del logger al retirar (¿flush?)')
+    # [/lp]
 
     arnes, fallos_sesion, dur, session = correr_sesion(out, 4, str(logs_dir), al_retirar)
     fallos += [f'sesión: {f}' for f in fallos_sesion]

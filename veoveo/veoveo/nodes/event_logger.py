@@ -33,6 +33,7 @@ class EventLogger(Node):
         self.create_subscription(String, '/veoveo/events', self._on_event, 1000)
         self.get_logger().info(f'Registrando /veoveo/events en {os.path.abspath(logs_dir)}')
 
+    # [lp:logger-on-event]
     def _on_event(self, msg: String):
         try:
             avisos = self.log.write_raw(msg.data)
@@ -41,6 +42,7 @@ class EventLogger(Node):
             return
         for a in avisos or []:
             self.get_logger().warning(f'{a}: {msg.data[:200]}')
+    # [/lp]
 
     def destroy_node(self):
         self.log.close()

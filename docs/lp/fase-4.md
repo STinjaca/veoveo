@@ -184,7 +184,7 @@ La verificación revisa los campos comunes y el `ts` de cada evento, la condici�
 
 - Tiempos reales del robot: `fake_renderer` estima la duración y en la prueba corre en modo inmediato.
 - Los 3,5 min de punta a punta: están probados en la máquina de estados con reloj falso, no en la prueba de cierre.
-- `repeat`, `fix_transcript`, `no_record` y el vencimiento de `Detect` solo se prueban en la máquina de estados o no se prueban (el vencimiento de `Detect` en el nodo).
+- `repeat` y `no_record` solo se prueban en la máquina de estados; el vencimiento de `Detect` en el nodo no se prueba. (`fix_transcript` entró a la prueba de cierre en la fase 7a.)
 - No hay tests unitarios de los nodos; se prueban a través de la prueba de cierre.
 - RNF1 (latencia de mute a voz): necesita el micrófono real (fase 5).
 

@@ -103,10 +103,12 @@ Sin acceso al robot ni a Vertex AI, primero se avanzan las fases que no los nece
 
 | Término | Significado |
 |---|---|
+| *Append* | Modo de apertura de un archivo que escribe al final sin borrar lo que ya tenía |
 | Condición V / F | Las dos condiciones del estudio: Visión (pistas 1 y 2 generadas por la cámara) y Ficha (pistas del catálogo). P es la ronda de práctica |
 | colcon | Herramienta que compila y prueba los paquetes de un workspace ROS 2 |
 | DDS (*Data Distribution Service*) | Middleware de publicación y suscripción sobre el que corre ROS 2. Los nodos se descubren dentro del mismo `ROS_DOMAIN_ID` |
 | Efecto | Lo que la máquina de estados le pide al nodo que haga: publicar un plan, abrir un turno, registrar un evento |
+| *Flush* / *fsync* | Vaciar el buffer del programa hacia el sistema operativo / forzar que el sistema operativo lo escriba en el disco |
 | FSM (*finite state machine*) | Máquina de estados finitos. En el texto se dice "máquina de estados"; FSM queda para nombres de código (`fsm.py`, `SessionFSM`) |
 | JSON (*JavaScript Object Notation*) | Formato de texto para datos estructurados. Los tópicos de veoveo llevan JSON dentro de `std_msgs/String` |
 | JSONL (*JSON Lines*) | Un objeto JSON por línea. Es el formato del registro de eventos |
@@ -123,4 +125,5 @@ Sin acceso al robot ni a Vertex AI, primero se avanzan las fases que no los nece
 | STT (*speech-to-text*) | Paso de voz a texto. En veoveo lo hace Whisper, localmente en el Mac |
 | Tiempo activo | Tiempo de reloj menos las pausas. Con él se miden los 3,5 min de la ronda y los 30 s sin unmute |
 | Unmute / mute | Activar y silenciar el micrófono de mano; marcan el inicio y el fin de un intento |
+| UTF-8 | Codificación de texto que admite tildes, eñes y signos como ¿ y ¡ |
 | YAML (*YAML Ain't Markup Language*) | Formato de configuración legible. Todo lo que cambia entre sesiones va en archivos YAML |
