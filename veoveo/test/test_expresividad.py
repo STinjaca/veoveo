@@ -81,12 +81,15 @@ def jugar(catalog, condicion, seed=3, rondas=2):
     return planes
 
 
+# [lp:regla-vf]
 def sin_textos(plan):
     """La forma de un plan sin lo que se dice: tipo y acciones con sus parámetros."""
     return (plan['meta']['tipo'],
             [{k: v for k, v in a.items() if k != 'text'} for a in plan['actions']])
+# [/lp]
 
 
+# [lp:regla-mirada]
 def violaciones_de_mirada(planes, calibracion):
     """Planes anteriores a Revelar que miran o señalan el objeto de la ronda."""
     malas = []
@@ -101,6 +104,7 @@ def violaciones_de_mirada(planes, calibracion):
                     mirar['yaw'], mirar['pitch']):
                 malas.append((ronda, plan['meta']['tipo'], 'look_at al objeto'))
     return malas
+# [/lp]
 
 
 # --- Regla 1 --------------------------------------------------------------------

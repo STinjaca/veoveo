@@ -162,7 +162,8 @@ class GameManager(Node):
                                    resultado=resultado, juez_llm={'ok': llm_ok, 'detalle': llm_det},
                                    vision={'ok': vision_ok, 'detalle': vision_det})]
         if resultado == 'fallo' or not vision_ok:
-            efectos.append(Alerta(f'Verificación previa: juez LLM: {llm_det}; visión: {vision_det}. '
+            efectos.append(Alerta(f'Verificación previa: juez LLM: {llm_det}; '
+                                  f'visión: {vision_det}. '
                                   'La sesión puede iniciar en modo degradado.'))
         return efectos
     # [/lp]

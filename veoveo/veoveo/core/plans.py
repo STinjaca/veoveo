@@ -178,14 +178,18 @@ class PlanBuilder:
         # Gesto abierto hacia la clase; nunca señala a un estudiante. Luego espera respirando.
         return [animation('anuncio'), say(prefijo + anuncio), breathing(True)]
 
+    # [lp:plan-escuchando]
     def _escuchando(self, d: dict) -> list:
         """Unmute: inclina la cabeza hacia la clase y pone los ojos en color de escucha."""
         return [breathing(False), *look_at(_pose_escucha(self.cal), t=0.5), leds(LED_ESCUCHA)]
+    # [/lp]
 
+    # [lp:plan-pensando]
     def _pensando(self, d: dict) -> list:
         """Mute: ojos girando mientras el juez decide; disimula su latencia."""
         frase = [say(d['frase'])] if d.get('frase') else []
         return [eyes_spin(), *frase, breathing(True)]
+    # [/lp]
 
     # [lp:plan-revelar]
     def _revelar(self, d: dict) -> list:

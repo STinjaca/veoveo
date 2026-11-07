@@ -97,6 +97,7 @@ class MockJudgeLLM(JudgeLLM):
         self.falla = falla
         self.lento_s = lento_s
 
+    # [lp:mock-resolve]
     def resolve(self, text, target_id, candidates):
         if self.falla == 'error':
             raise ConnectionError('falla simulada del LLM')
@@ -110,6 +111,7 @@ class MockJudgeLLM(JudgeLLM):
         crudo = json.dumps({'objeto': objeto, 'ambiguo': ambiguo, 'reaccion': reaccion},
                            ensure_ascii=False)
         return parse_respuesta(crudo)
+    # [/lp]
 
     def preflight(self):
         return True, 'omitido: proveedor mock'

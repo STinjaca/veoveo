@@ -228,6 +228,7 @@ Cada fase termina con una prueba. Las marcadas con 🤖 necesitan a Orion.
 | # | Fase | Sin robot (ahora) | Prueba de cierre en Orion | Estado |
 |---|---|---|---|---|
 | 4 | `game_manager` + juez | FSM y juez con pytest; 8 rondas con `fake_renderer` y asr manual (`make cierre-fase4`) | — | **cerrada** (tag `fase-4`; capítulo `docs/lp/fase-4.md`) |
+| 4b | Juez LLM-first, resiliencia y expresividad | Juez con mock del LLM, fallas inyectadas, reglas de expresividad con pytest; cierres con ambigüedad, LLM caído y visión caída | — | **terminada** (capítulo `docs/lp/fase-4b.md`; merge y tag `fase-4b` pendientes) |
 | 7a | `event_logger` | JSONL con todos los tipos de evento (`make cierre-fase7a`) | — | **cerrada** (tag `fase-7a`; capítulo `docs/lp/fase-7a.md`; `latencia` la emite el `game_manager`, pendiente de la fase 5) |
 | 6 | Consola + rosbridge | Vistas de tallerista y operador contra `fake_renderer` | Pausar, corregir veredicto y vetar pista en plena ronda | pendiente |
 | 5 | `mic_client` + Whisper | Con cualquier micrófono: latencia STT y WER con frases de prueba. Requisitos de las fases 4 y 4b: `/veoveo/mic_event` unmute y mute (antes de transcribir), `turn_id` del turno abierto y respetar `{turn_id, cerrar: true}` (`docs/lp/fase-4b.md` § Requisitos para el `mic_client`) | Latencia de mute a voz con el micrófono real | pendiente |

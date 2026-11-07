@@ -218,7 +218,8 @@ def jugar(h: Harness):
     h.spin_for(1.0)
     h.control('resume')
     h.intentar(t, FALLO)
-    h.evento(lambda e: e['tipo'] == 'veredicto' and e['ronda'] == 8, 10, 'el veredicto de la ronda 8')
+    h.evento(lambda e: e['tipo'] == 'veredicto' and e['ronda'] == 8, 10,
+             'el veredicto de la ronda 8')
     h.control('fix_transcript', texto='no sé, ¿un trapo?')    # sigue siendo fallo
     h.fallar_y_seguir(2)
     t = h.turno()

@@ -107,21 +107,26 @@ Sin acceso al robot ni a Vertex AI, primero se avanzan las fases que no los nece
 | Condición V / F | Las dos condiciones del estudio: Visión (pistas 1 y 2 generadas por la cámara) y Ficha (pistas del catálogo). P es la ronda de práctica |
 | colcon | Herramienta que compila y prueba los paquetes de un workspace ROS 2 |
 | DDS (*Data Distribution Service*) | Middleware de publicación y suscripción sobre el que corre ROS 2. Los nodos se descubren dentro del mismo `ROS_DOMAIN_ID` |
+| Determinista (juez) | El juez sin LLM: comandos, coincidencia exacta y similitud de cadenas. Corre en paralelo con el LLM y es su respaldo |
 | Efecto | Lo que la máquina de estados le pide al nodo que haga: publicar un plan, abrir un turno, registrar un evento |
 | *Flush* / *fsync* | Vaciar el buffer del programa hacia el sistema operativo / forzar que el sistema operativo lo escriba en el disco |
 | FSM (*finite state machine*) | Máquina de estados finitos. En el texto se dice "máquina de estados"; FSM queda para nombres de código (`fsm.py`, `SessionFSM`) |
+| Hilo (*thread*) | Ejecución en paralelo dentro de un mismo proceso. El juez llama al LLM en un hilo mientras calcula el determinista |
 | JSON (*JavaScript Object Notation*) | Formato de texto para datos estructurados. Los tópicos de veoveo llevan JSON dentro de `std_msgs/String` |
 | JSONL (*JSON Lines*) | Un objeto JSON por línea. Es el formato del registro de eventos |
 | LED | Diodo emisor de luz; aquí, los ojos del robot |
 | LLM (*large language model*) | Modelo de lenguaje grande. En veoveo solo desempata el juez, restringido a los ids del catálogo |
 | Mock | Implementación falsa de un proveedor, para trabajar sin cámara, sin red o sin robot |
 | NAOqi | Sistema del robot NAO que expone voz, motores, cámara y LED |
+| Modo degradado | Lo que pasa cuando la red falla: decide el juez determinista, las frases salen del banco y la visión se reemplaza por la calibración. Los eventos llevan `degradado: true` |
 | Nodo, tópico, servicio | Proceso de ROS 2; canal de publicación y suscripción; llamada con petición y respuesta |
 | Plan | Lista de acciones del robot (`say`, `look_at`, `point_at`, `set_leds`, `wait`) que ejecuta el `behavior_renderer` |
+| Preflight | Verificación de la conexión antes de iniciar la sesión. Avisa si algo falla, pero no bloquea |
 | QoS (*quality of service*) | Política de entrega de un tópico en ROS 2. `/veoveo/state` usa *transient local*: quien se suscribe tarde recibe el último estado |
 | RF / RNF | Requisito funcional / requisito no funcional, numerados en `docs/diseno.md` § Requisitos |
 | ROS 2 (*Robot Operating System 2*) | Marco de software para robots: nodos que se comunican por tópicos y servicios |
 | rosbridge | Puente WebSocket entre ROS 2 y programas fuera de ROS, como la consola web y el `mic_client` |
+| Semilla | Número que fija una secuencia de elecciones al azar, para poder repetirla. Se registra en los eventos |
 | STT (*speech-to-text*) | Paso de voz a texto. En veoveo lo hace Whisper, localmente en el Mac |
 | Tiempo activo | Tiempo de reloj menos las pausas. Con él se miden los 3,5 min de la ronda y los 30 s sin unmute |
 | Unmute / mute | Activar y silenciar el micrófono de mano; marcan el inicio y el fin de un intento |

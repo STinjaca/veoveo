@@ -87,6 +87,7 @@ class Reacciones:
         self.filtro = filtro
         self.banco = banco
 
+    # [lp:reacciones-para]
     def para(self, momento: str, texto_llm: Optional[str] = None, **fmt) -> dict:
         """Devuelve los campos del evento reaccion: texto, fuente, filtrada, momento,
         y para el banco, semilla e índice de la frase."""
@@ -101,3 +102,4 @@ class Reacciones:
         return {'texto': texto, 'fuente': FUENTE_BANCO, 'filtrada': filtrada,
                 'momento': momento, 'motivo_filtro': motivo,
                 'semilla': self.banco.semilla, 'indice': indice}
+    # [/lp]

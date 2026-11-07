@@ -505,6 +505,7 @@ class SessionFSM:
 
     # -------------------------------------------------------- intentos
 
+    # [lp:mic-unmute]
     def unmute(self, turn_id: str) -> list:
         """Empezó un intento: se cancela la espera de 30 s y el robot se pone a escuchar."""
         if self.estado == ESPERA_INTENTO and self._escuchando and turn_id == self.turn_id:
@@ -512,7 +513,9 @@ class SessionFSM:
             self._deadline_unmute = None
             return self._salida([self._plan('escuchando', avanza=False)])
         return []
+    # [/lp]
 
+    # [lp:mic-mute]
     def mute(self, turn_id: str) -> list:
         """Terminó el intento (antes de transcribir): el robot "piensa" mientras llegan
         la transcripción y el juez."""
@@ -520,6 +523,7 @@ class SessionFSM:
             efectos, frase = self._reaccion('escuchando')
             return self._salida(efectos + [self._plan('pensando', avanza=False, frase=frase)])
         return []
+    # [/lp]
 
     # [lp:asr]
     def asr(self, turn_id: str, text: str, **extra) -> list:
