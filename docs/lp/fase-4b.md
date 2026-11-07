@@ -2,17 +2,17 @@
 
 ## Qué resuelve
 
-La fase 4b cambia tres cosas del juego que dejó la fase 4:
+La fase 4b cubre tres piezas del juego:
 
-- **El juez:** ahora decide un modelo de lenguaje grande (LLM, *large language model*), que entiende negaciones, descripciones y dudas.
-- **La red:** el sistema depende de internet, pero una falla de red nunca detiene la ronda.
-- **El robot:** gana expresividad (gestos, ojos, respiración y reacciones habladas) sin contaminar el estudio.
+- **El juez de intentos:** decide un LLM, que entiende negaciones, descripciones y dudas; un juez determinista corre en paralelo como medida de acuerdo y como respaldo.
+- **La resiliencia:** el sistema depende de internet, pero una falla de red nunca detiene la ronda.
+- **La expresividad:** gestos, ojos, respiración y reacciones habladas, sin contaminar el estudio.
 
 Los requisitos funcionales (RF) y no funcionales (RNF) son los de `docs/diseno.md` § Requisitos.
 
 | Requisito | Qué cubre esta fase |
 |---|---|
-| RF7 | Juez LLM-first: comandos deterministas, luego el LLM; el juez determinista en paralelo |
+| RF7 | Juicio de cada intento: comandos deterministas, luego el LLM; el juez determinista en paralelo |
 | RNF1 | La reacción sale en la misma llamada del juez; el robot "piensa" mientras tanto |
 | RNF3 | LLM caído: decide el determinista y la reacción sale del banco. Visión caída: elección por calibración y pistas de ficha. Todo queda degradado, marcado y alertado |
 
@@ -27,11 +27,14 @@ El contrato está en el diseño; aquí no se repite:
 
 | Decisión | Por qué |
 |---|---|
-| El juez determinista (comandos, exacto y similitud) se separó en `core/determinista.py` | Lo usan el juez (en paralelo y como respaldo) y el mock del LLM, que lo simula |
+| El juez determinista (comandos, exacto y similitud) vive en `core/determinista.py`, aparte del juez | Lo usan el juez (en paralelo y como respaldo) y el mock del LLM, que lo simula |
+| El intento y los términos del catálogo pasan por la misma normalización; las muletillas se quitan como secuencias de palabras, no como subcadenas | Las dos partes se comparan igual, y palabras como "elefante" no se rompen al quitar "el" |
+| La similitud compara ventanas del intento del mismo número de palabras que cada término | "es la tasa grande" encuentra "taza" sin que las otras palabras bajen el puntaje |
+| Si el determinista encuentra varios objetos exactos, gana el que termina más tarde en la frase, y la lista queda en `mencionados` | Como respaldo, "la taza, no, la pelota" es pelota; el mock usa la lista para simular un ambiguo |
 | El LLM corre en un hilo (`ThreadPoolExecutor`) mientras se calcula el determinista; se espera `juez.llm_timeout_s` | El respaldo queda listo sin sumar latencia. Una llamada vencida sigue en su hilo hasta terminar y se descarta |
 | La llamada al juez bloquea el callback del nodo hasta `llm_timeout_s` (2 s) | Mantiene la máquina de estados de un solo hilo. Mientras tanto el robot ya está "pensando" (plan de `mute`) |
 | Una respuesta del LLM con un id fuera del catálogo o sin la forma JSON pedida cuenta como falla del LLM | El respaldo es el mismo para la red caída y para una respuesta inservible |
-| Sin coincidencia exacta ni por similitud, el respaldo da `fallo` con método `determinista` | El diseño no tenía un método para ese caso (va en la lista de cambios) |
+| Sin coincidencia exacta ni por similitud, el respaldo da `fallo` con método `determinista` | En el registro se distingue un fallo sin ninguna coincidencia de uno por coincidencia exacta o por similitud |
 | `MockJudgeLLM` decide con el determinista, marca `ambiguo` si se nombra exactamente más de un objeto y reacciona con el banco; inyecta fallas `error` y `lento` | Tests y cierres funcionan sin red y ejercitan el respaldo |
 | Las fallas del mock se cambian en caliente con parámetros: `mock_llm_falla` (`game_manager`) y `mock_falla` (`vision_node`) | La prueba de cierre degrada rondas concretas sin reiniciar nada. Solo aplican con `provider: mock` |
 | Si la visión falla en una zona, se suman como candidatos los objetos que la calibración ubica en esa zona | Elección por calibración aunque falle solo parte del barrido; `eleccion.metodo` lo registra |
@@ -71,13 +74,25 @@ El renderer usará estas interfaces del bringup (`namespace: nao`):
 
 ### El juez
 
-El veredicto ahora puede ser `ambiguo` y lleva las marcas de degradación. El juicio completo trae además la frase del LLM y los campos del evento `juez_llm`:
+Antes de comparar, el intento y los términos del catálogo pasan por la misma normalización:
+
+<<<veoveo/veoveo/core/text.py#normalize>>>
+
+El veredicto puede ser `ambiguo` y lleva las marcas de degradación. El juicio completo trae además la frase del LLM y los campos del evento `juez_llm`:
 
 <<<veoveo/veoveo/core/judge.py#verdict>>>
 
 Los comandos se resuelven antes que nada, sin LLM:
 
 <<<veoveo/veoveo/core/determinista.py#comandos>>>
+
+El determinista busca la coincidencia exacta contra todo el catálogo y, si no la hay, la similitud por ventanas:
+
+<<<veoveo/veoveo/core/determinista.py#exacto>>>
+
+<<<veoveo/veoveo/core/text.py#levenshtein>>>
+
+<<<veoveo/veoveo/core/determinista.py#similitud>>>
 
 El LLM corre en otro hilo mientras se calcula el determinista:
 
@@ -135,14 +150,14 @@ El `unmute` pone al robot a escuchar y el `mute` lo pone a pensar mientras llega
 
 ## Cómo se prueba
 
-`make test` corre 192 tests de `pytest` en el host. Los nuevos o reescritos en esta fase:
+`make test` corre los tests de `pytest` en el host. Los que cubren esta fase:
 
-| Archivo | Tests | Qué cubre |
-|---|---|---|
-| `test_judge.py` | 48 | Comandos sin LLM, el LLM decide (incluida la negación), determinista registrado, respaldo por error, timeout, id inválido y JSON inválido, y el mock |
-| `test_fsm.py` | 55 | Además de lo de la fase 4: resiliencia (LLM y visión), ambiguo, reacciones (LLM, filtrada, banco, timeout) y `juez_llm` al corregir una transcripción |
-| `test_reacciones.py` | 22 | Filtro (nombres, sinónimos, colores con género y número, formas, materiales, letras, largo), todo el banco pasa el filtro, semilla reproducible |
-| `test_expresividad.py` | 6 | Las dos reglas del diseño sobre sesiones completas en V y F, barrido incluido |
+| Archivo | Qué cubre |
+|---|---|
+| `test_judge.py` | Normalización, comandos sin LLM, el LLM decide (incluida la negación), determinista registrado (exacto, similitud, último mencionado), respaldo por error, timeout, id inválido y JSON inválido, y el mock con el catálogo real |
+| `test_fsm.py` | Resiliencia (LLM y visión), ambiguo, reacciones (LLM, filtrada, banco, timeout) y `juez_llm` al corregir una transcripción |
+| `test_reacciones.py` | Filtro (nombres, sinónimos, colores con género y número, formas, materiales, letras, largo), todo el banco pasa el filtro, semilla reproducible |
+| `test_expresividad.py` | Las dos reglas del diseño sobre sesiones completas en V y F, barrido incluido |
 
 Las dos reglas de expresividad se verifican sobre todos los planes. Para la primera se compara la forma de los planes sin el texto; el test también exige que lo dicho sí cambie entre V y F, para que la comparación tenga sentido:
 
@@ -152,9 +167,9 @@ Para la segunda, ningún plan anterior a Revelar puede señalar ni mirar la pose
 
 <<<veoveo/test/test_expresividad.py#regla-mirada>>>
 
-La primera regla se validó metiendo a propósito una animación que dependía del texto de la pista, y el test falló. Antes de forzar pistas de visión distintas de la ficha, esa mutación pasaba sin detectarse.
+El test de la primera regla detecta una expresividad que dependa de la condición: con una animación que depende del texto de la pista, falla. Por eso la sesión en V usa pistas de visión distintas de la ficha.
 
-Las **pruebas de cierre** (`make cierre-fase4` y `make cierre-fase7a`) juegan ahora:
+Las **pruebas de cierre** (`make cierre-fase4` y `make cierre-fase7a`) juegan:
 
 - **Intentos:** cada uno con `unmute`, `mute` y `asr`.
 - **Ronda 1:** un intento ambiguo.
@@ -166,7 +181,7 @@ Verifican además el preflight omitido, un `juez_llm` por intento juzgado y que 
 **Lo que no cubre:**
 
 - El proveedor `genai` (fase 2): no hay pruebas contra Gemini real ni de su latencia.
-- La medición de `latencia`: el `game_manager` aún no la emite, porque el renderer no reporta el inicio del habla (va en la lista de cambios al diseño).
+- La medición de `latencia`: el `game_manager` no la emite, porque falta que el renderer reporte el inicio del habla.
 - La interfaz real de SinfonIA: los nombres de las animaciones y el giro de ojos se verifican en Orion (fase 3).
 
 ## Estado
@@ -187,7 +202,7 @@ Verifican además el preflight omitido, un `juez_llm` por intento juzgado y que 
 
 ## Requisitos para el `mic_client` (fase 5)
 
-El `mic_client` todavía no existe. Desde esta fase, el `game_manager` depende de que cumpla estos requisitos:
+El `game_manager` depende de que el `mic_client` (fase 5) cumpla estos requisitos:
 
 1. Al empezar a grabar, publicar `{turn_id, evento: "unmute"}` en `/veoveo/mic_event`. Sin ese aviso, cada turno vence a los 30 s y cuenta como intento fallido.
 2. Al terminar de grabar, publicar `{turn_id, evento: "mute"}` en `/veoveo/mic_event` **antes de transcribir**. Con ese aviso el robot pasa a "pensando" (ojos girando y una frase corta) mientras llegan la transcripción y el juez. Además, el `game_manager` mide la `latencia` (RNF1) desde la llegada de este mensaje, con el reloj del contenedor.

@@ -65,26 +65,24 @@ El nodo es una sola función. Un error de disco (lleno, sin permisos) se reporta
 La **prueba de cierre** es `make cierre-fase7a` (`scripts/cierre_fase7a.py`). Juega la misma sesión que la prueba de la fase 4, con el `event_logger` escribiendo en un directorio nuevo, y verifica el archivo que dejó el logger:
 
 - Cada línea es un objeto JSON y no hubo mensajes inválidos.
-- Trae los mismos eventos, en el mismo orden, que recibió el arnés de la prueba: no se pierde ni se duplica nada (186 eventos).
-- Pasan todas las verificaciones de la fase 4, ahora sobre el archivo del logger.
-- Están todos los tipos de la tabla del diseño menos `latencia`, que todavía nadie emite.
+- Trae los mismos eventos, en el mismo orden, que recibió el arnés de la prueba: no se pierde ni se duplica nada.
+- Pasan todas las verificaciones de la prueba de la fase 4, sobre el archivo del logger.
+- Están todos los tipos de la tabla del diseño menos `latencia`, que no emite ningún nodo.
 - Flush: después de retirar cada objeto, con la sesión todavía en curso, la ronda ya está en el archivo:
 
 <<<scripts/cierre_fase7a.py#flush-check>>>
 
-Esta última comprobación se validó quitando el `flush` y el `fsync` a propósito: la prueba falla en 7 de las 9 rondas (las otras 2 pasan porque el buffer se llenó justo antes).
-
-Para cubrir `transcripcion_corregida`, la ronda 8 de la prueba de la fase 4 ahora incluye una corrección de transcripción que no cambia el veredicto.
+Esta comprobación detecta un logger sin flush: con `flush` y `fsync` desactivados, la prueba falla en 7 de las 9 rondas (en las otras 2 el buffer se llenó justo antes).
 
 **Lo que no cubre:**
 
-- `latencia`: nadie la emite todavía (ver Estado).
+- `latencia`: no la emite ningún nodo (ver Estado).
 - Un reinicio real del nodo en plena sesión: se prueba en `test_event_log.py` (reinicio que agrega sin pisar), no en la prueba de cierre.
 - Disco lleno o sin permisos: el nodo lo reporta, pero no hay test.
 
 ## Estado
 
-**Funciona:** el registro completo de una sesión sin robot, con los 14 tipos que emite el juego hoy (los 13 del diseño menos `latencia`, más `fin_sesion`).
+**Funciona:** el registro completo de una sesión sin robot, con todos los tipos que emite el juego: los de la tabla del diseño menos `latencia`, más `preflight`.
 
 **Falta:**
 
@@ -93,5 +91,5 @@ Para cubrir `transcripcion_corregida`, la ronda 8 de la prueba de la fase 4 ahor
 
 **Riesgos abiertos:**
 
-- Si el logger no está corriendo al iniciar la sesión, los primeros eventos se pierden. Hoy lo evita el orden del launch y el inicio con `start`; la consola (fase 6) podría mostrar si el logger está vivo antes de habilitar el botón.
+- Si el logger no está corriendo al iniciar la sesión, los primeros eventos se pierden. Lo evitan el orden del launch y el inicio con `start`; la consola (fase 6) podría mostrar si el logger está vivo antes de habilitar el botón.
 - Los logs de sesiones reales tienen datos de participantes: viven en `logs/` (ignorado por git) y no deben salir de la máquina del laboratorio.

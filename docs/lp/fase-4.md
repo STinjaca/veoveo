@@ -1,8 +1,8 @@
-# Fase 4: el juego sin robot (`game_manager` y juez)
+# Fase 4: el juego sin robot (`game_manager`)
 
 ## Qué resuelve
 
-La fase 4 deja el juego completo corriendo sin robot ni nube: la máquina de estados finitos (FSM, *finite state machine*) de la sesión, el juez de intentos, las plantillas de planes, el catálogo, la elección de proveedores y los nodos que los conectan con ROS 2 (*Robot Operating System 2*). El robot se reemplaza por `fake_renderer` y la visión por un `vision_node` con proveedor mock.
+La fase 4 cubre el juego completo sin robot ni nube: la máquina de estados finitos (FSM, *finite state machine*) de la sesión, las plantillas de planes, el catálogo, la elección de proveedores y los nodos que los conectan con ROS 2 (*Robot Operating System 2*). El robot se reemplaza por `fake_renderer` y la visión por un `vision_node` con proveedor mock. El juez de intentos, la resiliencia ante fallas de red y la expresividad del robot están en el capítulo de la fase 4b.
 
 Los requisitos funcionales (RF) y no funcionales (RNF) son los de `docs/diseno.md` § Requisitos.
 
@@ -12,13 +12,13 @@ Los requisitos funcionales (RF) y no funcionales (RNF) son los de `docs/diseno.m
 | RF3 | Plan del coro con sus dos esperas |
 | RF4, RF5 | Tres pistas por ronda; en Visión, las pistas 1 y 2 vienen del proveedor y pasan por el filtro |
 | RF6 | Hasta tres intentos por pista, con la lista de rotación de puestos |
-| RF7 | Juez: comandos, exacto contra todo el catálogo, similitud y modelo de lenguaje grande (LLM, *large language model*) |
+| RF7 | Juicio de cada intento dentro de la ronda (el juez, en el capítulo de la fase 4b) |
 | RF8 | Revelar por acierto, rendición, 9 fallos o 3,5 minutos |
 | RF9 | Orden de condiciones de `session.yaml` y ronda de práctica |
 | RF10, RF11 | Lado del gestor de los comandos de la consola (la consola es la fase 6) |
 | RF12 | Eventos con los campos comunes en `/veoveo/events` |
 | RNF2 | La visión solo se pide en Barrido y Elección |
-| RNF3 | `modelos.provider: mock` juega sin red; el juez sigue sin LLM |
+| RNF3 | `modelos.provider: mock` juega sin red ni credenciales |
 
 Cubre todos los estados de la ronda: Barrido, Elección, Coro, Pista k, Espera intento, Juicio, Revelar y Retiro, más Fin de sesión.
 
@@ -26,7 +26,7 @@ Cubre todos los estados de la ronda: Barrido, Elección, Coro, Pista k, Espera i
 
 El comportamiento y los contratos de esta fase están en el diseño; aquí no se repiten:
 
-- Reglas de la ronda y casos borde: `docs/diseno.md` § `game_manager` › Juez de intentos y Casos borde.
+- Reglas de la ronda y casos borde: `docs/diseno.md` § Flujo de una ronda y § `game_manager` › Casos borde.
 - Tiempo activo, pausa, `plan_done` esperado, `say` bloqueante, barrido orquestado por el nodo, arranque con `start` y `genai` sin implementar: § `game_manager` › Tiempos y planes.
 - Interfaces (`/veoveo/mic_event`, cierre de turno en `/veoveo/turn`, `retirado` y `start` en `/veoveo/control`): § Interfaces.
 - Validación del catálogo, `rol` y artículo: § `catalog.yaml`.
@@ -41,9 +41,8 @@ Las decisiones que siguen son solo de implementación:
 | En pausa, `_salida` retiene en un buffer todos los efectos menos eventos y alertas, y `resume` los suelta | Implementa "en pausa no sale ningún plan nuevo" en un solo punto |
 | Cada plan lleva un id (`r<ronda>-p<n>`) y la máquina de estados guarda solo el id que espera; los planes de repetir y corregir no lo cambian | Un `plan_done` viejo se descarta comparando ids |
 | Antes de aplicar un veredicto se guarda una copia profunda de la ronda y del índice de rotación | Corregir antes de Revelar es restaurar la copia y aplicar el veredicto correcto |
-| La similitud compara ventanas del intento del mismo número de palabras que cada término | "es la tasa grande" encuentra "taza" sin que las otras palabras bajen el puntaje |
 | El `rng` de la elección se inyecta (`seed` en el nodo) | Elección reproducible en tests y en la prueba de cierre |
-| Las alertas de configuración (calibración faltante o no calibrada) se emiten al iniciar la sesión, no al construir el nodo | Al construir el nodo nadie está suscrito a `/veoveo/events` todavía |
+| Las alertas de configuración (calibración faltante o no calibrada) se emiten al iniciar la sesión, no al construir el nodo | Al construir el nodo nadie está suscrito a `/veoveo/events` |
 | `vision_node` mínimo: solo el servicio `Detect` sobre el proveedor de la fábrica, sin cámara | La prueba de cierre usa la arquitectura real; la cámara y `genai` son la fase 2 |
 
 ### Eventos propios de esta fase
@@ -57,35 +56,7 @@ Además de los campos comunes (`ts`, `sesion`, `ronda`, `condicion`, `estado`, `
 
 ## Recorrido por el código
 
-Conviene leerlo de adentro hacia afuera: primero el juez, que es una función pura; luego la máquina de estados, que lo usa; después los planes y los proveedores, y al final el nodo que lo conecta todo.
-
-### El juez
-
-> Desde la fase 4b el juez es LLM-first: el modelo de lenguaje grande decide y el juez determinista de esta sección corre en paralelo, como medida de acuerdo y como respaldo. El código de comandos, coincidencia exacta y similitud se movió a `core/determinista.py`; el capítulo de la fase 4b cuenta el flujo nuevo.
-
-Antes de comparar, el intento y los términos del catálogo pasan por la misma normalización. Las muletillas se quitan como secuencias de palabras, no como subcadenas, para no romper palabras como "elefante":
-
-<<<veoveo/veoveo/core/text.py#normalize>>>
-
-El veredicto lleva lo que necesita el evento `veredicto` y la corrección posterior:
-
-<<<veoveo/veoveo/core/judge.py#verdict>>>
-
-Primero se buscan los comandos de rendición. Si aparecen, no se llama a nada más:
-
-<<<veoveo/veoveo/core/determinista.py#comandos>>>
-
-La coincidencia exacta se busca contra **todo** el catálogo, como secuencia de palabras. Si se nombran varios objetos, gana el que termina más tarde en la frase:
-
-<<<veoveo/veoveo/core/determinista.py#exacto>>>
-
-La similitud compara ventanas del intento del mismo largo que cada término, para que "es la tasa grande" encuentre "taza" sin que las demás palabras bajen el puntaje:
-
-<<<veoveo/veoveo/core/text.py#levenshtein>>>
-
-<<<veoveo/veoveo/core/determinista.py#similitud>>>
-
-En la fase 4, el LLM era el último recurso y cualquier error suyo contaba como fallo. La fase 4b invirtió el orden (ver su capítulo).
+Conviene leerlo de adentro hacia afuera: primero el catálogo y la máquina de estados, que son Python puro; después los planes y los proveedores, y al final el nodo que lo conecta todo.
 
 ### El catálogo
 
@@ -161,16 +132,15 @@ El barrido avanza con los `plan_done` de sus propios planes `look_at`; la detecc
 
 ## Cómo se prueba
 
-`make test` corre 122 tests de `pytest` en el host, sin ROS. `make ros-test` los corre también con colcon en el contenedor aislado.
+`make test` corre los tests de `pytest` en el host, sin ROS; `make ros-test` los corre con colcon en el contenedor aislado. Los que cubren esta fase:
 
-| Archivo | Tests | Qué cubre |
-|---|---|---|
-| `test_judge.py` | 39 | Normalización, comandos, exacto contra otro objeto, último mencionado, similitud y umbral, LLM (null, acierto, id inválido, excepción) y casos con el catálogo real |
-| `test_fsm.py` | 38 | Todos los estados, 3 × 3 y 9 fallos, rotación de puestos, `start`, 30 s sin unmute, 3,5 min (con intento en curso, durante un plan, desde la Pista 1), pausa, rendición, correcciones, elección, reserva, práctica, Visión, veto, sin registro, repetir, saltar y terminar |
-| `test_plans.py` | 18 | Cada plantilla, brazo según `y`, objeto sin calibrar, artículos y una sesión completa de la máquina de estados a planes |
-| `test_catalog.py` | 11 | Las cuatro reglas (casos que fallan) y el catálogo real |
-| `test_factory.py`, `test_providers.py` | 13 | Fábrica de proveedores y mocks |
-| `test_calibration.py` | 3 | Calibración de ejemplo marcada y coherente con `mock_vision.yaml` |
+| Archivo | Qué cubre |
+|---|---|
+| `test_fsm.py` | Todos los estados, 3 × 3 y 9 fallos, rotación de puestos, `start`, 30 s sin unmute, 3,5 min (con intento en curso, durante un plan, desde la Pista 1), pausa, rendición, correcciones, elección, reserva, práctica, Visión, veto, sin registro, repetir, saltar y terminar |
+| `test_plans.py` | Cada plantilla, brazo según `y`, objeto sin calibrar, artículos y una sesión completa de la máquina de estados a planes |
+| `test_catalog.py` | Las cuatro reglas (casos que fallan) y el catálogo real |
+| `test_factory.py`, `test_providers.py` | Fábrica de proveedores y mocks |
+| `test_calibration.py` | Calibración de ejemplo marcada y coherente con `mock_vision.yaml` |
 
 Los tests de la máquina de estados se comprobaron rompiendo el código a propósito (sin pausa, error de uno en los intentos, unmute que no cancela la espera): cada cambio hace fallar al menos un test.
 
@@ -178,13 +148,13 @@ La **prueba de cierre** es `make cierre-fase4`. Lanza el juego en el contenedor 
 
 <<<scripts/cierre_fase4.py#guion>>>
 
-La verificación revisa los campos comunes y el `ts` de cada evento, la condición de cada ronda, tres `barrido_zona` y una `eleccion` por ronda, el `revelar` esperado de cada ronda (motivo, acierto, pistas e intentos), el `timeout`, la ronda saltada, el veto, la corrección del operador, la pausa, que no se repitan objetos ni se use la reserva, la alerta de calibración al iniciar, el offset `-05:00` de los `ts` y que los puestos sin registro no guarden texto. Pasa con distintas semillas, y alterar el archivo JSONL (*JSON Lines*, un evento por línea), por ejemplo quitando el `timeout`, cambiar un conteo o quitar un campo común) la hace fallar.
+La verificación revisa los campos comunes y el `ts` de cada evento, la condición de cada ronda, tres `barrido_zona` y una `eleccion` por ronda, el `revelar` esperado de cada ronda (motivo, acierto, pistas e intentos), el `timeout`, la ronda saltada, el veto, la corrección del operador, la pausa, que no se repitan objetos ni se use la reserva, la alerta de calibración al iniciar, el offset `-05:00` de los `ts` y que los puestos sin registro no guarden texto. Las verificaciones de ambigüedad y de rondas degradadas se describen en el capítulo de la fase 4b. La prueba pasa con distintas semillas, y falla si se altera el archivo JSONL (*JSON Lines*, un evento por línea): por ejemplo, si se quita el `timeout`, se cambia un conteo o se quita un campo común.
 
 **Lo que no cubre:**
 
 - Tiempos reales del robot: `fake_renderer` estima la duración y en la prueba corre en modo inmediato.
 - Los 3,5 min de punta a punta: están probados en la máquina de estados con reloj falso, no en la prueba de cierre.
-- `repeat` y `no_record` solo se prueban en la máquina de estados; el vencimiento de `Detect` en el nodo no se prueba. (`fix_transcript` entró a la prueba de cierre en la fase 7a.)
+- `repeat` y `no_record` solo se prueban en la máquina de estados; el vencimiento de `Detect` en el nodo no se prueba.
 - No hay tests unitarios de los nodos; se prueban a través de la prueba de cierre.
 - RNF1 (latencia de mute a voz): necesita el micrófono real (fase 5).
 
@@ -195,21 +165,16 @@ La verificación revisa los campos comunes y el `ts` de cada evento, la condici�
 **Falta en otras fases:**
 
 - Fase 2: cámara en `vision_node` y proveedor `genai`.
-- Fase 3: `look_at`, `wait` y `plan_done` en el renderer real.
-- Fase 5: `mic_client`. Requisitos que deja esta fase:
-  - Publicar `{turn_id, evento: "unmute"}` en `/veoveo/mic_event` al empezar a grabar; sin eso, cada turno vence a los 30 s.
-  - Publicar `/veoveo/asr` con el mismo `turn_id` del turno abierto; otro `turn_id` se ignora.
-  - Al recibir `{turn_id, cerrar: true}` en `/veoveo/turn`, descartar lo que esté grabando de ese turno y no publicar su `asr`.
+- Fase 3: `look_at`, `wait`, `plan_done` y las acciones de expresividad en el renderer real.
+- Fase 5: `mic_client`, con los requisitos de `docs/lp/fase-4b.md` § Requisitos para el `mic_client`.
 - Fase 6: consola, que inicia la sesión con `{cmd: start}`.
-- Fase 7a: `event_logger`; mientras tanto, la prueba de cierre escribe su propio JSONL.
 
 **Queda para Orion:**
 
-- Calibrar `calibration.yaml` en el salón (hoy dice `calibrado: false`).
+- Calibrar `calibration.yaml` en el salón (dice `calibrado: false`).
 - Correr el bringup de SinfonIA dentro del proyecto `veoveo` (mismo `ROS_DOMAIN_ID=17` y misma red).
 
 **Riesgos abiertos:**
 
 - Si `say` no bloquea, `plan_done` llega antes de tiempo y se pisan las frases (checklist del lab, punto 1).
 - La heurística del artículo falla con nombres como "mapa"; el campo `articulo` lo corrige.
-- El umbral de similitud (0,8) está sin calibrar.

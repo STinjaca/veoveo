@@ -9,7 +9,7 @@ El sistema sirve a un estudio que compara dos condiciones, que se alternan por r
 - **Visión (V):** las pistas 1 y 2 (color y forma o material) las genera un modelo de visión a partir de la cámara del robot.
 - **Ficha (F):** las pistas 1 y 2 salen del catálogo, escritas a mano.
 
-La pista 3 (la letra inicial) siempre sale del catálogo. Para que las dos condiciones sean comparables, el protocolo es **fijo y determinista**: una máquina de estados controla la ronda y no hay un agente basado en un modelo de lenguaje grande (LLM, *large language model*) que decida qué hacer. La nube (Gemini Flash) solo interviene en dos puntos acotados: detectar objetos durante el barrido y desempatar el juez cuando las reglas no alcanzan.
+La pista 3 (la letra inicial) siempre sale del catálogo. Para que las dos condiciones sean comparables, el protocolo es **fijo y determinista**: una máquina de estados controla la ronda y no hay un agente LLM que decida qué hacer. La nube (Gemini Flash) interviene en tres puntos acotados: detectar objetos durante el barrido, juzgar cada intento y generar la reacción del robot. Si la red falla, la ronda sigue en modo degradado.
 
 ## Cómo leer este documento
 
@@ -72,7 +72,7 @@ La visión se pide por zona y devuelve una detección por objeto del catálogo. 
 
 <<<veoveo/veoveo/core/vision.py#vision-provider>>>
 
-El LLM del juez solo responde con un id del catálogo o con nada. Si falla o no hay red, el juego sigue con el juez exacto y por similitud:
+El LLM del juez responde con el objeto nombrado (un id del catálogo o nada), si el intento es ambiguo y la frase que dirá el robot. Si falla o no responde a tiempo, decide un juez determinista:
 
 <<<veoveo/veoveo/core/judge_llm.py#judge-llm>>>
 
@@ -80,7 +80,7 @@ El LLM del juez solo responde con un id del catálogo o con nada. Si falla o no 
 
 - Ninguna llamada a visión durante las pistas y los intentos.
 - Menos de 3 s desde que el estudiante silencia el micrófono hasta que el robot empieza a responder.
-- Sin red, el juego sigue con las pistas del catálogo y el juez sin LLM.
+- Una falla de red no detiene la ronda: el juego sigue en modo degradado (juez determinista, frases del banco, elección por calibración y pistas de la ficha), y la ronda queda marcada.
 - Los frames nunca se escriben a disco; el audio se guarda solo con consentimiento.
 - El robot no camina: está de pie y solo mueve la cabeza y los brazos.
 - Lo que cambia entre sesiones va en archivos YAML (*YAML Ain't Markup Language*) y prompts, no en el código.
@@ -92,7 +92,8 @@ El LLM del juez solo responde con un id del catálogo o con nada. Si falla o no 
 | 1 | `look_at` y `point_at` | Sí |
 | 2 | `vision_node` | Sí (con mock antes) |
 | 3 | Renderer: `look_at`, `wait`, `plan_done` | Sí (con mock antes) |
-| 4 | `game_manager` y juez | No |
+| 4 | `game_manager` | No |
+| 4b | Juez LLM-first, resiliencia y expresividad | No |
 | 5 | `mic_client` y Whisper | No (micrófono real al final) |
 | 6 | Consola y rosbridge | No |
 | 7 | `event_logger` y piloto | El piloto, sí |
@@ -115,7 +116,7 @@ Sin acceso al robot ni a Vertex AI, primero se avanzan las fases que no los nece
 | JSON (*JavaScript Object Notation*) | Formato de texto para datos estructurados. Los tópicos de veoveo llevan JSON dentro de `std_msgs/String` |
 | JSONL (*JSON Lines*) | Un objeto JSON por línea. Es el formato del registro de eventos |
 | LED | Diodo emisor de luz; aquí, los ojos del robot |
-| LLM (*large language model*) | Modelo de lenguaje grande. En veoveo solo desempata el juez, restringido a los ids del catálogo |
+| LLM (*large language model*) | Modelo de lenguaje grande. En veoveo es el juez de los intentos, restringido a los ids del catálogo, y genera las reacciones del robot |
 | Mock | Implementación falsa de un proveedor, para trabajar sin cámara, sin red o sin robot |
 | NAOqi | Sistema del robot NAO que expone voz, motores, cámara y LED |
 | Modo degradado | Lo que pasa cuando la red falla: decide el juez determinista, las frases salen del banco y la visión se reemplaza por la calibración. Los eventos llevan `degradado: true` |
