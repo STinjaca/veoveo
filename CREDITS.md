@@ -14,9 +14,10 @@ Este proyecto reutiliza código de dos proyectos de grado de Ingeniería de Sist
 - Commit de referencia: `af42b33522d8eec01772cc737c2591c1560c061d`
 - Qué se reutilizará: `behavior_renderer`, `context_node` y la función `transcribe` de `speech_2_text_node`.
 
-### Murillo (2026): integraciones con tool-calling
+### Murillo (2025): integraciones con tool-calling
 
 - Autor: **Nicolas Migul Murillo Cristancho** (nombre tal como aparece en el README de su repo)
+- Fecha: "Agosto - Diciembre (2025)", según el README de su repo.
 - Repo: https://github.com/nicolas23589/PersonalAgentNAO
 - Commit de referencia: `03af86b8c180804e9d2a911ca4c02344d8739ecb`
 - Qué se reutilizará: el cliente de Vertex AI y Gemini con su configuración de credenciales.
