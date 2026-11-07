@@ -25,6 +25,8 @@ from std_msgs.msg import String
 from veoveo_interfaces.srv import Detect
 
 from veoveo.core.catalog import load_catalog
+from veoveo.core.frases import load_banco
+from veoveo.core.reacciones import FiltroReacciones, Reacciones
 from veoveo.core.fsm import (AbrirTurno, Alerta, Barrer, CerrarTurno, Evento, FsmConfig,
                              PedirPistas, Plan, SessionFSM)
 from veoveo.core.judge import Judge
@@ -56,6 +58,7 @@ class GameManager(Node):
         self.declare_parameter('detect_timeout_s', 10.0)
         # Solo con modelos.provider: mock: inyecta fallas del LLM en pruebas ('' | 'error' | 'lento').
         self.declare_parameter('mock_llm_falla', '')
+        self.declare_parameter('semilla_frases', -1)   # -1 = al azar; queda en el registro
 
         cfg_dir = self.get_parameter('config_dir').value or str(
             Path(get_package_share_directory('veoveo')) / 'config')
@@ -76,8 +79,13 @@ class GameManager(Node):
         self.providers = providers
         judge = Judge(catalog, providers.judge_llm, umbral_similitud=umbral,
                       llm_timeout_s=llm_timeout)
+        semilla_frases = self.get_parameter('semilla_frases').value
+        banco = load_banco(cfg_dir / 'frases.yaml', None if semilla_frases < 0 else semilla_frases)
+        self.semilla_frases = banco.semilla
+        reacciones = Reacciones(FiltroReacciones(catalog), banco)
         self.fsm = SessionFSM(catalog, judge, FsmConfig.from_session(session),
-                              clock=time.monotonic, rng=rng, zonas_objetos=zonas_objetos)
+                              clock=time.monotonic, rng=rng, zonas_objetos=zonas_objetos,
+                              reacciones=reacciones)
         self._aplicar_falla_mock(self.get_parameter('mock_llm_falla').value)
         self.add_on_set_parameters_callback(self._on_set_parameters)
         self.catalog = catalog
@@ -150,6 +158,7 @@ class GameManager(Node):
         else:
             resultado = 'ok' if (llm_ok and vision_ok) else 'fallo'
         efectos = [self.fsm.evento('preflight', provider=self.providers.nombre,
+                                   semilla_frases=self.semilla_frases,
                                    resultado=resultado, juez_llm={'ok': llm_ok, 'detalle': llm_det},
                                    vision={'ok': vision_ok, 'detalle': vision_det})]
         if resultado == 'fallo' or not vision_ok:

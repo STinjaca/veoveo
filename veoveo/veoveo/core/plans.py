@@ -103,14 +103,17 @@ class PlanBuilder:
 
     def _coro(self, d: dict) -> list:
         pausa = d.get('pausa_s', 2.0)
-        return [leds(LED_NORMAL), *look_at(_pose_clase(self.cal)),
+        intro = [say(d['intro'])] if d.get('intro') else []
+        return [leds(LED_NORMAL), *look_at(_pose_clase(self.cal)), *intro,
                 say(FRASES['veo_veo']), wait(pausa),
                 say(FRASES['una_cosita']), wait(pausa)]
 
     def _pista(self, d: dict) -> list:
         texto = _texto_pista(d['tipo'], d['texto'])
         prefijo = ''
-        if d.get('tras_fallo'):
+        if d.get('reaccion'):
+            prefijo += d['reaccion'].rstrip() + ' '
+        elif d.get('tras_fallo'):
             prefijo += FRASES['no_es']
         if d['k'] > 1:
             prefijo += FRASES['otra_pista']
@@ -118,8 +121,12 @@ class PlanBuilder:
         return [leds(LED_NORMAL), *look_at(_pose_clase(self.cal)), say(prefijo + texto)]
 
     def _turno(self, d: dict) -> list:
-        prefijo = FRASES['no_es'] if d.get('tras_fallo') else ''
-        return [say(prefijo + FRASES['turno'].format(seat=d['seat']))]
+        if d.get('reaccion'):
+            prefijo = d['reaccion'].rstrip() + ' '
+        else:
+            prefijo = FRASES['no_es'] if d.get('tras_fallo') else ''
+        anuncio = d.get('anuncio') or FRASES['turno'].format(seat=d['seat'])
+        return [say(prefijo + anuncio)]
 
     # [lp:plan-revelar]
     def _revelar(self, d: dict) -> list:
@@ -131,7 +138,8 @@ class PlanBuilder:
             frase = FRASES['revelar_tiempo']
         else:
             frase = FRASES['revelar']
-        texto = (FRASES['perdon'] if d.get('correccion') else '') + frase.format(**nombre)
+        celebra = (d['reaccion'].rstrip() + ' ') if d.get('acierto') and d.get('reaccion') else ''
+        texto = (FRASES['perdon'] if d.get('correccion') else '') + celebra + frase.format(**nombre)
         cal_obj = (self.cal.get('objetos') or {}).get(obj.id) or {}
         actions = [say(texto), *look_at(cal_obj.get('mirar')), *point_at(cal_obj.get('punto'))]
         if d.get('acierto'):
@@ -152,6 +160,6 @@ class PlanBuilder:
                 leds(LED_NORMAL)]
 
     def _repetir(self, d: dict) -> list:
-        datos = {k: v for k, v in d.items() if k != 'tipo_original'}
+        datos = {k: v for k, v in d.items() if k not in ('tipo_original', 'reaccion')}
         datos['tras_fallo'] = False
         return getattr(self, f'_{d["tipo_original"]}')(datos)

@@ -7,6 +7,7 @@ from veoveo.core.fsm import (AbrirTurno, Alerta, Barrer, CerrarTurno, Evento, Fs
                              PedirPistas, Plan, SessionFSM)
 from veoveo.core.judge import Judge
 from veoveo.core.judge_llm import MockJudgeLLM
+from veoveo.core.reacciones import FiltroReacciones, Reacciones
 from veoveo.core.vision import Detection
 
 from conftest import banco_test
@@ -29,7 +30,8 @@ def make(catalog, clock=None, **cfg):
     base.update(cfg)
     clock = clock or Clock()
     m = SessionFSM(catalog, Judge(catalog, MockJudgeLLM(catalog, banco_test())), FsmConfig(**base),
-                   clock=clock, rng=random.Random(0))
+                   clock=clock, rng=random.Random(0),
+                   reacciones=Reacciones(FiltroReacciones(catalog), banco_test()))
     return m, clock
 
 
@@ -667,3 +669,83 @@ def test_corregir_un_ambiguo_a_acierto(catalogo_real):
     m.asr(m.turn_id, 'la taza o la pelota')
     eff = m.control('fix_verdict', {'resultado': 'acierto'})
     assert events(eff, 'revelar')[0]['intentos'] == 1
+
+
+# --- Reacciones -------------------------------------------------------------------
+
+class LLMFijo:
+    """LLM de prueba que siempre responde lo mismo."""
+    modelo, version_prompt = 'fijo', 'v'
+
+    def __init__(self, objeto, reaccion, ambiguo=False):
+        from veoveo.core.judge_llm import LLMRespuesta
+        self.r = LLMRespuesta(objeto, ambiguo, reaccion, '{}')
+
+    def resolve(self, text, target_id, candidates):
+        return self.r
+
+    def preflight(self):
+        return True, ''
+
+
+def test_coro_y_anuncio_salen_del_banco(catalogo_real):
+    m, _ = make(catalogo_real)
+    eff = m.start()
+    eff = m.barrido_listo(ve('taza'))
+    coro = [e for e in events(eff, 'reaccion') if e['momento'] == 'coro']
+    assert coro[0]['texto'] == 'frase de coro' and plan(eff).datos['intro'] == 'frase de coro'
+    eff = done(m, done(m, eff))
+    anuncio, = events(eff, 'reaccion')
+    assert (anuncio['momento'], anuncio['texto'], anuncio['fuente']) == ('anuncio', 'frase de anuncio 1', 'banco')
+    assert plan(eff).datos['anuncio'] == 'frase de anuncio 1'
+
+
+def test_reaccion_del_llm_va_al_plan(catalogo_real):
+    m, _ = make(catalogo_real)
+    m.judge = Judge(catalogo_real, LLMFijo(None, '¡Sigan así!'))
+    hasta_escucha(m)
+    eff = fallar(m)
+    reac = [e for e in events(eff, 'reaccion') if e['momento'] == 'fallo'][0]
+    assert (reac['fuente'], reac['texto'], reac['filtrada']) == ('llm', '¡Sigan así!', False)
+    assert plan(eff).datos['reaccion'] == '¡Sigan así!'
+
+
+def test_reaccion_del_llm_que_da_pistas_se_reemplaza(catalogo_real):
+    m, _ = make(catalogo_real)
+    m.judge = Judge(catalogo_real, LLMFijo(None, 'Casi, es morada'))
+    hasta_escucha(m)
+    eff = fallar(m)
+    reac = [e for e in events(eff, 'reaccion') if e['momento'] == 'fallo'][0]
+    assert (reac['fuente'], reac['filtrada'], reac['texto']) == ('banco', True, 'frase de fallo')
+    assert 'morada' in reac['motivo_filtro']
+
+
+def test_llm_caido_reaccion_del_banco_degradada(catalogo_real):
+    m, _ = make_degradable(catalogo_real, falla='error')
+    hasta_escucha(m)
+    eff = fallar(m)
+    reac = [e for e in events(eff, 'reaccion') if e['momento'] == 'fallo'][0]
+    assert (reac['fuente'], reac['degradado']) == ('banco', True)
+
+
+def test_acierto_celebra_en_revelar(catalogo_real):
+    m, _ = make(catalogo_real)
+    hasta_escucha(m)
+    eff = m.asr(m.turn_id, 'la taza')
+    assert plan(eff).datos['reaccion'] == 'frase de acierto'
+
+
+def test_rendicion_no_tiene_reaccion(catalogo_real):
+    m, _ = make(catalogo_real)
+    hasta_escucha(m)
+    eff = m.asr(m.turn_id, 'nos rendimos')
+    assert events(eff, 'reaccion') == [] and plan(eff).datos['reaccion'] is None
+
+
+def test_timeout_tiene_su_reaccion(catalogo_real):
+    m, clock = make(catalogo_real)
+    hasta_escucha(m)
+    clock.advance(30)
+    eff = m.tick()
+    reac = [e for e in events(eff, 'reaccion') if e['momento'] == 'timeout']
+    assert reac[0]['texto'] == 'frase de timeout' and plan(eff).datos['reaccion'] == 'frase de timeout'

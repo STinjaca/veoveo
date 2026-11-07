@@ -36,3 +36,15 @@ class BancoFrases:
 def load_banco(path, semilla: Optional[int] = None) -> BancoFrases:
     with open(path, encoding='utf-8') as f:
         return BancoFrases(yaml.safe_load(f) or {}, semilla)
+
+
+# Banco mínimo por si no se pasa uno (tests y herramientas). En sesión se usa config/frases.yaml.
+_POR_DEFECTO = {
+    'coro': ['¡Atentos!'], 'anuncio': ['Puesto {seat}, ¿qué es?'], 'escuchando': ['A ver...'],
+    'fallo': ['No es eso.'], 'acierto': ['¡Muy bien!'], 'ambiguo': ['Dime solo una cosa.'],
+    'timeout': ['Sigamos.'],
+}
+
+
+def banco_por_defecto(semilla: int = 0) -> BancoFrases:
+    return BancoFrases(_POR_DEFECTO, semilla)

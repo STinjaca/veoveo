@@ -177,3 +177,20 @@ def test_todos_los_planes_de_una_ronda_se_construyen(catalogo_real, pb):
         efectos = run(m.plan_done(plans[-1].plan_id))
     assert m.estado == 'fin_sesion'
     assert {'coro', 'pista', 'turno', 'revelar', 'repetir'} <= set(vistos)
+
+
+def test_textos_de_la_maquina_de_estados_mandan(pb):
+    coro = pb.build(Plan('x', 'coro', {'pausa_s': 2, 'intro': '¡Vamos!'}))
+    assert dichos(coro) == ['¡Vamos!', 'Veo, veo.', 'Una cosita.']
+    turno = pb.build(Plan('x', 'turno', {'seat': 3, 'tras_fallo': True, 'reaccion': '¡Casi!',
+                                         'anuncio': 'Puesto 3, tu turno.'}))
+    assert dichos(turno) == ['¡Casi! Puesto 3, tu turno.']
+    pista = pb.build(Plan('x', 'pista', {'k': 2, 'tipo': 'forma_material', 'texto': 'de tela',
+                                         'tras_fallo': True, 'reaccion': '¡Ánimo!'}))
+    assert dichos(pista) == ['¡Ánimo! Otra pista: es de tela.']
+    rev = pb.build(Plan('x', 'revelar', {'objeto': 'taza', 'acierto': True, 'motivo': 'acierto',
+                                         'reaccion': '¡Bravo!'}))
+    assert dichos(rev) == ['¡Bravo! ¡Sí, era la taza!']
+    no = pb.build(Plan('x', 'revelar', {'objeto': 'taza', 'acierto': False, 'motivo': 'tiempo',
+                                        'reaccion': '¡Bravo!'}))
+    assert dichos(no) == ['Se acabó el tiempo. Era la taza.']
