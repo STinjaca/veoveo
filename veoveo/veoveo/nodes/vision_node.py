@@ -28,6 +28,8 @@ class VisionNode(Node):
         super().__init__('vision_node')
         self.declare_parameter('config_dir', '')
         self.declare_parameter('session_file', 'session.yaml')
+        # Solo para pruebas con provider mock: '' | 'error' (Detect responde ok=false).
+        self.declare_parameter('mock_falla', '')
         cfg_dir = Path(self.get_parameter('config_dir').value or
                        Path(get_package_share_directory('veoveo')) / 'config')
         session = load_session(cfg_dir / self.get_parameter('session_file').value)
@@ -46,6 +48,8 @@ class VisionNode(Node):
 
     def _on_detect(self, req, resp):
         try:
+            if self.provider.nombre == 'mock' and self.get_parameter('mock_falla').value == 'error':
+                raise ConnectionError('falla simulada de la visión')
             cat = self._subcatalogo(list(req.catalog_ids))
             frame = self.frames.get(req.zone)
             if req.target_id:

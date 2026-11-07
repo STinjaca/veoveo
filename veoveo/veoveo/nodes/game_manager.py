@@ -54,6 +54,8 @@ class GameManager(Node):
         self.declare_parameter('autostart', False)   # solo para pruebas; en sesión, cmd start
         self.declare_parameter('autostart_delay_s', 1.0)
         self.declare_parameter('detect_timeout_s', 10.0)
+        # Solo con modelos.provider: mock: inyecta fallas del LLM en pruebas ('' | 'error' | 'lento').
+        self.declare_parameter('mock_llm_falla', '')
 
         cfg_dir = self.get_parameter('config_dir').value or str(
             Path(get_package_share_directory('veoveo')) / 'config')
@@ -64,12 +66,20 @@ class GameManager(Node):
         for m in self._alertas_config:
             self.get_logger().warning(m)
         providers = make_providers(session, cfg_dir)
-        umbral = float((session.get('juez') or {}).get('similitud_umbral', 0.8))
+        juez = session.get('juez') or {}
+        umbral = float(juez.get('similitud_umbral', 0.8))
+        llm_timeout = float(juez.get('llm_timeout_s', 2.0))
         seed = self.get_parameter('seed').value
         rng = random.Random(None if seed < 0 else seed)
+        zonas_objetos = {i: o.get('zona') for i, o in (calibration.get('objetos') or {}).items()}
 
-        self.fsm = SessionFSM(catalog, Judge(catalog, providers.judge_llm, umbral_similitud=umbral),
-                              FsmConfig.from_session(session), clock=time.monotonic, rng=rng)
+        self.providers = providers
+        judge = Judge(catalog, providers.judge_llm, umbral_similitud=umbral,
+                      llm_timeout_s=llm_timeout)
+        self.fsm = SessionFSM(catalog, judge, FsmConfig.from_session(session),
+                              clock=time.monotonic, rng=rng, zonas_objetos=zonas_objetos)
+        self._aplicar_falla_mock(self.get_parameter('mock_llm_falla').value)
+        self.add_on_set_parameters_callback(self._on_set_parameters)
         self.catalog = catalog
         self.cal = calibration
         self.plans = PlanBuilder(catalog, calibration)
@@ -112,9 +122,50 @@ class GameManager(Node):
                 f'{path.name} no está calibrado (calibrado: false): poses y puntos de ejemplo.')
         return cal
 
+    def _aplicar_falla_mock(self, falla: str):
+        if self.providers.nombre != 'mock':
+            return False
+        self.providers.judge_llm.falla = falla or ''
+        if falla:
+            self.get_logger().warning(f'mock_llm_falla={falla!r}: el LLM simulado está fallando')
+        return True
+
+    def _on_set_parameters(self, params):
+        from rcl_interfaces.msg import SetParametersResult
+        for p in params:
+            if p.name == 'mock_llm_falla' and not self._aplicar_falla_mock(p.value):
+                return SetParametersResult(successful=False,
+                                           reason='mock_llm_falla solo aplica con provider mock')
+        return SetParametersResult(successful=True)
+
+    # [lp:preflight]
+    def _preflight(self) -> list:
+        """Verifica la conexión antes de iniciar (RNF3): avisa, no bloquea.
+        Con provider mock se salta y se registra."""
+        llm_ok, llm_det = self.providers.judge_llm.preflight()
+        vision_ok = self.cli_detect.service_is_ready()
+        vision_det = 'servicio /veoveo/detect disponible' if vision_ok else 'sin /veoveo/detect'
+        if self.providers.nombre == 'mock':
+            resultado = 'omitido'
+        else:
+            resultado = 'ok' if (llm_ok and vision_ok) else 'fallo'
+        efectos = [self.fsm.evento('preflight', provider=self.providers.nombre,
+                                   resultado=resultado, juez_llm={'ok': llm_ok, 'detalle': llm_det},
+                                   vision={'ok': vision_ok, 'detalle': vision_det})]
+        if resultado == 'fallo' or not vision_ok:
+            efectos.append(Alerta(f'Verificación previa: juez LLM: {llm_det}; visión: {vision_det}. '
+                                  'La sesión puede iniciar en modo degradado.'))
+        return efectos
+    # [/lp]
+
+    def _iniciar_sesion(self):
+        if self.fsm.estado == 'inicio':
+            self._run(self._preflight())
+        self._run(self.fsm.start())
+
     def _autostart(self):
         self._start_timer.cancel()
-        self._run(self.fsm.start())
+        self._iniciar_sesion()
 
     # ------------------------------------------------------------ efectos
 
@@ -161,7 +212,7 @@ class GameManager(Node):
     def _iniciar_barrido(self, e: Barrer):
         self._barrido_seq += 1
         self._barrido = {'pasos': list(e.secuencia), 'i': 0, 'plan_id': None,
-                         'resultados': {}, 'ms': {}, 'pendientes': {}}
+                         'resultados': {}, 'ms': {}, 'pendientes': {}, 'fallidas': {}}
         self._barrido_paso()
 
     def _barrido_paso(self):
@@ -190,6 +241,7 @@ class GameManager(Node):
         if not self.cli_detect.service_is_ready():
             self.get_logger().warning(f'/veoveo/detect no disponible: zona {zona} sin detecciones')
             b['resultados'][zona] = []
+            b['fallidas'][zona] = 'servicio /veoveo/detect no disponible'
             return
         req = Detect.Request(zone=zona, catalog_ids=self.catalog.ids, target_id='')
         b['pendientes'][zona] = time.monotonic()
@@ -209,8 +261,9 @@ class GameManager(Node):
                 raise RuntimeError(resp.error)
             dets = [Detection(d['id'], bool(d.get('visible')), d.get('box_2d'))
                     for d in json.loads(resp.detections_json or '[]')]
-        except Exception as e:  # noqa: BLE001 — la ronda sigue sin esa zona
+        except Exception as e:  # noqa: BLE001 — la ronda sigue sin esa zona (RNF3)
             self.get_logger().warning(f'Detect {zona} falló: {e}')
+            b['fallidas'][zona] = str(e)
         b['resultados'][zona] = dets
         self._barrido_quizas_terminar()
 
@@ -219,26 +272,28 @@ class GameManager(Node):
         if b is None or b['i'] < len(b['pasos']) or b['pendientes']:
             return
         self._barrido = None
-        self._run(self.fsm.barrido_listo(b['resultados'], b['ms']))
+        self._run(self.fsm.barrido_listo(b['resultados'], b['ms'], b['fallidas']))
 
     def _pedir_pistas(self, e: PedirPistas):
         if not self.cli_detect.service_is_ready():
-            self._run(self.fsm.pistas_listas(None))
+            self._run(self.fsm.pistas_listas(None, error='servicio /veoveo/detect no disponible'))
             return
         req = Detect.Request(zone=e.zona or '', catalog_ids=self.catalog.ids, target_id=e.objeto)
         self.cli_detect.call_async(req).add_done_callback(self._on_pistas)
 
     def _on_pistas(self, fut):
-        clues = None
+        clues = error = None
         try:
             resp = fut.result()
             if resp.ok:
                 clues = json.loads(resp.clues_json or 'null')
             else:
-                self.get_logger().warning(f'Pistas de visión fallaron: {resp.error}')
+                error = resp.error
         except Exception as e:  # noqa: BLE001
-            self.get_logger().warning(f'Pistas de visión fallaron: {e}')
-        self._run(self.fsm.pistas_listas(clues))
+            error = str(e)
+        if error:
+            self.get_logger().warning(f'Pistas de visión fallaron: {error}')
+        self._run(self.fsm.pistas_listas(clues, error=error))
 
     # ------------------------------------------------------------ entradas
 
@@ -277,6 +332,8 @@ class GameManager(Node):
     def _on_control(self, msg: String):
         d = self._json(msg, '/veoveo/control')
         if d and d.get('cmd'):
+            if d['cmd'] == 'start' and self.fsm.estado == 'inicio':
+                self._run(self._preflight())
             self._run(self.fsm.control(str(d['cmd']), d.get('args') or {}))
 
     def _on_tick(self):
@@ -289,6 +346,7 @@ class GameManager(Node):
                     self.get_logger().warning(f'Detect {zona}: sin respuesta en {self.detect_timeout} s')
                     b['pendientes'].pop(zona)
                     b['resultados'][zona] = []
+                    b['fallidas'][zona] = f'sin respuesta en {self.detect_timeout} s'
                     b['ms'][zona] = round((ahora - t0) * 1000)
             self._barrido_quizas_terminar()
         if efectos:

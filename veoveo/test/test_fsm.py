@@ -543,3 +543,81 @@ def test_config_desde_session_yaml():
     assert (cfg.intentos_por_pista, cfg.pistas, cfg.max_fallos) == (3, 3, 9)
     assert (cfg.ronda_s, cfg.espera_unmute_s) == (210, 30)
     assert cfg.condiciones == list('VFFVFVVF') and cfg.n_puestos == 25
+
+
+# --- Resiliencia (RNF3) ---------------------------------------------------------
+
+ZONAS_CAL = {'taza': 'izquierda', 'gorra': 'centro', 'dado': 'derecha', 'zapato': 'derecha'}
+
+
+def make_degradable(catalogo_real, falla='', **cfg):
+    m, clock = make(catalogo_real, **cfg)
+    m.judge = Judge(catalogo_real, MockJudgeLLM(catalogo_real, banco_test(), falla=falla))
+    m.zonas_objetos = dict(ZONAS_CAL)
+    return m, clock
+
+
+def test_sin_fallas_nada_queda_degradado(catalogo_real):
+    m, _ = make_degradable(catalogo_real)
+    eff = hasta_escucha(m)
+    eff = m.asr(m.turn_id, 'la taza')
+    assert not any(e.get('degradado') for e in events(eff))
+    assert events(eff, 'revelar')[0]['degradada'] is False
+    assert of(eff, Alerta) == []
+
+
+def test_llm_caido_la_ronda_sigue_con_el_determinista(catalogo_real):
+    m, _ = make_degradable(catalogo_real, falla='error')
+    hasta_escucha(m)
+    eff = fallar(m)
+    ver, = events(eff, 'veredicto')
+    assert ver['degradado'] and ver['revision'] and ver['metodo'] == 'determinista'
+    assert events(eff, 'juez_llm')[0]['degradado'] is True
+    assert len(of(eff, Alerta)) == 1 and 'juez LLM' in of(eff, Alerta)[0].mensaje
+    assert m.estado == F.ESPERA_INTENTO                 # la ronda no se detiene
+    eff = siguiente_turno(m, eff)
+    eff = m.asr(m.turn_id, 'es la taza')
+    assert of(eff, Alerta) == []                        # una alerta por ronda y tipo
+    rev, = events(eff, 'revelar')
+    assert (rev['motivo'], rev['degradada']) == ('acierto', True)
+
+
+def test_vision_caida_en_una_zona_elige_con_la_calibracion(catalogo_real):
+    m, _ = make_degradable(catalogo_real)
+    m.start()
+    eff = m.barrido_listo({'izquierda': [], 'centro': []}, fallidas={'derecha': 'timeout'})
+    zonas = {e['zona']: e for e in events(eff, 'barrido_zona')}
+    assert zonas['derecha']['degradado'] and zonas['derecha']['error'] == 'timeout'
+    assert not zonas['izquierda']['degradado']
+    el, = events(eff, 'eleccion')
+    assert el['objeto'] in ('dado', 'zapato') and el['metodo'] == 'calibracion'
+    assert el['zona'] == 'derecha' and el['degradado'] is True
+    assert len(of(eff, Alerta)) == 1 and m.ronda.degradada
+
+
+def test_vision_caida_en_v_usa_pistas_de_ficha_sin_pedirlas(catalogo_real):
+    m, _ = make_degradable(catalogo_real, condiciones=['V'])
+    m.start()
+    fallidas = {z: 'falla simulada' for z in ('izquierda', 'centro', 'derecha')}
+    eff = m.barrido_listo({}, fallidas=fallidas)
+    assert of(eff, PedirPistas) == [] and m.estado == F.CORO
+    gen = events(eff, 'pista_generada')
+    assert [g['fuente'] for g in gen] == ['ficha'] * 3
+    assert [g['degradado'] for g in gen] == [True, True, False]   # la letra siempre es ficha
+
+
+def test_pistas_de_vision_caidas_degradan(catalogo_real):
+    m, _ = make_degradable(catalogo_real, condiciones=['V'])
+    m.start()
+    m.barrido_listo(ve('taza'))
+    eff = m.pistas_listas(None, error='Detect sin respuesta')
+    assert [g['degradado'] for g in events(eff, 'pista_generada')][:2] == [True, True]
+    assert 'Detect sin respuesta' in of(eff, Alerta)[0].mensaje
+
+
+def test_corregir_no_borra_la_degradacion(catalogo_real):
+    m, _ = make_degradable(catalogo_real, falla='error')
+    hasta_escucha(m)
+    fallar(m)
+    eff = m.control('fix_verdict', {'resultado': 'acierto'})
+    assert events(eff, 'revelar')[0]['degradada'] is True
