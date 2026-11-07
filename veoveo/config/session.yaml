@@ -15,3 +15,4 @@ modelos:
   stt: whisper-local        # tamaño del modelo por definir en el piloto
 juez:
   similitud_umbral: 0.8     # Levenshtein normalizado; valor inicial, se calibra en el piloto
+  llm_timeout_s: 2          # sin respuesta: veredicto determinista marcado para revisión

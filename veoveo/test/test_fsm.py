@@ -7,7 +7,10 @@ from veoveo.core.fsm import (AbrirTurno, Alerta, Barrer, CerrarTurno, Evento, Fs
                              PedirPistas, Plan, SessionFSM)
 from veoveo.core.judge import Judge
 from veoveo.core.judge_llm import MockJudgeLLM
+from veoveo.core.reacciones import FiltroReacciones, Reacciones
 from veoveo.core.vision import Detection
+
+from conftest import banco_test
 
 
 class Clock:
@@ -26,8 +29,9 @@ def make(catalog, clock=None, **cfg):
                 practica=False)
     base.update(cfg)
     clock = clock or Clock()
-    m = SessionFSM(catalog, Judge(catalog, MockJudgeLLM()), FsmConfig(**base),
-                   clock=clock, rng=random.Random(0))
+    m = SessionFSM(catalog, Judge(catalog, MockJudgeLLM(catalog, banco_test())), FsmConfig(**base),
+                   clock=clock, rng=random.Random(0),
+                   reacciones=Reacciones(FiltroReacciones(catalog), banco_test()))
     return m, clock
 
 
@@ -112,7 +116,8 @@ def test_acierto_al_primer_intento(catalogo_real):
     intento, = events(eff, 'intento')
     assert intento['texto'] == 'creo que es la taza' and intento['stt_ms'] == 300
     ver, = events(eff, 'veredicto')
-    assert (ver['resultado'], ver['metodo']) == ('acierto', 'exacto')
+    assert (ver['resultado'], ver['metodo']) == ('acierto', 'llm')
+    assert events(eff, 'juez_llm')[0]['acuerdo'] is True
     rev, = events(eff, 'revelar')
     assert rev == {**rev, 'acierto': True, 'motivo': 'acierto', 'intentos': 1, 'pistas': 1,
                    'ms_desde_pista1': 12000}
@@ -346,6 +351,7 @@ def test_corregir_transcripcion_rejuzga(catalogo_real):
     eff = m.control('fix_transcript', {'texto': 'la taza'})
     corr, = events(eff, 'transcripcion_corregida')
     assert (corr['antes'], corr['despues']) == ('la tapa', 'la taza')
+    assert events(eff, 'juez_llm')[0]['corrige_turno'] == m._ultimo_juicio['turn_id']
     assert events(eff, 'revelar')[0]['motivo'] == 'acierto'
 
 
@@ -540,3 +546,207 @@ def test_config_desde_session_yaml():
     assert (cfg.intentos_por_pista, cfg.pistas, cfg.max_fallos) == (3, 3, 9)
     assert (cfg.ronda_s, cfg.espera_unmute_s) == (210, 30)
     assert cfg.condiciones == list('VFFVFVVF') and cfg.n_puestos == 25
+
+
+# --- Resiliencia (RNF3) ---------------------------------------------------------
+
+ZONAS_CAL = {'taza': 'izquierda', 'gorra': 'centro', 'dado': 'derecha', 'zapato': 'derecha'}
+
+
+def make_degradable(catalogo_real, falla='', **cfg):
+    m, clock = make(catalogo_real, **cfg)
+    m.judge = Judge(catalogo_real, MockJudgeLLM(catalogo_real, banco_test(), falla=falla))
+    m.zonas_objetos = dict(ZONAS_CAL)
+    return m, clock
+
+
+def test_sin_fallas_nada_queda_degradado(catalogo_real):
+    m, _ = make_degradable(catalogo_real)
+    eff = hasta_escucha(m)
+    eff = m.asr(m.turn_id, 'la taza')
+    assert not any(e.get('degradado') for e in events(eff))
+    assert events(eff, 'revelar')[0]['degradada'] is False
+    assert of(eff, Alerta) == []
+
+
+def test_llm_caido_la_ronda_sigue_con_el_determinista(catalogo_real):
+    m, _ = make_degradable(catalogo_real, falla='error')
+    hasta_escucha(m)
+    eff = fallar(m)
+    ver, = events(eff, 'veredicto')
+    assert ver['degradado'] and ver['revision'] and ver['metodo'] == 'determinista'
+    assert events(eff, 'juez_llm')[0]['degradado'] is True
+    assert len(of(eff, Alerta)) == 1 and 'juez LLM' in of(eff, Alerta)[0].mensaje
+    assert m.estado == F.ESPERA_INTENTO                 # la ronda no se detiene
+    eff = siguiente_turno(m, eff)
+    eff = m.asr(m.turn_id, 'es la taza')
+    assert of(eff, Alerta) == []                        # una alerta por ronda y tipo
+    rev, = events(eff, 'revelar')
+    assert (rev['motivo'], rev['degradada']) == ('acierto', True)
+
+
+def test_vision_caida_en_una_zona_elige_con_la_calibracion(catalogo_real):
+    m, _ = make_degradable(catalogo_real)
+    m.start()
+    eff = m.barrido_listo({'izquierda': [], 'centro': []}, fallidas={'derecha': 'timeout'})
+    zonas = {e['zona']: e for e in events(eff, 'barrido_zona')}
+    assert zonas['derecha']['degradado'] and zonas['derecha']['error'] == 'timeout'
+    assert not zonas['izquierda']['degradado']
+    el, = events(eff, 'eleccion')
+    assert el['objeto'] in ('dado', 'zapato') and el['metodo'] == 'calibracion'
+    assert el['zona'] == 'derecha' and el['degradado'] is True
+    assert len(of(eff, Alerta)) == 1 and m.ronda.degradada
+
+
+def test_vision_caida_en_v_usa_pistas_de_ficha_sin_pedirlas(catalogo_real):
+    m, _ = make_degradable(catalogo_real, condiciones=['V'])
+    m.start()
+    fallidas = {z: 'falla simulada' for z in ('izquierda', 'centro', 'derecha')}
+    eff = m.barrido_listo({}, fallidas=fallidas)
+    assert of(eff, PedirPistas) == [] and m.estado == F.CORO
+    gen = events(eff, 'pista_generada')
+    assert [g['fuente'] for g in gen] == ['ficha'] * 3
+    assert [g['degradado'] for g in gen] == [True, True, False]   # la letra siempre es ficha
+
+
+def test_pistas_de_vision_caidas_degradan(catalogo_real):
+    m, _ = make_degradable(catalogo_real, condiciones=['V'])
+    m.start()
+    m.barrido_listo(ve('taza'))
+    eff = m.pistas_listas(None, error='Detect sin respuesta')
+    assert [g['degradado'] for g in events(eff, 'pista_generada')][:2] == [True, True]
+    assert 'Detect sin respuesta' in of(eff, Alerta)[0].mensaje
+
+
+def test_corregir_no_borra_la_degradacion(catalogo_real):
+    m, _ = make_degradable(catalogo_real, falla='error')
+    hasta_escucha(m)
+    fallar(m)
+    eff = m.control('fix_verdict', {'resultado': 'acierto'})
+    assert events(eff, 'revelar')[0]['degradada'] is True
+
+
+# --- Intento ambiguo ------------------------------------------------------------
+
+def test_ambiguo_mismo_puesto_repite_sin_gastar_intento(catalogo_real):
+    m, _ = make(catalogo_real)
+    hasta_escucha(m)
+    seat, turno = m.seat, m.turn_id
+    eff = m.asr(m.turn_id, 'la taza o la pelota')
+    ver, = events(eff, 'veredicto')
+    assert (ver['resultado'], ver['metodo']) == ('ambiguo', 'llm')
+    p = plan(eff)
+    assert p.tipo == 'turno' and p.datos['ambiguo'] and p.datos['seat'] == seat
+    assert (m.ronda.fallos, m.ronda.intentos, m.ronda.intentos_en_pista) == (0, 0, 0)
+    eff = done(m, eff)
+    abre, = of(eff, AbrirTurno)
+    assert abre.seat == seat and abre.turn_id != turno
+    eff = m.asr(m.turn_id, 'la taza')
+    rev, = events(eff, 'revelar')
+    assert (rev['acierto'], rev['intentos'], rev['pistas']) == (True, 1, 1)
+
+
+def test_varios_ambiguos_no_avanzan_la_pista(catalogo_real):
+    m, _ = make(catalogo_real)
+    eff = hasta_escucha(m)
+    for _ in range(4):
+        eff = done(m, m.asr(m.turn_id, 'el banano o la manzana'))
+    assert m.ronda.k == 1 and m.ronda.fallos == 0 and m.seat == 1
+
+
+def test_ambiguo_con_el_tiempo_vencido_revela(catalogo_real):
+    m, clock = make(catalogo_real)
+    hasta_escucha(m)
+    m.unmute(m.turn_id)
+    clock.advance(211)
+    m.tick()
+    eff = m.asr(m.turn_id, 'la taza o la pelota')
+    assert events(eff, 'revelar')[0]['motivo'] == 'tiempo'
+
+
+def test_corregir_un_ambiguo_a_acierto(catalogo_real):
+    m, _ = make(catalogo_real)
+    hasta_escucha(m)
+    m.asr(m.turn_id, 'la taza o la pelota')
+    eff = m.control('fix_verdict', {'resultado': 'acierto'})
+    assert events(eff, 'revelar')[0]['intentos'] == 1
+
+
+# --- Reacciones -------------------------------------------------------------------
+
+class LLMFijo:
+    """LLM de prueba que siempre responde lo mismo."""
+    modelo, version_prompt = 'fijo', 'v'
+
+    def __init__(self, objeto, reaccion, ambiguo=False):
+        from veoveo.core.judge_llm import LLMRespuesta
+        self.r = LLMRespuesta(objeto, ambiguo, reaccion, '{}')
+
+    def resolve(self, text, target_id, candidates):
+        return self.r
+
+    def preflight(self):
+        return True, ''
+
+
+def test_coro_y_anuncio_salen_del_banco(catalogo_real):
+    m, _ = make(catalogo_real)
+    eff = m.start()
+    eff = m.barrido_listo(ve('taza'))
+    coro = [e for e in events(eff, 'reaccion') if e['momento'] == 'coro']
+    assert coro[0]['texto'] == 'frase de coro' and plan(eff).datos['intro'] == 'frase de coro'
+    eff = done(m, done(m, eff))
+    anuncio, = events(eff, 'reaccion')
+    assert (anuncio['momento'], anuncio['texto'], anuncio['fuente']) == ('anuncio', 'frase de anuncio 1', 'banco')
+    assert plan(eff).datos['anuncio'] == 'frase de anuncio 1'
+
+
+def test_reaccion_del_llm_va_al_plan(catalogo_real):
+    m, _ = make(catalogo_real)
+    m.judge = Judge(catalogo_real, LLMFijo(None, '¡Sigan así!'))
+    hasta_escucha(m)
+    eff = fallar(m)
+    reac = [e for e in events(eff, 'reaccion') if e['momento'] == 'fallo'][0]
+    assert (reac['fuente'], reac['texto'], reac['filtrada']) == ('llm', '¡Sigan así!', False)
+    assert plan(eff).datos['reaccion'] == '¡Sigan así!'
+
+
+def test_reaccion_del_llm_que_da_pistas_se_reemplaza(catalogo_real):
+    m, _ = make(catalogo_real)
+    m.judge = Judge(catalogo_real, LLMFijo(None, 'Casi, es morada'))
+    hasta_escucha(m)
+    eff = fallar(m)
+    reac = [e for e in events(eff, 'reaccion') if e['momento'] == 'fallo'][0]
+    assert (reac['fuente'], reac['filtrada'], reac['texto']) == ('banco', True, 'frase de fallo')
+    assert 'morada' in reac['motivo_filtro']
+
+
+def test_llm_caido_reaccion_del_banco_degradada(catalogo_real):
+    m, _ = make_degradable(catalogo_real, falla='error')
+    hasta_escucha(m)
+    eff = fallar(m)
+    reac = [e for e in events(eff, 'reaccion') if e['momento'] == 'fallo'][0]
+    assert (reac['fuente'], reac['degradado']) == ('banco', True)
+
+
+def test_acierto_celebra_en_revelar(catalogo_real):
+    m, _ = make(catalogo_real)
+    hasta_escucha(m)
+    eff = m.asr(m.turn_id, 'la taza')
+    assert plan(eff).datos['reaccion'] == 'frase de acierto'
+
+
+def test_rendicion_no_tiene_reaccion(catalogo_real):
+    m, _ = make(catalogo_real)
+    hasta_escucha(m)
+    eff = m.asr(m.turn_id, 'nos rendimos')
+    assert events(eff, 'reaccion') == [] and plan(eff).datos['reaccion'] is None
+
+
+def test_timeout_tiene_su_reaccion(catalogo_real):
+    m, clock = make(catalogo_real)
+    hasta_escucha(m)
+    clock.advance(30)
+    eff = m.tick()
+    reac = [e for e in events(eff, 'reaccion') if e['momento'] == 'timeout']
+    assert reac[0]['texto'] == 'frase de timeout' and plan(eff).datos['reaccion'] == 'frase de timeout'

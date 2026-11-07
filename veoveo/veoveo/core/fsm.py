@@ -22,7 +22,9 @@ from dataclasses import dataclass, field
 from typing import Callable, Optional
 
 from veoveo.core.catalog import Catalog
-from veoveo.core.judge import ACIERTO, FALLO, RENDICION, Judge
+from veoveo.core.frases import BancoFrases, banco_por_defecto
+from veoveo.core.judge import ACIERTO, AMBIGUO, FALLO, RENDICION, Judge
+from veoveo.core.reacciones import FiltroReacciones, Reacciones
 from veoveo.core.text import normalize
 
 # Estados
@@ -156,18 +158,25 @@ class Ronda:
     inicio_pista1: Optional[float] = None   # tiempo activo
     acierto: Optional[bool] = None
     motivo: Optional[str] = None
+    degradada: bool = False              # alguna parte corrió en modo degradado (RNF3)
+    alertas: set = field(default_factory=set)   # tipos de degradación ya alertados
 
 
 class SessionFSM:
 
     def __init__(self, catalog: Catalog, judge: Judge, config: FsmConfig,
                  clock: Callable[[], float] = time.monotonic,
-                 rng: Optional[random.Random] = None):
+                 rng: Optional[random.Random] = None,
+                 zonas_objetos: Optional[dict] = None,
+                 reacciones: Optional[Reacciones] = None):
         self.catalog = catalog
         self.judge = judge
         self.cfg = config
         self.clock = clock
         self.rng = rng or random.Random()
+        # {id: zona} de calibration.yaml: respaldo de la elección si la visión falla.
+        self.zonas_objetos = dict(zonas_objetos or {})
+        self.reacciones = reacciones or Reacciones(FiltroReacciones(catalog), banco_por_defecto())
 
         self.estado = INICIO
         self.ronda: Optional[Ronda] = None
@@ -222,6 +231,25 @@ class SessionFSM:
         }
         datos.update(campos)
         return Evento(datos)
+
+    # [lp:reaccion]
+    def _reaccion(self, momento: str, texto_llm: Optional[str] = None,
+                  degradado: bool = False, **fmt) -> tuple:
+        """(efectos, texto): elige la frase (LLM filtrado o banco) y registra el evento."""
+        datos = self.reacciones.para(momento, texto_llm, **fmt)
+        return [self._evento('reaccion', degradado=degradado, **datos)], datos['texto']
+    # [/lp]
+
+    # [lp:degradar]
+    def _degradar(self, tipo: str, mensaje: str) -> list:
+        """Marca la ronda como degradada y alerta al operador una vez por tipo y ronda."""
+        r = self.ronda
+        r.degradada = True
+        if tipo in r.alertas:
+            return []
+        r.alertas.add(tipo)
+        return [Alerta(mensaje)]
+    # [/lp]
 
     def _plan(self, tipo_plan: str, /, avanza: bool = True, **datos) -> Plan:
         self._plan_seq += 1
@@ -304,54 +332,78 @@ class SessionFSM:
 
     # -------------------------------------------------- barrido y elección
 
-    def barrido_listo(self, resultados: dict, ms_vision: Optional[dict] = None) -> list:
-        """`resultados`: {zona: [Detection]}. Une las zonas y elige el objeto."""
+    def barrido_listo(self, resultados: dict, ms_vision: Optional[dict] = None,
+                      fallidas: Optional[dict] = None) -> list:
+        """`resultados`: {zona: [Detection]}. `fallidas`: {zona: error} de las zonas
+        donde la visión falló. Une las zonas y elige el objeto."""
         if self.estado != BARRIDO:
             return []
         ms_vision = ms_vision or {}
+        fallidas = dict(fallidas or {})
         efectos = []
         visibles = {}   # id -> (zona, box)
         for zona in ZONAS:
             dets = resultados.get(zona) or []
             vistos = [d.id for d in dets if d.visible]
             efectos.append(self._evento('barrido_zona', zona=zona, detectados=vistos,
-                                        ms_vision=ms_vision.get(zona)))
+                                        ms_vision=ms_vision.get(zona),
+                                        degradado=zona in fallidas, error=fallidas.get(zona)))
             for d in dets:
                 if d.visible and d.id not in visibles:
                     visibles[d.id] = (zona, d.box_2d)
+        if fallidas:
+            efectos += self._degradar('vision', 'La visión falló en ' + ', '.join(sorted(fallidas))
+                                      + ': el objeto se elige con la calibración y las pistas'
+                                      ' salen del catálogo.')
         self.estado = ELECCION
-        efectos += self._elegir(visibles)
+        efectos += self._elegir(visibles, set(fallidas))
         return self._salida(efectos)
 
     # [lp:eleccion]
-    def _elegir(self, visibles: dict) -> list:
+    def _elegir(self, visibles: dict, zonas_fallidas: set = frozenset()) -> list:
         r = self.ronda
         efectos = []
+        # Si la visión falló en una zona, se suponen presentes los objetos que la
+        # calibración ubica ahí (diseño: RNF3).
+        por_calibracion = {o.id for o in self.catalog.juego
+                           if self.zonas_objetos.get(o.id) in zonas_fallidas}
         if r.condicion == 'P':
-            obj = self.catalog.practica
+            obj, metodo = self.catalog.practica, 'practica'
         else:
             candidatos = sorted(o.id for o in self.catalog.juego
-                                if o.id in visibles and o.id not in self.usados)
+                                if (o.id in visibles or o.id in por_calibracion)
+                                and o.id not in self.usados)
             if candidatos:
                 obj = self.catalog.get(self.rng.choice(candidatos))
+                metodo = 'vision' if obj.id in visibles else 'calibracion'
             else:
-                obj = self.catalog.reserva
+                obj, metodo = self.catalog.reserva, 'reserva'
                 efectos.append(Alerta('No se vio ningún objeto disponible: se usa el de reserva.'))
         r.objeto = obj.id
-        r.zona, r.box_2d = visibles.get(obj.id, (None, None))
+        r.zona, r.box_2d = visibles.get(obj.id, (self.zonas_objetos.get(obj.id), None))
         efectos.append(self._evento('eleccion', objeto=obj.id, zona=r.zona,
-                                    visibles=sorted(visibles)))
+                                    visibles=sorted(visibles), metodo=metodo,
+                                    degradado=bool(zonas_fallidas)))
         if r.condicion == 'V':
+            if metodo == 'calibracion':
+                # Sin frame de la zona no hay pistas de visión: se usa la ficha.
+                return efectos + self._preparar_pistas(None, degradado=True)
             efectos.append(PedirPistas(obj.id, r.zona, r.box_2d))
             return efectos
         return efectos + self._preparar_pistas(None)
     # [/lp]
 
-    def pistas_listas(self, clues: Optional[dict]) -> list:
-        """Pistas de visión (condición V). `None` si la visión falló: se usa la ficha."""
+    def pistas_listas(self, clues: Optional[dict], error: Optional[str] = None) -> list:
+        """Pistas de visión (condición V). `None` si la visión falló: se usa la ficha
+        y las pistas quedan degradadas."""
         if self.estado != ELECCION or self.ronda.condicion != 'V':
             return []
-        return self._salida(self._preparar_pistas(clues or {}))
+        if clues is None:
+            efectos = self._degradar('vision', 'La visión no generó pistas'
+                                     + (f' ({error})' if error else '')
+                                     + ': se usan las de la ficha.')
+            return self._salida(efectos + self._preparar_pistas(None, degradado=True))
+        return self._salida(self._preparar_pistas(clues))
 
     # [lp:filtro-pistas]
     def _filtrada(self, texto: str) -> bool:
@@ -361,7 +413,7 @@ class SessionFSM:
                    for terms in self.catalog.terms().values() for t in terms)
     # [/lp]
 
-    def _preparar_pistas(self, clues: Optional[dict]) -> list:
+    def _preparar_pistas(self, clues: Optional[dict], degradado: bool = False) -> list:
         r = self.ronda
         obj = self.catalog.get(r.objeto)
         efectos = []
@@ -382,9 +434,11 @@ class SessionFSM:
                     'pista_generada', k=k, fuente=pista.fuente,
                     texto=pista.texto_vision if pista.texto_vision else pista.texto,
                     coincide_ficha=normalize(pista.texto_vision or valor_ficha) == normalize(valor_ficha),
-                    filtrada=filtrada))
+                    filtrada=filtrada, degradado=degradado and tipo != 'letra'))
         self.estado = CORO
-        efectos.append(self._plan('coro', pausa_s=self.cfg.pausa_coro_s))
+        ev, intro = self._reaccion('coro')
+        efectos += ev
+        efectos.append(self._plan('coro', pausa_s=self.cfg.pausa_coro_s, intro=intro))
         return efectos
 
     # -------------------------------------------------------- planes
@@ -411,7 +465,7 @@ class SessionFSM:
         return self._salida(efectos)
     # [/lp]
 
-    def _decir_pista(self, k: int, tras_fallo: bool = False) -> list:
+    def _decir_pista(self, k: int, tras_fallo: bool = False, reaccion: Optional[str] = None) -> list:
         r = self.ronda
         r.k = k
         r.intentos_en_pista = 0
@@ -420,13 +474,17 @@ class SessionFSM:
         self.estado = PISTA
         p = r.pistas[k - 1]
         return [self._plan('pista', k=k, tipo=p.tipo, texto=p.texto,
-                           objeto=r.objeto, tras_fallo=tras_fallo)]
+                           objeto=r.objeto, tras_fallo=tras_fallo, reaccion=reaccion)]
 
-    def _pasar_a_turno(self, tras_fallo: bool = False) -> list:
+    def _pasar_a_turno(self, tras_fallo: bool = False, reaccion: Optional[str] = None,
+                       ambiguo: bool = False) -> list:
         self.estado = ESPERA_INTENTO
         self._escuchando = False
-        self.seat = self._siguiente_seat()
-        return [self._plan('turno', seat=self.seat, tras_fallo=tras_fallo)]
+        if not ambiguo:
+            self.seat = self._siguiente_seat()
+        efectos, anuncio = self._reaccion('anuncio', seat=self.seat)
+        return efectos + [self._plan('turno', seat=self.seat, tras_fallo=tras_fallo,
+                                     ambiguo=ambiguo, anuncio=anuncio, reaccion=reaccion)]
 
     def _abrir_turno(self) -> list:
         self._turn_seq += 1
@@ -447,11 +505,25 @@ class SessionFSM:
 
     # -------------------------------------------------------- intentos
 
+    # [lp:mic-unmute]
     def unmute(self, turn_id: str) -> list:
+        """Empezó un intento: se cancela la espera de 30 s y el robot se pone a escuchar."""
         if self.estado == ESPERA_INTENTO and self._escuchando and turn_id == self.turn_id:
             self._unmute = True
             self._deadline_unmute = None
+            return self._salida([self._plan('escuchando', avanza=False)])
         return []
+    # [/lp]
+
+    # [lp:mic-mute]
+    def mute(self, turn_id: str) -> list:
+        """Terminó el intento (antes de transcribir): el robot "piensa" mientras llegan
+        la transcripción y el juez."""
+        if self.estado == ESPERA_INTENTO and self._escuchando and turn_id == self.turn_id:
+            efectos, frase = self._reaccion('escuchando')
+            return self._salida(efectos + [self._plan('pensando', avanza=False, frase=frase)])
+        return []
+    # [/lp]
 
     # [lp:asr]
     def asr(self, turn_id: str, text: str, **extra) -> list:
@@ -465,22 +537,56 @@ class SessionFSM:
         efectos = [self._evento('intento', seat=self.seat, turn_id=turn_id,
                                 texto=None if sin_reg else text, sin_registro=sin_reg, **campos)]
         self.estado = JUICIO
-        v = self.judge.judge(text, self.ronda.objeto)
-        efectos.append(self._evento('veredicto', resultado=v.resultado, metodo=v.metodo,
-                                    objeto=None if sin_reg else v.objeto, ms_juez=v.ms_juez))
+        juicio = self.judge.judge(text, self.ronda.objeto)
+        v = juicio.veredicto
+        efectos += self._eventos_juicio(juicio, sin_reg)
+        if v.degradado:
+            efectos += self._degradar('llm', 'El juez LLM no respondió (' + (v.error or '')
+                                      + '): decidió el juez determinista; veredicto para revisión.')
         self._ultimo_juicio = {'turn_id': turn_id, 'texto': text, 'resultado': v.resultado,
                                'ronda': copy.deepcopy(self.ronda), 'seat_idx': self._seat_idx}
-        efectos += self._aplicar(v.resultado)
+        reaccion = None
+        if v.resultado != RENDICION:
+            ev, reaccion = self._reaccion(v.resultado, juicio.reaccion_llm, degradado=v.degradado)
+            efectos += ev
+        if v.resultado == AMBIGUO:
+            efectos += self._repetir_puesto(reaccion)
+        else:
+            efectos += self._aplicar(v.resultado, reaccion=reaccion)
         return self._salida(efectos)
     # [/lp]
 
+    # [lp:ambiguo]
+    def _repetir_puesto(self, reaccion: Optional[str] = None) -> list:
+        """Intento ambiguo: no cuenta; el mismo puesto vuelve a intentar.
+        Si el tiempo de la ronda ya se acabó, se revela (caso borde del diseño)."""
+        if self._tiempo_vencido:
+            return self._revelar(M_TIEMPO)
+        return self._pasar_a_turno(reaccion=reaccion, ambiguo=True)
+    # [/lp]
+
+    def _eventos_juicio(self, juicio, sin_reg: bool) -> list:
+        """Eventos juez_llm (si hubo LLM) y veredicto de un juicio."""
+        v = juicio.veredicto
+        efectos = []
+        if juicio.juez_llm is not None:
+            info = dict(juicio.juez_llm)
+            if sin_reg:          # la respuesta cruda podría repetir lo que dijo el estudiante
+                info['respuesta_cruda'] = None
+            efectos.append(self._evento('juez_llm', **info))
+        efectos.append(self._evento('veredicto', resultado=v.resultado, metodo=v.metodo,
+                                    objeto=None if sin_reg else v.objeto, ms_juez=v.ms_juez,
+                                    degradado=v.degradado, revision=v.revision))
+        return efectos
+
     # [lp:aplicar]
-    def _aplicar(self, resultado: str, correccion: bool = False) -> list:
+    def _aplicar(self, resultado: str, correccion: bool = False,
+                 reaccion: Optional[str] = None) -> list:
         """Lleva la ronda al estado que sigue a un veredicto."""
         r = self.ronda
         r.intentos += 1
         if resultado == ACIERTO:
-            return self._revelar(M_ACIERTO, correccion=correccion)
+            return self._revelar(M_ACIERTO, correccion=correccion, reaccion=reaccion)
         if resultado == RENDICION:
             return self._revelar(M_RENDICION, correccion=correccion)
         r.fallos += 1
@@ -490,11 +596,12 @@ class SessionFSM:
         if r.fallos >= self.cfg.max_fallos:
             return self._revelar(M_FALLOS, correccion=correccion)
         if r.intentos_en_pista >= self.cfg.intentos_por_pista:
-            return self._decir_pista(r.k + 1, tras_fallo=True)
-        return self._pasar_a_turno(tras_fallo=True)
+            return self._decir_pista(r.k + 1, tras_fallo=True, reaccion=reaccion)
+        return self._pasar_a_turno(tras_fallo=True, reaccion=reaccion)
     # [/lp]
 
-    def _revelar(self, motivo: str, correccion: bool = False) -> list:
+    def _revelar(self, motivo: str, correccion: bool = False,
+                 reaccion: Optional[str] = None) -> list:
         r = self.ronda
         efectos = self._cerrar_turno()
         r.acierto = motivo == M_ACIERTO
@@ -503,9 +610,10 @@ class SessionFSM:
         ms = None if r.inicio_pista1 is None else round((self._active() - r.inicio_pista1) * 1000)
         efectos.append(self._evento('revelar', acierto=r.acierto, motivo=motivo,
                                     intentos=r.intentos, pistas=r.k, ms_desde_pista1=ms,
-                                    objeto=r.objeto))
+                                    objeto=r.objeto, degradada=r.degradada))
         efectos.append(self._plan('revelar', objeto=r.objeto, acierto=r.acierto,
-                                  motivo=motivo, zona=r.zona, correccion=correccion))
+                                  motivo=motivo, zona=r.zona, correccion=correccion,
+                                  reaccion=reaccion if r.acierto else None))
         return efectos
 
     def retiro_confirmado(self) -> list:
@@ -541,7 +649,8 @@ class SessionFSM:
             efectos.append(self._evento('veredicto', resultado=FALLO, metodo=METODO_TIMEOUT,
                                         objeto=None, ms_juez=0))
             self._ultimo_juicio = None
-            efectos += self._aplicar(FALLO)
+            ev, reaccion = self._reaccion('timeout')
+            efectos += ev + self._aplicar(FALLO, reaccion=reaccion)
         return self._salida(efectos)
     # [/lp]
 
@@ -591,7 +700,7 @@ class SessionFSM:
         r.motivo = 'saltada'
         ms = None if r.inicio_pista1 is None else round((self._active() - r.inicio_pista1) * 1000)
         efectos.append(self._evento('ronda_saltada', objeto=r.objeto, intentos=r.intentos,
-                                    pistas=r.k, ms_desde_pista1=ms))
+                                    pistas=r.k, ms_desde_pista1=ms, degradada=r.degradada))
         self._plan_esperado = None
         self.estado = RETIRO
         return efectos
@@ -635,9 +744,13 @@ class SessionFSM:
             return []
         nuevo = args['texto']
         efectos = [self._evento('transcripcion_corregida', antes=j['texto'], despues=nuevo)]
-        v = self.judge.judge(nuevo, self.ronda.objeto)
+        juicio = self.judge.judge(nuevo, self.ronda.objeto)
+        v = juicio.veredicto
+        if juicio.juez_llm is not None:     # cada llamada al LLM queda registrada
+            efectos.append(self._evento('juez_llm', corrige_turno=j['turn_id'], **juicio.juez_llm))
         j['texto'] = nuevo
-        return efectos + self._corregir(v.resultado, v.metodo)
+        resultado = FALLO if v.resultado == AMBIGUO else v.resultado
+        return efectos + self._corregir(resultado, v.metodo)
 
     def _cmd_fix_verdict(self, args) -> list:
         if not self._ultimo_juicio or args.get('resultado') not in (ACIERTO, FALLO, RENDICION):
@@ -661,7 +774,10 @@ class SessionFSM:
                                       objeto=self.ronda.objeto))
             return self._salida(efectos)
         efectos += self._cerrar_turno()
+        degradada, alertas = self.ronda.degradada, set(self.ronda.alertas)
         self.ronda = copy.deepcopy(j['ronda'])
+        self.ronda.degradada |= degradada          # la degradación no se deshace
+        self.ronda.alertas |= alertas
         self._seat_idx = j['seat_idx']
         self._tiempo_vencido = self._tiempo_restante() == 0.0
         efectos += self._aplicar(resultado, correccion=True)

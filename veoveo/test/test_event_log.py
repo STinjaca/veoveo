@@ -26,6 +26,12 @@ EJEMPLOS = {
     'control': {'cmd': 'pause', 'quien': 'tallerista'},
     'ronda_saltada': {'objeto': 'taza', 'intentos': 0, 'pistas': 1, 'ms_desde_pista1': 3000},
     'alerta': {'mensaje': 'No se vio ningún objeto disponible: se usa el de reserva.'},
+    'juez_llm': {'modelo': 'mock', 'version_prompt': 'juez-v1', 'respuesta_cruda': '{}',
+                 'ms': 420.0, 'ambiguo': False,
+                 'veredicto_determinista': {'objeto': 'taza', 'metodo': 'exacto'},
+                 'acuerdo': True},
+    'reaccion': {'texto': '¡Muy bien!', 'fuente': 'llm', 'filtrada': False},
+    'fin_sesion': {},
 }
 
 
@@ -102,7 +108,7 @@ def test_evento_incompleto_o_desconocido_se_guarda_con_advertencia(log):
     assert len(log.advertencias) == 2
 
 
-def test_fin_sesion_es_un_tipo_aceptado(log):
+def test_fin_sesion_esta_en_la_tabla_del_diseno(log):
     assert log.write(evento('fin_sesion')) == []
 
 

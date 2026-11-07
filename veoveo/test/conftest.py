@@ -7,6 +7,7 @@ import pytest
 sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), '..')))
 
 from veoveo.core.catalog import catalog_from_dict, load_catalog  # noqa: E402
+from veoveo.core.frases import MOMENTOS, BancoFrases  # noqa: E402
 
 CATALOG_YAML = os.path.join(os.path.dirname(__file__), '..', 'config', 'catalog.yaml')
 
@@ -40,3 +41,16 @@ def catalog():
 @pytest.fixture
 def catalogo_real():
     return load_catalog(CATALOG_YAML)
+
+
+# Banco de frases de prueba: una frase por momento, para que los textos sean predecibles.
+FRASES_TEST = {m: [f'frase de {m}' + (' {seat}' if m == 'anuncio' else '')] for m in MOMENTOS}
+
+
+def banco_test(semilla=1):
+    return BancoFrases(FRASES_TEST, semilla)
+
+
+@pytest.fixture
+def banco():
+    return banco_test()

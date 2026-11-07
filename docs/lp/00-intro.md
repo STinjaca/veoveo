@@ -9,7 +9,7 @@ El sistema sirve a un estudio que compara dos condiciones, que se alternan por r
 - **Visión (V):** las pistas 1 y 2 (color y forma o material) las genera un modelo de visión a partir de la cámara del robot.
 - **Ficha (F):** las pistas 1 y 2 salen del catálogo, escritas a mano.
 
-La pista 3 (la letra inicial) siempre sale del catálogo. Para que las dos condiciones sean comparables, el protocolo es **fijo y determinista**: una máquina de estados controla la ronda y no hay un agente basado en un modelo de lenguaje grande (LLM, *large language model*) que decida qué hacer. La nube (Gemini Flash) solo interviene en dos puntos acotados: detectar objetos durante el barrido y desempatar el juez cuando las reglas no alcanzan.
+La pista 3 (la letra inicial) siempre sale del catálogo. Para que las dos condiciones sean comparables, el protocolo es **fijo y determinista**: una máquina de estados controla la ronda y no hay un agente LLM que decida qué hacer. La nube (Gemini Flash) interviene en tres puntos acotados: detectar objetos durante el barrido, juzgar cada intento y generar la reacción del robot. Si la red falla, la ronda sigue en modo degradado.
 
 ## Cómo leer este documento
 
@@ -72,7 +72,7 @@ La visión se pide por zona y devuelve una detección por objeto del catálogo. 
 
 <<<veoveo/veoveo/core/vision.py#vision-provider>>>
 
-El LLM del juez solo responde con un id del catálogo o con nada. Si falla o no hay red, el juego sigue con el juez exacto y por similitud:
+El LLM del juez responde con el objeto nombrado (un id del catálogo o nada), si el intento es ambiguo y la frase que dirá el robot. Si falla o no responde a tiempo, decide un juez determinista:
 
 <<<veoveo/veoveo/core/judge_llm.py#judge-llm>>>
 
@@ -80,7 +80,7 @@ El LLM del juez solo responde con un id del catálogo o con nada. Si falla o no 
 
 - Ninguna llamada a visión durante las pistas y los intentos.
 - Menos de 3 s desde que el estudiante silencia el micrófono hasta que el robot empieza a responder.
-- Sin red, el juego sigue con las pistas del catálogo y el juez sin LLM.
+- Una falla de red no detiene la ronda: el juego sigue en modo degradado (juez determinista, frases del banco, elección por calibración y pistas de la ficha), y la ronda queda marcada.
 - Los frames nunca se escriben a disco; el audio se guarda solo con consentimiento.
 - El robot no camina: está de pie y solo mueve la cabeza y los brazos.
 - Lo que cambia entre sesiones va en archivos YAML (*YAML Ain't Markup Language*) y prompts, no en el código.
@@ -92,7 +92,8 @@ El LLM del juez solo responde con un id del catálogo o con nada. Si falla o no 
 | 1 | `look_at` y `point_at` | Sí |
 | 2 | `vision_node` | Sí (con mock antes) |
 | 3 | Renderer: `look_at`, `wait`, `plan_done` | Sí (con mock antes) |
-| 4 | `game_manager` y juez | No |
+| 4 | `game_manager` | No |
+| 4b | Juez LLM-first, resiliencia y expresividad | No |
 | 5 | `mic_client` y Whisper | No (micrófono real al final) |
 | 6 | Consola y rosbridge | No |
 | 7 | `event_logger` y piloto | El piloto, sí |
@@ -107,21 +108,26 @@ Sin acceso al robot ni a Vertex AI, primero se avanzan las fases que no los nece
 | Condición V / F | Las dos condiciones del estudio: Visión (pistas 1 y 2 generadas por la cámara) y Ficha (pistas del catálogo). P es la ronda de práctica |
 | colcon | Herramienta que compila y prueba los paquetes de un workspace ROS 2 |
 | DDS (*Data Distribution Service*) | Middleware de publicación y suscripción sobre el que corre ROS 2. Los nodos se descubren dentro del mismo `ROS_DOMAIN_ID` |
+| Determinista (juez) | El juez sin LLM: comandos, coincidencia exacta y similitud de cadenas. Corre en paralelo con el LLM y es su respaldo |
 | Efecto | Lo que la máquina de estados le pide al nodo que haga: publicar un plan, abrir un turno, registrar un evento |
 | *Flush* / *fsync* | Vaciar el buffer del programa hacia el sistema operativo / forzar que el sistema operativo lo escriba en el disco |
 | FSM (*finite state machine*) | Máquina de estados finitos. En el texto se dice "máquina de estados"; FSM queda para nombres de código (`fsm.py`, `SessionFSM`) |
+| Hilo (*thread*) | Ejecución en paralelo dentro de un mismo proceso. El juez llama al LLM en un hilo mientras calcula el determinista |
 | JSON (*JavaScript Object Notation*) | Formato de texto para datos estructurados. Los tópicos de veoveo llevan JSON dentro de `std_msgs/String` |
 | JSONL (*JSON Lines*) | Un objeto JSON por línea. Es el formato del registro de eventos |
 | LED | Diodo emisor de luz; aquí, los ojos del robot |
-| LLM (*large language model*) | Modelo de lenguaje grande. En veoveo solo desempata el juez, restringido a los ids del catálogo |
+| LLM (*large language model*) | Modelo de lenguaje grande. En veoveo es el juez de los intentos, restringido a los ids del catálogo, y genera las reacciones del robot |
 | Mock | Implementación falsa de un proveedor, para trabajar sin cámara, sin red o sin robot |
 | NAOqi | Sistema del robot NAO que expone voz, motores, cámara y LED |
+| Modo degradado | Lo que pasa cuando la red falla: decide el juez determinista, las frases salen del banco y la visión se reemplaza por la calibración. Los eventos llevan `degradado: true` |
 | Nodo, tópico, servicio | Proceso de ROS 2; canal de publicación y suscripción; llamada con petición y respuesta |
 | Plan | Lista de acciones del robot (`say`, `look_at`, `point_at`, `set_leds`, `wait`) que ejecuta el `behavior_renderer` |
+| Preflight | Verificación de la conexión antes de iniciar la sesión. Avisa si algo falla, pero no bloquea |
 | QoS (*quality of service*) | Política de entrega de un tópico en ROS 2. `/veoveo/state` usa *transient local*: quien se suscribe tarde recibe el último estado |
 | RF / RNF | Requisito funcional / requisito no funcional, numerados en `docs/diseno.md` § Requisitos |
 | ROS 2 (*Robot Operating System 2*) | Marco de software para robots: nodos que se comunican por tópicos y servicios |
 | rosbridge | Puente WebSocket entre ROS 2 y programas fuera de ROS, como la consola web y el `mic_client` |
+| Semilla | Número que fija una secuencia de elecciones al azar, para poder repetirla. Se registra en los eventos |
 | STT (*speech-to-text*) | Paso de voz a texto. En veoveo lo hace Whisper, localmente en el Mac |
 | Tiempo activo | Tiempo de reloj menos las pausas. Con él se miden los 3,5 min de la ronda y los 30 s sin unmute |
 | Unmute / mute | Activar y silenciar el micrófono de mano; marcan el inicio y el fin de un intento |

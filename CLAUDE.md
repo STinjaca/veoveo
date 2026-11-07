@@ -216,7 +216,8 @@ Es la documentación que Santiago lee para entender a fondo cada fase. **El cód
   4. Cómo se prueba: qué cubre cada grupo de tests y qué no cubre.
   5. Estado: qué funciona, qué falta, qué queda para Orion (🤖) y qué riesgos quedan abiertos.
 - Escrito para alguien que conoce ROS 2 y Python pero no este código. Tono directo, en español, sin relleno.
-- **Siglas:** cada sigla se define la primera vez que aparece en cada capítulo, por ejemplo "máquina de estados finitos (FSM, *finite state machine*)". En el texto se dice "máquina de estados"; "FSM" queda para nombres de código (`fsm.py`, `SessionFSM`). Las siglas y términos técnicos nuevos se agregan al glosario al final de `docs/lp/00-intro.md`.
+- **Siglas:** cada sigla se define la primera vez que aparece en cada capítulo, por ejemplo "máquina de estados finitos (FSM, *finite state machine*)". En el texto se dice "máquina de estados"; "FSM" queda para nombres de código (`fsm.py`, `SessionFSM`). Excepción: las siglas muy conocidas, como LLM, van abreviadas sin definir. Todas, incluidas las conocidas, van en el glosario al final de `docs/lp/00-intro.md`.
+- **Estado actual, no bitácora.** Cada capítulo describe el código como está, con sus decisiones argumentadas. No narra iteraciones ("antes", "ahora", "en la fase X se cambió", "se movió") ni lleva conteos que envejecen (número de tests o de eventos). Cuando una fase cambia código que explica otro capítulo, ese capítulo se actualiza al estado actual, y lo que ahora pertenece a otra fase se mueve a su capítulo.
 - **Diseño vs. capítulo:** el diseño guarda contratos y comportamiento (interfaces, eventos, reglas del juego, configuración); el capítulo LP guarda la implementación. Al cerrar una fase, reporta a Santiago la lista de cambios a llevar al diseño en vez de documentarlos como desviaciones.
 
 ## Plan y estado
@@ -228,9 +229,10 @@ Cada fase termina con una prueba. Las marcadas con 🤖 necesitan a Orion.
 | # | Fase | Sin robot (ahora) | Prueba de cierre en Orion | Estado |
 |---|---|---|---|---|
 | 4 | `game_manager` + juez | FSM y juez con pytest; 8 rondas con `fake_renderer` y asr manual (`make cierre-fase4`) | — | **cerrada** (tag `fase-4`; capítulo `docs/lp/fase-4.md`) |
+| 4b | Juez LLM-first, resiliencia y expresividad | Juez con mock del LLM, fallas inyectadas, reglas de expresividad con pytest; cierres con ambigüedad, LLM caído y visión caída | — | **cerrada** (tag `fase-4b`; capítulo `docs/lp/fase-4b.md`) |
 | 7a | `event_logger` | JSONL con todos los tipos de evento (`make cierre-fase7a`) | — | **cerrada** (tag `fase-7a`; capítulo `docs/lp/fase-7a.md`; `latencia` la emite el `game_manager`, pendiente de la fase 5) |
 | 6 | Consola + rosbridge | Vistas de tallerista y operador contra `fake_renderer` | Pausar, corregir veredicto y vetar pista en plena ronda | pendiente |
-| 5 | `mic_client` + Whisper | Con cualquier micrófono: latencia STT y WER con frases de prueba. Requisitos de la fase 4: `/veoveo/mic_event` unmute, `turn_id` del turno abierto y respetar `{turn_id, cerrar: true}` (`docs/lp/fase-4.md` § Estado) | Latencia de mute a voz con el micrófono real | pendiente |
+| 5 | `mic_client` + Whisper | Con cualquier micrófono: latencia STT y WER con frases de prueba. Requisitos de las fases 4 y 4b: `/veoveo/mic_event` unmute y mute (antes de transcribir), `turn_id` del turno abierto y respetar `{turn_id, cerrar: true}` (`docs/lp/fase-4b.md` § Requisitos para el `mic_client`) | Latencia de mute a voz con el micrófono real | pendiente |
 | 3 🤖 | Renderer: `look_at`, `wait`, `plan_done` | Código y tests con publishers mockeados | Coro + pista + revelar sin frases pisadas | pendiente |
 | 2 🤖 | `vision_node` | `provider: mock`; prompts con AI Studio y fotos propias (opcional) | Detectar los 10 objetos desde las 3 poses | parcial: Detect + mock hechos en fase 4; falta proveedor genai y validar prompts |
 | 1 🤖 | `look_at` + `point_at` | — | 3 poses de cabeza y señalar un punto medido con cinta | pendiente |

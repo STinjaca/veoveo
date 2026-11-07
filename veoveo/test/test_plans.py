@@ -8,6 +8,8 @@ from veoveo.core.judge_llm import MockJudgeLLM
 from veoveo.core.plans import PlanBuilder, articulo
 from veoveo.core.vision import Detection
 
+from conftest import banco_test
+
 CAL = {
     'zonas': {'izquierda': {'yaw': 0.6, 'pitch': 0.1},
               'centro': {'yaw': 0.0, 'pitch': 0.1},
@@ -37,16 +39,18 @@ def dichos(plan):
 def test_formato_de_pena_y_say_bloqueante(pb):
     p = pb.build(Plan('r1-p1', 'turno', {'seat': 7, 'tras_fallo': False}))
     assert p['meta'] == {'plan_id': 'r1-p1', 'tipo': 'turno'}
-    assert p['actions'] == [{'type': 'say', 'text': 'Puesto 7, ¿qué es?', 'language': 'es',
-                             'animated': False, 'async': False}]
+    assert p['actions'][1] == {'type': 'say', 'text': 'Puesto 7, ¿qué es?', 'language': 'es',
+                               'animated': False, 'async': False}
+    assert tipos(p) == ['play_animation', 'say', 'breathing']
 
 
 def test_coro(pb):
     p = pb.build(Plan('x', 'coro', {'pausa_s': 2}))
-    assert tipos(p) == ['set_leds', 'look_at', 'say', 'wait', 'say', 'wait']
+    assert tipos(p) == ['breathing', 'set_leds', 'look_at', 'play_animation', 'say', 'wait',
+                        'play_animation', 'say', 'wait']
     assert dichos(p) == ['Veo, veo.', 'Una cosita.']
     assert [a['s'] for a in p['actions'] if a['type'] == 'wait'] == [2.0, 2.0]
-    assert p['actions'][1] == {'type': 'look_at', 'yaw': 0.0, 'pitch': 0.1, 't': 0.8}
+    assert p['actions'][2] == {'type': 'look_at', 'yaw': 0.0, 'pitch': 0.1, 't': 0.8}
 
 
 @pytest.mark.parametrize('datos, texto', [
@@ -58,14 +62,14 @@ def test_coro(pb):
 ])
 def test_pistas(pb, datos, texto):
     p = pb.build(Plan('x', 'pista', datos))
-    assert tipos(p) == ['set_leds', 'look_at', 'say']    # diseño: leds, mirar a la clase, decir
+    assert tipos(p) == ['breathing', 'set_leds', 'look_at', 'say']   # diseño: leds, mirar a la clase, decir
     assert dichos(p) == [texto]
 
 
 def test_pista_mira_a_la_clase_si_esta_calibrada(catalogo_real):
     cal = {**CAL, 'clase': {'yaw': 0.0, 'pitch': -0.2}}
     p = PlanBuilder(catalogo_real, cal).build(Plan('x', 'pista', {'k': 1, 'tipo': 'color', 'texto': 'azul'}))
-    assert p['actions'][1]['pitch'] == -0.2
+    assert p['actions'][2]['pitch'] == -0.2
 
 
 def test_turno_tras_fallo(pb):
@@ -75,19 +79,20 @@ def test_turno_tras_fallo(pb):
 
 def test_revelar_acierto_mira_senala_con_brazo_izquierdo_y_leds_verdes(pb):
     p = pb.build(Plan('x', 'revelar', {'objeto': 'taza', 'acierto': True, 'motivo': 'acierto'}))
-    assert tipos(p) == ['say', 'look_at', 'point_at', 'set_leds']
+    assert tipos(p) == ['breathing', 'say', 'look_at', 'point_at', 'set_leds', 'play_animation',
+                        'breathing']
     assert dichos(p) == ['¡Sí, era la taza!']
-    assert p['actions'][1] == {'type': 'look_at', 'yaw': 0.72, 'pitch': 0.15, 't': 0.8}
-    assert p['actions'][2] == {'type': 'point_at', 'x': 1.2, 'y': 0.9, 'z': -0.1,
+    assert p['actions'][2] == {'type': 'look_at', 'yaw': 0.72, 'pitch': 0.15, 't': 0.8}
+    assert p['actions'][3] == {'type': 'point_at', 'x': 1.2, 'y': 0.9, 'z': -0.1,
                                'effector': 'LArm', 'frame': 'TORSO'}
-    assert p['actions'][3] == {'type': 'set_leds', 'color': 'verde'}
+    assert p['actions'][4] == {'type': 'set_leds', 'color': 'verde'}
 
 
 def test_revelar_sin_acierto_brazo_derecho_y_sin_leds_verdes(pb):
     p = pb.build(Plan('x', 'revelar', {'objeto': 'zapato', 'acierto': False, 'motivo': '9_fallos'}))
     assert dichos(p) == ['Era el zapato.']
-    assert tipos(p) == ['say', 'look_at', 'point_at']
-    assert p['actions'][2]['effector'] == 'RArm'
+    assert tipos(p) == ['breathing', 'say', 'look_at', 'point_at', 'breathing']
+    assert p['actions'][3]['effector'] == 'RArm'
 
 
 @pytest.mark.parametrize('motivo, texto', [
@@ -107,7 +112,7 @@ def test_revelar_tras_correccion_pide_perdon(pb):
 
 def test_revelar_objeto_sin_calibrar_solo_habla(pb):
     p = pb.build(Plan('x', 'revelar', {'objeto': 'jarra', 'acierto': False, 'motivo': 'rendicion'}))
-    assert tipos(p) == ['say'] and dichos(p) == ['Era la jarra.']
+    assert tipos(p) == ['breathing', 'say', 'breathing'] and dichos(p) == ['Era la jarra.']
 
 
 def test_correcciones(pb):
@@ -141,7 +146,7 @@ def test_articulo_explicito_del_catalogo_manda():
 def test_todos_los_planes_de_una_ronda_se_construyen(catalogo_real, pb):
     """Integración: cada Plan que emite la FSM tiene plantilla."""
     clock = [0.0]
-    m = SessionFSM(catalogo_real, Judge(catalogo_real, MockJudgeLLM()),
+    m = SessionFSM(catalogo_real, Judge(catalogo_real, MockJudgeLLM(catalogo_real, banco_test())),
                    FsmConfig(n_puestos=3, condiciones=['V'], practica=True),
                    clock=lambda: clock[0], rng=random.Random(1))
     m.start()
@@ -175,3 +180,20 @@ def test_todos_los_planes_de_una_ronda_se_construyen(catalogo_real, pb):
         efectos = run(m.plan_done(plans[-1].plan_id))
     assert m.estado == 'fin_sesion'
     assert {'coro', 'pista', 'turno', 'revelar', 'repetir'} <= set(vistos)
+
+
+def test_textos_de_la_maquina_de_estados_mandan(pb):
+    coro = pb.build(Plan('x', 'coro', {'pausa_s': 2, 'intro': '¡Vamos!'}))
+    assert dichos(coro) == ['¡Vamos!', 'Veo, veo.', 'Una cosita.']
+    turno = pb.build(Plan('x', 'turno', {'seat': 3, 'tras_fallo': True, 'reaccion': '¡Casi!',
+                                         'anuncio': 'Puesto 3, tu turno.'}))
+    assert dichos(turno) == ['¡Casi! Puesto 3, tu turno.']
+    pista = pb.build(Plan('x', 'pista', {'k': 2, 'tipo': 'forma_material', 'texto': 'de tela',
+                                         'tras_fallo': True, 'reaccion': '¡Ánimo!'}))
+    assert dichos(pista) == ['¡Ánimo! Otra pista: es de tela.']
+    rev = pb.build(Plan('x', 'revelar', {'objeto': 'taza', 'acierto': True, 'motivo': 'acierto',
+                                         'reaccion': '¡Bravo!'}))
+    assert dichos(rev) == ['¡Bravo! ¡Sí, era la taza!']
+    no = pb.build(Plan('x', 'revelar', {'objeto': 'taza', 'acierto': False, 'motivo': 'tiempo',
+                                        'reaccion': '¡Bravo!'}))
+    assert dichos(no) == ['Se acabó el tiempo. Era la taza.']
