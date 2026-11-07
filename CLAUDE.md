@@ -4,7 +4,11 @@ Juego "Veo veo" para un salón de clase con el robot NAO V6 (Orion), en el grupo
 
 > ⚠️ **ESTE REPO ES PÚBLICO.** Todo lo que se commitea lo puede leer cualquiera, y queda para siempre en el historial aunque después se borre. Antes de cada commit revisa `git diff --staged` contra la lista "Nunca al repo" de la sección Git. Si algo sensible llega a un commit, **no basta con borrarlo**: hay que avisar a Santiago, rotar la credencial y reescribir el historial.
 
-El diseño completo está en `docs/diseno.md`, exportado del doc "Diseño del sistema: Veo veo con NAO V6". Si este archivo y el diseño se contradicen, manda el diseño. Avísame cuando encuentres una contradicción.
+**El diseño es la fuente de verdad** y vive en el doc "Diseño del sistema: Veo veo con NAO V6": https://claude.ai/artifact/7rDeWsHSoDf9xQ9Y1xkkFm. Si este archivo y el diseño se contradicen, manda el diseño. Avísame cuando encuentres una contradicción.
+
+- Léelo al empezar cada tarea y otra vez antes de cada merge.
+- No lo edites: repórtale a Santiago los cambios a llevar al diseño, y él los aplica.
+- `docs/diseno.md` es una foto versionada del doc. Antes de cada merge se regenera desde el doc (exportación a Markdown) y se commitea aparte con `docs(diseno): …`.
 
 ## Stack
 
@@ -224,7 +228,7 @@ Cada fase termina con una prueba. Las marcadas con 🤖 necesitan a Orion.
 | # | Fase | Sin robot (ahora) | Prueba de cierre en Orion | Estado |
 |---|---|---|---|---|
 | 4 | `game_manager` + juez | FSM y juez con pytest; 8 rondas con `fake_renderer` y asr manual (`make cierre-fase4`) | — | **cerrada** (tag `fase-4`; capítulo `docs/lp/fase-4.md`) |
-| 7a | `event_logger` | JSONL con todos los tipos de evento (`make cierre-fase7a`) | — | **terminada** (capítulo `docs/lp/fase-7a.md`; merge y tag `fase-7a` pendientes; `latencia` queda para la fase 5) |
+| 7a | `event_logger` | JSONL con todos los tipos de evento (`make cierre-fase7a`) | — | **cerrada** (tag `fase-7a`; capítulo `docs/lp/fase-7a.md`; `latencia` la emite el `game_manager`, pendiente de la fase 5) |
 | 6 | Consola + rosbridge | Vistas de tallerista y operador contra `fake_renderer` | Pausar, corregir veredicto y vetar pista en plena ronda | pendiente |
 | 5 | `mic_client` + Whisper | Con cualquier micrófono: latencia STT y WER con frases de prueba. Requisitos de la fase 4: `/veoveo/mic_event` unmute, `turn_id` del turno abierto y respetar `{turn_id, cerrar: true}` (`docs/lp/fase-4.md` § Estado) | Latencia de mute a voz con el micrófono real | pendiente |
 | 3 🤖 | Renderer: `look_at`, `wait`, `plan_done` | Código y tests con publishers mockeados | Coro + pista + revelar sin frases pisadas | pendiente |
