@@ -211,6 +211,7 @@ Es la documentación que Santiago lee para entender a fondo cada fase. **El cód
   4. Cómo se prueba: qué cubre cada grupo de tests y qué no cubre.
   5. Estado: qué funciona, qué falta, qué queda para Orion (🤖) y qué riesgos quedan abiertos.
 - Escrito para alguien que conoce ROS 2 y Python pero no este código. Tono directo, en español, sin relleno.
+- **Siglas:** cada sigla se define la primera vez que aparece en cada capítulo, por ejemplo "máquina de estados finitos (FSM, *finite state machine*)". En el texto se dice "máquina de estados"; "FSM" queda para nombres de código (`fsm.py`, `SessionFSM`). Las siglas y términos técnicos nuevos se agregan al glosario al final de `docs/lp/00-intro.md`.
 - **Diseño vs. capítulo:** el diseño guarda contratos y comportamiento (interfaces, eventos, reglas del juego, configuración); el capítulo LP guarda la implementación. Al cerrar una fase, reporta a Santiago la lista de cambios a llevar al diseño en vez de documentarlos como desviaciones.
 
 ## Plan y estado
