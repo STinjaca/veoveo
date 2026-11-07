@@ -1,0 +1,34 @@
+"""Juego completo sin robot: game_manager + vision_node (mock) + fake_renderer.
+
+    ros2 launch veoveo juego_sin_robot.launch.py speed:=1.0 seed:=-1
+"""
+
+from launch import LaunchDescription
+from launch.actions import DeclareLaunchArgument
+from launch.substitutions import LaunchConfiguration
+from launch_ros.actions import Node
+from launch_ros.parameter_descriptions import ParameterValue
+
+
+def generate_launch_description():
+    config_dir = LaunchConfiguration('config_dir')
+    session_file = LaunchConfiguration('session_file')
+    common = {'config_dir': config_dir, 'session_file': session_file}
+    return LaunchDescription([
+        DeclareLaunchArgument('config_dir', default_value='',
+                              description='Directorio de config (vacío = share/veoveo/config)'),
+        DeclareLaunchArgument('session_file', default_value='session.yaml'),
+        DeclareLaunchArgument('speed', default_value='1.0',
+                              description='fake_renderer: 1.0 tiempo real, 0.0 inmediato'),
+        DeclareLaunchArgument('seed', default_value='-1', description='-1 = elección al azar'),
+        DeclareLaunchArgument('autostart', default_value='true'),
+        Node(package='veoveo', executable='vision_node', name='vision_node', output='screen',
+             parameters=[common]),
+        Node(package='veoveo', executable='fake_renderer', name='fake_renderer', output='screen',
+             parameters=[{'speed': ParameterValue(LaunchConfiguration('speed'), value_type=float)}]),
+        Node(package='veoveo', executable='game_manager', name='game_manager', output='screen',
+             parameters=[{**common,
+                          'seed': ParameterValue(LaunchConfiguration('seed'), value_type=int),
+                          'autostart': ParameterValue(LaunchConfiguration('autostart'),
+                                                      value_type=bool)}]),
+    ])
