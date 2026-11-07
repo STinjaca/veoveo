@@ -1,6 +1,9 @@
 """Juego completo sin robot: game_manager + vision_node (mock) + fake_renderer.
 
     ros2 launch veoveo juego_sin_robot.launch.py speed:=1.0 seed:=-1
+
+La sesión se inicia con {cmd: start} en /veoveo/control (o autostart:=true en pruebas):
+    ros2 topic pub --once /veoveo/control std_msgs/msg/String "{data: '{\"cmd\": \"start\"}'}"
 """
 
 from launch import LaunchDescription
@@ -21,7 +24,8 @@ def generate_launch_description():
         DeclareLaunchArgument('speed', default_value='1.0',
                               description='fake_renderer: 1.0 tiempo real, 0.0 inmediato'),
         DeclareLaunchArgument('seed', default_value='-1', description='-1 = elección al azar'),
-        DeclareLaunchArgument('autostart', default_value='true'),
+        DeclareLaunchArgument('autostart', default_value='false',
+                              description='Solo para pruebas; en sesión se inicia con {cmd: start}'),
         DeclareLaunchArgument('autostart_delay_s', default_value='1.0'),
         Node(package='veoveo', executable='vision_node', name='vision_node', output='screen',
              parameters=[common]),

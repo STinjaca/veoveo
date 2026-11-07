@@ -270,7 +270,7 @@ def main() -> int:
     launch_log = open(Path(args.out).with_suffix('.launch.log'), 'w')
     proc = subprocess.Popen(
         ['ros2', 'launch', 'veoveo', 'juego_sin_robot.launch.py', 'speed:=0.0',
-         f'seed:={args.seed}', 'autostart_delay_s:=3.0'],
+         f'seed:={args.seed}', 'autostart:=true', 'autostart_delay_s:=3.0'],
         stdout=launch_log, stderr=subprocess.STDOUT, start_new_session=True)
     t0 = time.monotonic()
     fallos = []

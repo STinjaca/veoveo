@@ -555,6 +555,10 @@ class SessionFSM:
             return efectos + [Alerta(f'Comando desconocido: {cmd}')]
         return efectos + handler(args)
 
+    def _cmd_start(self, args) -> list:
+        """Inicia la sesión desde la consola (diseño: /veoveo/control)."""
+        return self.start()
+
     def _cmd_pause(self, args) -> list:
         if not self.pausado:
             self._pausado_desde = self.clock()

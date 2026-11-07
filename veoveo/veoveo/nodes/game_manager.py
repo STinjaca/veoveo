@@ -51,7 +51,7 @@ class GameManager(Node):
         self.declare_parameter('config_dir', '')
         self.declare_parameter('session_file', 'session.yaml')
         self.declare_parameter('seed', -1)
-        self.declare_parameter('autostart', True)
+        self.declare_parameter('autostart', False)   # solo para pruebas; en sesión, cmd start
         self.declare_parameter('autostart_delay_s', 1.0)
         self.declare_parameter('detect_timeout_s', 10.0)
 

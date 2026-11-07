@@ -518,6 +518,14 @@ def test_terminar_sesion(catalogo_real):
     assert m.estado == F.FIN_SESION and of(eff, CerrarTurno)
 
 
+def test_start_desde_la_consola_inicia_una_sola_vez(catalogo_real):
+    m, _ = make(catalogo_real)
+    eff = m.control('start', {'quien': 'tallerista'})
+    assert of(eff, Barrer) and m.estado == F.BARRIDO
+    assert events(eff, 'control')[0]['cmd'] == 'start'
+    assert of(m.control('start'), Barrer) == []
+
+
 def test_comando_desconocido_alerta(catalogo_real):
     m, _ = make(catalogo_real)
     assert of(m.control('bailar'), Alerta)
