@@ -20,27 +20,38 @@ La fase 4 deja el juego completo corriendo sin robot ni nube: la máquina de est
 
 Cubre todos los estados de la ronda: Barrido, Elección, Coro, Pista k, Espera intento, Juicio, Revelar y Retiro, más Fin de sesión.
 
-## Decisiones y desviaciones respecto al diseño
+## Decisiones de implementación
 
-Las decisiones que el diseño ya recoge (método `comando` y `timeout`, `/veoveo/mic_event`, comando `retirado`, `rol` en el catálogo y los casos borde) no se repiten aquí. Quedan estas:
+El comportamiento y los contratos de esta fase están en el diseño; aquí no se repiten:
+
+- Reglas de la ronda y casos borde: `docs/diseno.md` § `game_manager` › Juez de intentos y Casos borde.
+- Tiempo activo, pausa, `plan_done` esperado, `say` bloqueante, barrido orquestado por el nodo, arranque con `start` y `genai` sin implementar: § `game_manager` › Tiempos y planes.
+- Interfaces (`/veoveo/mic_event`, cierre de turno en `/veoveo/turn`, `retirado` y `start` en `/veoveo/control`): § Interfaces.
+- Validación del catálogo, `rol` y artículo: § `catalog.yaml`.
+- Eventos y métodos del veredicto: § Registro de datos.
+
+Las decisiones que siguen son solo de implementación:
 
 | Decisión | Por qué |
 |---|---|
-| La FSM es Python puro que recibe entradas y devuelve efectos (`Plan`, `Barrer`, `PedirPistas`, `AbrirTurno`, `CerrarTurno`, `Evento`, `Alerta`) | Se prueba completa sin ROS y con reloj falso. El nodo solo traduce |
-| Los relojes de la ronda se miden en tiempo activo (reloj menos pausas) | La pausa detiene los 3,5 min y los 30 s sin tener que reprogramar temporizadores |
-| En pausa la FSM retiene los efectos (menos eventos y alertas) y los suelta al reanudar | Si un plan termina en pausa, el siguiente no sale hasta reanudar |
-| Los 30 s sin unmute cuentan desde que se abre el turno, es decir, después de anunciar el puesto | El anuncio no le resta tiempo al estudiante |
-| Solo avanza el `plan_done` del plan esperado; las repeticiones y correcciones no avanzan | Un `plan_done` viejo (por ejemplo, tras corregir un veredicto) no mueve la ronda |
-| El barrido lo orquesta el nodo (un plan `look_at` por zona y luego `Detect`), no la FSM | Mezcla planes y servicios; la FSM recibe el resultado unido con `barrido_listo` |
-| Saltar ronda emite el evento `ronda_saltada` (objeto, intentos, pistas, ms) | El diseño dice "registra la ronda como saltada" pero no nombra el evento. **Falta en la tabla de eventos del diseño** |
-| Las alertas se publican como evento `alerta` | Quedan en el registro. **Falta en la tabla de eventos** |
-| `CerrarTurno` publica `{turn_id, cerrar: true}` en `/veoveo/turn` | El diseño no define cómo cerrar un turno abierto (timeout, rendición, salto) |
-| El catálogo valida al cargar: iniciales únicas, términos únicos, ningún color igual a un nombre y colores únicos entre los de juego | Errores del catálogo que confundirían al juez o a las pistas se detectan antes de la sesión |
-| Artículo el/la deducido del nombre, con `articulo` opcional en el catálogo | Las frases de Revelar suenan naturales sin pedir un campo más en cada objeto |
-| `say` siempre con `async: false` | `plan_done` debe llegar cuando el robot terminó de hablar |
-| `vision_node` mínimo (solo mock, sin cámara), adelantado de la fase 2 | Mantiene la arquitectura real (servicio `Detect`) en la prueba de cierre |
-| `modelos.provider: genai` falla de forma explícita hasta la fase 2 | Una sesión nunca debe usar el mock sin darse cuenta |
-| La sesión arranca sola (`autostart`, con `autostart_delay_s`) | El diseño no tiene un comando de inicio. **Pendiente para la consola (fase 6)** |
+| La FSM es Python puro: cada entrada (`start`, `barrido_listo`, `plan_done`, `asr`, `unmute`, `tick`, `control`) devuelve una lista de efectos (`Plan`, `Barrer`, `PedirPistas`, `AbrirTurno`, `CerrarTurno`, `Evento`, `Alerta`) que ejecuta el nodo | Se prueba completa sin ROS; el nodo solo traduce mensajes |
+| El reloj se inyecta (`clock`) y el tiempo activo se calcula restando las pausas acumuladas; no hay temporizadores por estado | Con un reloj falso se prueban los 30 s y los 3,5 min sin `sleep`, y la pausa no obliga a reprogramar nada |
+| En pausa, `_salida` retiene en un buffer todos los efectos menos eventos y alertas, y `resume` los suelta | Implementa "en pausa no sale ningún plan nuevo" en un solo punto |
+| Cada plan lleva un id (`r<ronda>-p<n>`) y la FSM guarda solo el id que espera; los planes de repetir y corregir no lo cambian | Un `plan_done` viejo se descarta comparando ids |
+| Antes de aplicar un veredicto se guarda una copia profunda de la ronda y del índice de rotación | Corregir antes de Revelar es restaurar la copia y aplicar el veredicto correcto |
+| La similitud compara ventanas del intento del mismo número de palabras que cada término | "es la tasa grande" encuentra "taza" sin que las otras palabras bajen el puntaje |
+| El `rng` de la elección se inyecta (`seed` en el nodo) | Elección reproducible en tests y en la prueba de cierre |
+| Las alertas de configuración (calibración faltante o no calibrada) se emiten al iniciar la sesión, no al construir el nodo | Al construir el nodo nadie está suscrito a `/veoveo/events` todavía |
+| `vision_node` mínimo: solo el servicio `Detect` sobre el proveedor de la fábrica, sin cámara | La prueba de cierre usa la arquitectura real; la cámara y `genai` son la fase 2 |
+
+### Eventos propios de esta fase
+
+Además de los campos comunes (`ts`, `sesion`, `ronda`, `condicion`, `estado`, `tipo`):
+
+| `tipo` | Campos propios |
+|---|---|
+| `ronda_saltada` | `objeto` (id), `intentos` (intentos juzgados antes de saltar), `pistas` (k de la última pista dicha, 0 si no se dijo ninguna), `ms_desde_pista1` (null si no se llegó a la Pista 1) |
+| `alerta` | `mensaje` (texto para el operador). Se emite si el barrido no ve ningún objeto disponible (se usa la reserva) y, al iniciar la sesión, si falta `calibration.yaml` o tiene `calibrado: false` |
 
 ## Recorrido por el código
 
@@ -148,12 +159,12 @@ El barrido avanza con los `plan_done` de sus propios planes `look_at`; la detecc
 
 ## Cómo se prueba
 
-`make test` corre 121 tests de `pytest` en el host, sin ROS. `make ros-test` los corre también con colcon en el contenedor aislado.
+`make test` corre 122 tests de `pytest` en el host, sin ROS. `make ros-test` los corre también con colcon en el contenedor aislado.
 
 | Archivo | Tests | Qué cubre |
 |---|---|---|
 | `test_judge.py` | 39 | Normalización, comandos, exacto contra otro objeto, último mencionado, similitud y umbral, LLM (null, acierto, id inválido, excepción) y casos con el catálogo real |
-| `test_fsm.py` | 37 | Todos los estados, 3 × 3 y 9 fallos, rotación de puestos, 30 s sin unmute, 3,5 min (con intento en curso, durante un plan, desde la Pista 1), pausa, rendición, correcciones, elección, reserva, práctica, Visión, veto, sin registro, repetir, saltar y terminar |
+| `test_fsm.py` | 38 | Todos los estados, 3 × 3 y 9 fallos, rotación de puestos, `start`, 30 s sin unmute, 3,5 min (con intento en curso, durante un plan, desde la Pista 1), pausa, rendición, correcciones, elección, reserva, práctica, Visión, veto, sin registro, repetir, saltar y terminar |
 | `test_plans.py` | 18 | Cada plantilla, brazo según `y`, objeto sin calibrar, artículos y una sesión completa FSM → planes |
 | `test_catalog.py` | 11 | Las cuatro reglas (casos que fallan) y el catálogo real |
 | `test_factory.py`, `test_providers.py` | 13 | Fábrica de proveedores y mocks |
@@ -165,7 +176,7 @@ La **prueba de cierre** es `make cierre-fase4`. Lanza el juego en el contenedor 
 
 <<<scripts/cierre_fase4.py#guion>>>
 
-La verificación revisa los campos comunes y el `ts` de cada evento, la condición de cada ronda, tres `barrido_zona` y una `eleccion` por ronda, el `revelar` esperado de cada ronda (motivo, acierto, pistas e intentos), el `timeout`, la ronda saltada, el veto, la corrección del operador, la pausa, que no se repitan objetos y que los puestos sin registro no guarden texto. Pasa con distintas semillas, y alterar el JSONL (quitar el `timeout`, cambiar un conteo o quitar un campo común) la hace fallar.
+La verificación revisa los campos comunes y el `ts` de cada evento, la condición de cada ronda, tres `barrido_zona` y una `eleccion` por ronda, el `revelar` esperado de cada ronda (motivo, acierto, pistas e intentos), el `timeout`, la ronda saltada, el veto, la corrección del operador, la pausa, que no se repitan objetos ni se use la reserva, la alerta de calibración al iniciar, el offset `-05:00` de los `ts` y que los puestos sin registro no guarden texto. Pasa con distintas semillas, y alterar el JSONL (quitar el `timeout`, cambiar un conteo o quitar un campo común) la hace fallar.
 
 **Lo que no cubre:**
 
@@ -183,8 +194,11 @@ La verificación revisa los campos comunes y el `ts` de cada evento, la condici�
 
 - Fase 2: cámara en `vision_node` y proveedor `genai`.
 - Fase 3: `look_at`, `wait` y `plan_done` en el renderer real.
-- Fase 5: `mic_client`, que debe publicar `/veoveo/mic_event` y `/veoveo/asr` y respetar el cierre de turno.
-- Fase 6: consola, incluido un comando para iniciar la sesión.
+- Fase 5: `mic_client`. Requisitos que deja esta fase:
+  - Publicar `{turn_id, evento: "unmute"}` en `/veoveo/mic_event` al empezar a grabar; sin eso, cada turno vence a los 30 s.
+  - Publicar `/veoveo/asr` con el mismo `turn_id` del turno abierto; otro `turn_id` se ignora.
+  - Al recibir `{turn_id, cerrar: true}` en `/veoveo/turn`, descartar lo que esté grabando de ese turno y no publicar su `asr`.
+- Fase 6: consola, que inicia la sesión con `{cmd: start}`.
 - Fase 7a: `event_logger`; mientras tanto, la prueba de cierre escribe su propio JSONL.
 
 **Queda para Orion:**
@@ -197,4 +211,3 @@ La verificación revisa los campos comunes y el `ts` de cada evento, la condici�
 - Si `say` no bloquea, `plan_done` llega antes de tiempo y se pisan las frases (checklist del lab, punto 1).
 - La heurística del artículo falla con nombres como "mapa"; el campo `articulo` lo corrige.
 - El umbral de similitud (0,8) está sin calibrar.
-- El contenedor escribe los `ts` en UTC; el análisis debe tenerlo en cuenta o fijar la zona horaria del contenedor.

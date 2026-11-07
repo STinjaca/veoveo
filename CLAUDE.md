@@ -187,7 +187,7 @@ En esta máquina corren otros proyectos ROS 2 (por ejemplo `double3_ros2`). El d
 1. La prueba de cierre de la fase pasa (o, para 🤖, su versión con mocks).
 2. Tests en verde y colcon compila en el contenedor del juego.
 3. Capítulo `docs/lp/fase-<n>.md` escrito o actualizado (ver Literate programming).
-4. Tabla de Plan y estado de este archivo actualizada, y las desviaciones del diseño anotadas en el capítulo.
+4. Tabla de Plan y estado de este archivo actualizada, y la lista de cambios a llevar al diseño reportada a Santiago.
 5. Merge `--no-ff` a `main` y tag.
 
 ## Literate programming
@@ -206,11 +206,12 @@ Es la documentación que Santiago lee para entender a fondo cada fase. **El cód
   - Se corre con `make lp`. El Mac ya tiene LaTeX, aunque no está verificado que incluya `xelatex`. `make lp` revisa al arrancar que estén `pandoc` y `xelatex`, y si falta alguno lo dice y da el comando para instalarlo.
 - **Estructura de cada capítulo:**
   1. Qué resuelve: requisitos RF/RNF y estados del diseño que cubre.
-  2. Decisiones y desviaciones respecto a `docs/diseno.md`, con el porqué.
+  2. Decisiones de implementación, con el porqué. Lo que es contrato o comportamiento se referencia a la sección de `docs/diseno.md`, no se repite.
   3. Recorrido por el código en el orden en que conviene leerlo (no en el orden de los archivos): fragmentos con su explicación entre ellos.
   4. Cómo se prueba: qué cubre cada grupo de tests y qué no cubre.
   5. Estado: qué funciona, qué falta, qué queda para Orion (🤖) y qué riesgos quedan abiertos.
 - Escrito para alguien que conoce ROS 2 y Python pero no este código. Tono directo, en español, sin relleno.
+- **Diseño vs. capítulo:** el diseño guarda contratos y comportamiento (interfaces, eventos, reglas del juego, configuración); el capítulo LP guarda la implementación. Al cerrar una fase, reporta a Santiago la lista de cambios a llevar al diseño en vez de documentarlos como desviaciones.
 
 ## Plan y estado
 
@@ -220,12 +221,12 @@ Cada fase termina con una prueba. Las marcadas con 🤖 necesitan a Orion.
 
 | # | Fase | Sin robot (ahora) | Prueba de cierre en Orion | Estado |
 |---|---|---|---|---|
-| 4 | `game_manager` + juez | FSM y juez con pytest; 8 rondas con `fake_renderer` y asr manual (`make cierre-fase4`) | — | **terminada** (capítulo `docs/lp/fase-4.md`; merge y tag `fase-4` pendientes) |
+| 4 | `game_manager` + juez | FSM y juez con pytest; 8 rondas con `fake_renderer` y asr manual (`make cierre-fase4`) | — | **cerrada** (tag `fase-4`; capítulo `docs/lp/fase-4.md`) |
 | 7a | `event_logger` | JSONL con todos los tipos de evento | — | pendiente |
 | 6 | Consola + rosbridge | Vistas de tallerista y operador contra `fake_renderer` | Pausar, corregir veredicto y vetar pista en plena ronda | pendiente |
-| 5 | `mic_client` + Whisper | Con cualquier micrófono: latencia STT y WER con frases de prueba | Latencia de mute a voz con el micrófono real | pendiente |
+| 5 | `mic_client` + Whisper | Con cualquier micrófono: latencia STT y WER con frases de prueba. Requisitos de la fase 4: `/veoveo/mic_event` unmute, `turn_id` del turno abierto y respetar `{turn_id, cerrar: true}` (`docs/lp/fase-4.md` § Estado) | Latencia de mute a voz con el micrófono real | pendiente |
 | 3 🤖 | Renderer: `look_at`, `wait`, `plan_done` | Código y tests con publishers mockeados | Coro + pista + revelar sin frases pisadas | pendiente |
-| 2 🤖 | `vision_node` | `provider: mock`; prompts con AI Studio y fotos propias (opcional) | Detectar los 10 objetos desde las 3 poses | pendiente |
+| 2 🤖 | `vision_node` | `provider: mock`; prompts con AI Studio y fotos propias (opcional) | Detectar los 10 objetos desde las 3 poses | parcial: Detect + mock hechos en fase 4; falta proveedor genai y validar prompts |
 | 1 🤖 | `look_at` + `point_at` | — | 3 poses de cabeza y señalar un punto medido con cinta | pendiente |
 | 7b 🤖 | Piloto | — | Sesión completa con compañeros del laboratorio | pendiente |
 

@@ -243,7 +243,11 @@ def verificar(events: list, session_condiciones: list, sin_registro: list) -> li
 
     objetos = [de(r, 'eleccion')[0]['objeto'] for r in range(1, 9) if de(r, 'eleccion')]
     check(len(set(objetos)) == 8, f'objetos repetidos entre rondas: {objetos}')
-    check(not [e for e in events if e['tipo'] == 'alerta'], 'hubo alertas (¿reserva?)')
+    alertas = [e for e in events if e['tipo'] == 'alerta']
+    check(not [a for a in alertas if 'reserva' in a['mensaje']], 'se usó la reserva')
+    # calibration.yaml de ejemplo tiene calibrado: false → una alerta al iniciar.
+    cal = [a for a in alertas if 'calibrado' in a['mensaje']]
+    check(len(cal) == 1 and cal[0]['ronda'] == 0, f'alerta de calibración != 1 al iniciar: {cal}')
     check(len([e for e in events if e['tipo'] == 'fin_sesion']) == 1, 'fin_sesion != 1')
 
     # Puestos sin registro: el intento no guarda texto.

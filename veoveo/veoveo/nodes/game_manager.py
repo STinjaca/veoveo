@@ -61,6 +61,8 @@ class GameManager(Node):
         session = load_session(cfg_dir / self.get_parameter('session_file').value)
         catalog = load_catalog(cfg_dir / 'catalog.yaml')
         calibration = self._load_calibration(cfg_dir / 'calibration.yaml')
+        for m in self._alertas_config:
+            self.get_logger().warning(m)
         providers = make_providers(session, cfg_dir)
         umbral = float((session.get('juez') or {}).get('similitud_umbral', 0.8))
         seed = self.get_parameter('seed').value
@@ -96,14 +98,18 @@ class GameManager(Node):
                 float(self.get_parameter('autostart_delay_s').value), self._autostart)
 
     def _load_calibration(self, path: Path) -> dict:
+        """Carga la calibración. Los problemas se anotan para emitirlos como evento
+        `alerta` al iniciar la sesión (ahora nadie está suscrito a /veoveo/events)."""
+        self._alertas_config = []
         if not path.is_file():
-            self.get_logger().warning(f'No hay {path}: los planes no llevarán look_at ni point_at.')
+            self._alertas_config.append(
+                f'Falta {path.name}: los planes no llevarán look_at ni point_at.')
             return {}
         with open(path, encoding='utf-8') as f:
             cal = yaml.safe_load(f) or {}
         if not cal.get('calibrado', False):
-            self.get_logger().warning(
-                f'{path} NO está calibrado (calibrado: false): poses y puntos de ejemplo.')
+            self._alertas_config.append(
+                f'{path.name} no está calibrado (calibrado: false): poses y puntos de ejemplo.')
         return cal
 
     def _autostart(self):
@@ -114,6 +120,10 @@ class GameManager(Node):
 
     # [lp:gm-run]
     def _run(self, efectos: list):
+        if self._alertas_config and self.fsm.estado != 'inicio':
+            # La sesión acaba de iniciar: alertas de configuración.
+            efectos = [Alerta(m) for m in self._alertas_config] + list(efectos)
+            self._alertas_config = []
         for e in efectos:
             if isinstance(e, Plan):
                 self.pub_plan.publish(dumps(self.plans.build(e)))
