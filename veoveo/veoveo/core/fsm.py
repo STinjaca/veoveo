@@ -1,0 +1,669 @@
+"""Máquina de estados de la sesión del Veo veo (docs/diseno.md § Flujo de una ronda).
+
+Python puro, sin ROS. El nodo `game_manager` le pasa entradas (métodos públicos)
+y ejecuta los efectos que devuelve cada llamada:
+
+- `Plan`: un plan para el `behavior_renderer`. Lo arma `plans.py` a partir de
+  `tipo` y `datos`. La FSM espera su `plan_done` antes de avanzar.
+- `Barrer`, `PedirPistas`: trabajo de visión (solo en Barrido y Elección, RNF2).
+- `AbrirTurno`, `CerrarTurno`: turnos de escucha del `mic_client`.
+- `Evento`: una línea del registro (el nodo agrega `ts`).
+- `Alerta`: aviso para la consola del operador.
+
+El tiempo entra por `clock` (segundos, monótono). Los relojes de la ronda solo
+corren fuera de pausa: se miden en "tiempo activo" (`_active()`). Los
+vencimientos se revisan en `tick()`, que el nodo llama a 10 Hz.
+"""
+
+import copy
+import random
+import time
+from dataclasses import dataclass, field
+from typing import Callable, Optional
+
+from veoveo.core.catalog import Catalog
+from veoveo.core.judge import ACIERTO, FALLO, RENDICION, Judge
+from veoveo.core.text import normalize
+
+# Estados
+INICIO = 'inicio'
+BARRIDO = 'barrido'
+ELECCION = 'eleccion'
+CORO = 'coro'
+PISTA = 'pista'
+ESPERA_INTENTO = 'espera_intento'
+JUICIO = 'juicio'
+REVELAR = 'revelar'
+RETIRO = 'retiro'
+FIN_SESION = 'fin_sesion'
+
+ZONAS = ('izquierda', 'centro', 'derecha')
+SECUENCIA_BARRIDO = ('izquierda', 'centro', 'derecha', 'centro')
+
+# Motivos de revelar (diseño § Registro de datos)
+M_ACIERTO = 'acierto'
+M_FALLOS = '9_fallos'
+M_RENDICION = 'rendicion'
+M_TIEMPO = 'tiempo'
+
+# Método del veredicto cuando nadie habla en `espera_unmute_s` (no está en el diseño).
+METODO_TIMEOUT = 'timeout'
+METODO_OPERADOR = 'operador'
+
+
+# --- Efectos -----------------------------------------------------------------
+
+@dataclass
+class Plan:
+    plan_id: str
+    tipo: str            # coro | pista | turno | revelar | correccion | repetir
+    datos: dict
+
+
+@dataclass
+class Barrer:
+    secuencia: tuple = SECUENCIA_BARRIDO
+
+
+@dataclass
+class PedirPistas:
+    objeto: str
+    zona: Optional[str]
+    box_2d: Optional[list]
+
+
+@dataclass
+class AbrirTurno:
+    turn_id: str
+    seat: int
+    sin_registro: bool
+    hints: list
+
+
+@dataclass
+class CerrarTurno:
+    turn_id: str
+
+
+@dataclass
+class Evento:
+    datos: dict
+
+
+@dataclass
+class Alerta:
+    mensaje: str
+
+
+# --- Configuración -----------------------------------------------------------
+
+@dataclass
+class FsmConfig:
+    sesion: str = 'S0'
+    n_puestos: int = 25
+    sin_registro: list = field(default_factory=list)
+    condiciones: list = field(default_factory=lambda: list('VFFVFVVF'))
+    practica: bool = True
+    intentos_por_pista: int = 3
+    pistas: int = 3
+    ronda_s: float = 210.0
+    espera_unmute_s: float = 30.0
+    pausa_coro_s: float = 2.0
+
+    @property
+    def max_fallos(self) -> int:
+        return self.intentos_por_pista * self.pistas
+
+    @classmethod
+    def from_session(cls, session: dict) -> 'FsmConfig':
+        lim = session.get('limites') or {}
+        return cls(
+            sesion=str(session.get('sesion', 'S0')),
+            n_puestos=int(session.get('n_puestos', 25)),
+            sin_registro=list(session.get('sin_registro') or []),
+            condiciones=list(session.get('condiciones') or []),
+            practica=bool(session.get('practica', True)),
+            intentos_por_pista=int(lim.get('intentos_por_pista', 3)),
+            pistas=int(lim.get('pistas', 3)),
+            ronda_s=float(lim.get('ronda_s', 210)),
+            espera_unmute_s=float(lim.get('espera_unmute_s', 30)),
+            pausa_coro_s=float(lim.get('pausa_coro_s', 2)),
+        )
+
+
+@dataclass
+class Pista:
+    k: int
+    tipo: str            # color | forma_material | letra
+    texto: str
+    fuente: str          # vision | ficha
+    texto_vision: Optional[str] = None   # lo que generó la visión, aunque se haya filtrado
+
+
+@dataclass
+class Ronda:
+    """Todo lo que se reinicia en cada ronda. Se copia para poder corregir veredictos."""
+    numero: int
+    condicion: str                       # V | F | P
+    objeto: Optional[str] = None
+    zona: Optional[str] = None
+    box_2d: Optional[list] = None
+    pistas: list = field(default_factory=list)
+    k: int = 0                           # pista actual (1..3), 0 antes de la primera
+    intentos_en_pista: int = 0
+    fallos: int = 0
+    intentos: int = 0
+    inicio_pista1: Optional[float] = None   # tiempo activo
+    acierto: Optional[bool] = None
+    motivo: Optional[str] = None
+
+
+class SessionFSM:
+
+    def __init__(self, catalog: Catalog, judge: Judge, config: FsmConfig,
+                 clock: Callable[[], float] = time.monotonic,
+                 rng: Optional[random.Random] = None):
+        self.catalog = catalog
+        self.judge = judge
+        self.cfg = config
+        self.clock = clock
+        self.rng = rng or random.Random()
+
+        self.estado = INICIO
+        self.ronda: Optional[Ronda] = None
+        self.usados: set = set()
+        self.sin_registro = set(config.sin_registro)
+        self._seat_idx = 0                  # índice en la lista de rotación
+        self.seat: Optional[int] = None     # puesto del turno actual
+
+        self._plan_seq = 0
+        self._plan_esperado: Optional[str] = None   # el único plan_done que avanza el estado
+        self._ultimo_plan: Optional[Plan] = None    # para `repeat`
+        self._turn_seq = 0
+        self.turn_id: Optional[str] = None
+        self._escuchando = False            # el turno está abierto en el mic
+        self._unmute = False
+        self._deadline_unmute: Optional[float] = None
+        self._tiempo_vencido = False
+
+        self._pausado_desde: Optional[float] = None
+        self._pausado_total = 0.0
+        self._buffer: list = []             # efectos retenidos durante la pausa
+
+        self._ultimo_juicio: Optional[dict] = None  # para corregir veredicto o transcripción
+
+    # ------------------------------------------------------------------ util
+
+    # [lp:tiempo-activo]
+    def _active(self) -> float:
+        now = self.clock()
+        pausa = self._pausado_total
+        if self._pausado_desde is not None:
+            pausa += now - self._pausado_desde
+        return now - pausa
+    # [/lp]
+
+    @property
+    def pausado(self) -> bool:
+        return self._pausado_desde is not None
+
+    def evento(self, tipo: str, **campos) -> Evento:
+        """Evento con los campos comunes del estado actual (para el nodo)."""
+        return self._evento(tipo, **campos)
+
+    def _evento(self, tipo: str, **campos) -> Evento:
+        r = self.ronda
+        datos = {
+            'sesion': self.cfg.sesion,
+            'ronda': r.numero if r else None,
+            'condicion': r.condicion if r else None,
+            'estado': self.estado,
+            'tipo': tipo,
+        }
+        datos.update(campos)
+        return Evento(datos)
+
+    def _plan(self, tipo_plan: str, /, avanza: bool = True, **datos) -> Plan:
+        self._plan_seq += 1
+        num = self.ronda.numero if self.ronda else 0
+        plan = Plan(f'r{num}-p{self._plan_seq}', tipo_plan, datos)
+        if avanza:
+            self._plan_esperado = plan.plan_id
+        if tipo_plan in ('pista', 'turno', 'coro'):
+            self._ultimo_plan = plan
+        return plan
+
+    # [lp:pausa-salida]
+    def _salida(self, efectos: list) -> list:
+        """En pausa retiene todo menos los eventos y las alertas."""
+        if not self.pausado:
+            return efectos
+        inmediatos = [e for e in efectos if isinstance(e, (Evento, Alerta))]
+        self._buffer.extend(e for e in efectos if not isinstance(e, (Evento, Alerta)))
+        return inmediatos
+    # [/lp]
+
+    def _siguiente_seat(self) -> int:
+        seat = self._seat_idx % self.cfg.n_puestos + 1
+        self._seat_idx += 1
+        return seat
+
+    def _tiempo_restante(self) -> Optional[float]:
+        r = self.ronda
+        if not r or r.inicio_pista1 is None:
+            return None
+        return max(0.0, self.cfg.ronda_s - (self._active() - r.inicio_pista1))
+
+    def snapshot(self) -> dict:
+        """Estado para `/veoveo/state`. `objeto` solo debe verlo el operador."""
+        r = self.ronda
+        restante = self._tiempo_restante()
+        return {
+            'estado': self.estado,
+            'pausado': self.pausado,
+            'ronda': r.numero if r else None,
+            'condicion': r.condicion if r else None,
+            'k': r.k if r else 0,
+            'intentos_en_pista': r.intentos_en_pista if r else 0,
+            'fallos': r.fallos if r else 0,
+            'seat': self.seat,
+            'turn_id': self.turn_id,
+            'objeto': r.objeto if r else None,
+            'tiempo_restante_s': None if restante is None else round(restante, 1),
+        }
+
+    # -------------------------------------------------------------- sesión
+
+    def _plan_rondas(self) -> list:
+        rondas = []
+        if self.cfg.practica and self.catalog.practica is not None:
+            rondas.append('P')
+        rondas.extend(self.cfg.condiciones)
+        return rondas
+
+    def start(self) -> list:
+        if self.estado != INICIO:
+            return []
+        self._rondas = self._plan_rondas()
+        return self._salida(self._nueva_ronda())
+
+    def _nueva_ronda(self) -> list:
+        idx = 0 if self.ronda is None else self._ronda_idx + 1
+        if idx >= len(self._rondas):
+            self.estado = FIN_SESION
+            return [self._evento('fin_sesion')]
+        self._ronda_idx = idx
+        condicion = self._rondas[idx]
+        numero = idx if self._rondas[0] == 'P' else idx + 1   # práctica = ronda 0
+        self.ronda = Ronda(numero=numero, condicion=condicion)
+        self._tiempo_vencido = False
+        self._ultimo_juicio = None
+        self.seat = None
+        self.estado = BARRIDO
+        return [Barrer()]
+
+    # -------------------------------------------------- barrido y elección
+
+    def barrido_listo(self, resultados: dict, ms_vision: Optional[dict] = None) -> list:
+        """`resultados`: {zona: [Detection]}. Une las zonas y elige el objeto."""
+        if self.estado != BARRIDO:
+            return []
+        ms_vision = ms_vision or {}
+        efectos = []
+        visibles = {}   # id -> (zona, box)
+        for zona in ZONAS:
+            dets = resultados.get(zona) or []
+            vistos = [d.id for d in dets if d.visible]
+            efectos.append(self._evento('barrido_zona', zona=zona, detectados=vistos,
+                                        ms_vision=ms_vision.get(zona)))
+            for d in dets:
+                if d.visible and d.id not in visibles:
+                    visibles[d.id] = (zona, d.box_2d)
+        self.estado = ELECCION
+        efectos += self._elegir(visibles)
+        return self._salida(efectos)
+
+    # [lp:eleccion]
+    def _elegir(self, visibles: dict) -> list:
+        r = self.ronda
+        efectos = []
+        if r.condicion == 'P':
+            obj = self.catalog.practica
+        else:
+            candidatos = sorted(o.id for o in self.catalog.juego
+                                if o.id in visibles and o.id not in self.usados)
+            if candidatos:
+                obj = self.catalog.get(self.rng.choice(candidatos))
+            else:
+                obj = self.catalog.reserva
+                efectos.append(Alerta('No se vio ningún objeto disponible: se usa el de reserva.'))
+        r.objeto = obj.id
+        r.zona, r.box_2d = visibles.get(obj.id, (None, None))
+        efectos.append(self._evento('eleccion', objeto=obj.id, zona=r.zona,
+                                    visibles=sorted(visibles)))
+        if r.condicion == 'V':
+            efectos.append(PedirPistas(obj.id, r.zona, r.box_2d))
+            return efectos
+        return efectos + self._preparar_pistas(None)
+    # [/lp]
+
+    def pistas_listas(self, clues: Optional[dict]) -> list:
+        """Pistas de visión (condición V). `None` si la visión falló: se usa la ficha."""
+        if self.estado != ELECCION or self.ronda.condicion != 'V':
+            return []
+        return self._salida(self._preparar_pistas(clues or {}))
+
+    # [lp:filtro-pistas]
+    def _filtrada(self, texto: str) -> bool:
+        """True si la pista nombra un objeto del catálogo (diseño: filtro de pistas)."""
+        norm = f' {normalize(texto)} '
+        return any(f' {normalize(t)} ' in norm
+                   for terms in self.catalog.terms().values() for t in terms)
+    # [/lp]
+
+    def _preparar_pistas(self, clues: Optional[dict]) -> list:
+        r = self.ronda
+        obj = self.catalog.get(r.objeto)
+        efectos = []
+        ficha = [('color', obj.color), ('forma_material', obj.forma_material), ('letra', obj.letra)]
+        for k, (tipo, valor_ficha) in enumerate(ficha, 1):
+            pista = Pista(k, tipo, valor_ficha, 'ficha')
+            filtrada = False
+            if clues is not None and tipo in ('color', 'forma_material'):
+                generado = (clues.get(tipo) or '').strip()
+                pista.texto_vision = generado or None
+                if generado and not self._filtrada(generado):
+                    pista.texto, pista.fuente = generado, 'vision'
+                elif generado:
+                    filtrada = True
+            r.pistas.append(pista)
+            if k <= self.cfg.pistas:
+                efectos.append(self._evento(
+                    'pista_generada', k=k, fuente=pista.fuente,
+                    texto=pista.texto_vision if pista.texto_vision else pista.texto,
+                    coincide_ficha=normalize(pista.texto_vision or valor_ficha) == normalize(valor_ficha),
+                    filtrada=filtrada))
+        self.estado = CORO
+        efectos.append(self._plan('coro', pausa_s=self.cfg.pausa_coro_s))
+        return efectos
+
+    # -------------------------------------------------------- planes
+
+    # [lp:plan-done]
+    def plan_done(self, plan_id: str, ok: bool = True) -> list:
+        if plan_id != self._plan_esperado:
+            return []           # repetición, corrección o plan viejo: no avanza
+        self._plan_esperado = None
+        r = self.ronda
+        if self.estado == CORO:
+            efectos = self._decir_pista(1)
+        elif self.estado == PISTA:
+            efectos = [self._evento('pista_dicha', k=r.k, texto=r.pistas[r.k - 1].texto)]
+            efectos += self._pasar_a_turno() if not self._tiempo_vencido else self._revelar(M_TIEMPO)
+        elif self.estado == ESPERA_INTENTO and not self._escuchando:
+            efectos = self._revelar(M_TIEMPO) if self._tiempo_vencido else self._abrir_turno()
+        elif self.estado == REVELAR:
+            self.usados.add(r.objeto)
+            self.estado = RETIRO
+            efectos = []
+        else:
+            efectos = []
+        return self._salida(efectos)
+    # [/lp]
+
+    def _decir_pista(self, k: int, tras_fallo: bool = False) -> list:
+        r = self.ronda
+        r.k = k
+        r.intentos_en_pista = 0
+        if k == 1:
+            r.inicio_pista1 = self._active()
+        self.estado = PISTA
+        p = r.pistas[k - 1]
+        return [self._plan('pista', k=k, tipo=p.tipo, texto=p.texto,
+                           objeto=r.objeto, tras_fallo=tras_fallo)]
+
+    def _pasar_a_turno(self, tras_fallo: bool = False) -> list:
+        self.estado = ESPERA_INTENTO
+        self._escuchando = False
+        self.seat = self._siguiente_seat()
+        return [self._plan('turno', seat=self.seat, tras_fallo=tras_fallo)]
+
+    def _abrir_turno(self) -> list:
+        self._turn_seq += 1
+        self.turn_id = f'r{self.ronda.numero}-t{self._turn_seq}'
+        self._escuchando = True
+        self._unmute = False
+        self._deadline_unmute = self._active() + self.cfg.espera_unmute_s
+        sin_reg = self.seat in self.sin_registro
+        hints = [t for terms in self.catalog.terms().values() for t in terms]
+        return [AbrirTurno(self.turn_id, self.seat, sin_reg, hints),
+                self._evento('turno', seat=self.seat, turn_id=self.turn_id, sin_registro=sin_reg)]
+
+    def _cerrar_turno(self) -> list:
+        efectos = [CerrarTurno(self.turn_id)] if self._escuchando and self.turn_id else []
+        self._escuchando = False
+        self._deadline_unmute = None
+        return efectos
+
+    # -------------------------------------------------------- intentos
+
+    def unmute(self, turn_id: str) -> list:
+        if self.estado == ESPERA_INTENTO and self._escuchando and turn_id == self.turn_id:
+            self._unmute = True
+            self._deadline_unmute = None
+        return []
+
+    # [lp:asr]
+    def asr(self, turn_id: str, text: str, **extra) -> list:
+        """Transcripción de un intento. `extra`: t_unmute, t_mute, stt_ms."""
+        if self.estado != ESPERA_INTENTO or not self._escuchando or turn_id != self.turn_id:
+            return []
+        self._escuchando = False
+        self._deadline_unmute = None
+        sin_reg = self.seat in self.sin_registro
+        campos = {k: extra.get(k) for k in ('t_unmute', 't_mute', 'stt_ms')}
+        efectos = [self._evento('intento', seat=self.seat, turn_id=turn_id,
+                                texto=None if sin_reg else text, sin_registro=sin_reg, **campos)]
+        self.estado = JUICIO
+        v = self.judge.judge(text, self.ronda.objeto)
+        efectos.append(self._evento('veredicto', resultado=v.resultado, metodo=v.metodo,
+                                    objeto=None if sin_reg else v.objeto, ms_juez=v.ms_juez))
+        self._ultimo_juicio = {'turn_id': turn_id, 'texto': text, 'resultado': v.resultado,
+                               'ronda': copy.deepcopy(self.ronda), 'seat_idx': self._seat_idx}
+        efectos += self._aplicar(v.resultado)
+        return self._salida(efectos)
+    # [/lp]
+
+    # [lp:aplicar]
+    def _aplicar(self, resultado: str, correccion: bool = False) -> list:
+        """Lleva la ronda al estado que sigue a un veredicto."""
+        r = self.ronda
+        r.intentos += 1
+        if resultado == ACIERTO:
+            return self._revelar(M_ACIERTO, correccion=correccion)
+        if resultado == RENDICION:
+            return self._revelar(M_RENDICION, correccion=correccion)
+        r.fallos += 1
+        r.intentos_en_pista += 1
+        if self._tiempo_vencido:
+            return self._revelar(M_TIEMPO, correccion=correccion)
+        if r.fallos >= self.cfg.max_fallos:
+            return self._revelar(M_FALLOS, correccion=correccion)
+        if r.intentos_en_pista >= self.cfg.intentos_por_pista:
+            return self._decir_pista(r.k + 1, tras_fallo=True)
+        return self._pasar_a_turno(tras_fallo=True)
+    # [/lp]
+
+    def _revelar(self, motivo: str, correccion: bool = False) -> list:
+        r = self.ronda
+        efectos = self._cerrar_turno()
+        r.acierto = motivo == M_ACIERTO
+        r.motivo = motivo
+        self.estado = REVELAR
+        ms = None if r.inicio_pista1 is None else round((self._active() - r.inicio_pista1) * 1000)
+        efectos.append(self._evento('revelar', acierto=r.acierto, motivo=motivo,
+                                    intentos=r.intentos, pistas=r.k, ms_desde_pista1=ms,
+                                    objeto=r.objeto))
+        efectos.append(self._plan('revelar', objeto=r.objeto, acierto=r.acierto,
+                                  motivo=motivo, zona=r.zona, correccion=correccion))
+        return efectos
+
+    def retiro_confirmado(self) -> list:
+        """El observador confirma que retiró el objeto."""
+        if self.estado != RETIRO:
+            return []
+        return self._salida(self._nueva_ronda())
+
+    # -------------------------------------------------------- tiempo
+
+    # [lp:tick]
+    def tick(self) -> list:
+        if self.pausado or self.ronda is None:
+            return []
+        efectos = []
+        r = self.ronda
+        # 3,5 min desde la Pista 1, en tiempo activo.
+        if (not self._tiempo_vencido and r.inicio_pista1 is not None
+                and self.estado in (PISTA, ESPERA_INTENTO)
+                and self._active() - r.inicio_pista1 >= self.cfg.ronda_s):
+            self._tiempo_vencido = True
+            # Si hay un plan en curso, se revela al terminarlo; si alguien ya habló
+            # (unmute), se espera su transcripción y se juzga.
+            if self.estado == ESPERA_INTENTO and self._escuchando and not self._unmute:
+                efectos += self._revelar(M_TIEMPO)
+        # 30 s sin unmute: intento fallido.
+        if (self.estado == ESPERA_INTENTO and self._escuchando
+                and self._deadline_unmute is not None
+                and self._active() >= self._deadline_unmute):
+            efectos += self._cerrar_turno()
+            efectos.append(self._evento('intento', seat=self.seat, turn_id=self.turn_id,
+                                        texto=None, sin_unmute=True))
+            efectos.append(self._evento('veredicto', resultado=FALLO, metodo=METODO_TIMEOUT,
+                                        objeto=None, ms_juez=0))
+            self._ultimo_juicio = None
+            efectos += self._aplicar(FALLO)
+        return self._salida(efectos)
+    # [/lp]
+
+    # -------------------------------------------------------- control
+
+    def control(self, cmd: str, args: Optional[dict] = None) -> list:
+        args = args or {}
+        efectos = [self._evento('control', cmd=cmd, quien=args.get('quien'))]
+        handler = getattr(self, f'_cmd_{cmd}', None)
+        if handler is None:
+            return efectos + [Alerta(f'Comando desconocido: {cmd}')]
+        return efectos + handler(args)
+
+    def _cmd_start(self, args) -> list:
+        """Inicia la sesión desde la consola (diseño: /veoveo/control)."""
+        return self.start()
+
+    def _cmd_pause(self, args) -> list:
+        if not self.pausado:
+            self._pausado_desde = self.clock()
+        return []
+
+    def _cmd_resume(self, args) -> list:
+        if not self.pausado:
+            return []
+        self._pausado_total += self.clock() - self._pausado_desde
+        self._pausado_desde = None
+        buffer, self._buffer = self._buffer, []
+        return buffer
+
+    def _cmd_repeat(self, args) -> list:
+        if self._ultimo_plan is None or self.estado in (INICIO, FIN_SESION):
+            return []
+        p = self._ultimo_plan
+        return self._salida([self._plan('repetir', avanza=False, tipo_original=p.tipo, **p.datos)])
+
+    # [lp:skip]
+    def _cmd_skip(self, args) -> list:
+        """Salta la ronda: va a Retiro sin revelar, da el objeto por usado y
+        registra la ronda como saltada (diseño § Casos borde)."""
+        if self.estado in (INICIO, RETIRO, FIN_SESION):
+            return []
+        r = self.ronda
+        efectos = self._cerrar_turno()
+        if r.objeto:
+            self.usados.add(r.objeto)
+        r.motivo = 'saltada'
+        ms = None if r.inicio_pista1 is None else round((self._active() - r.inicio_pista1) * 1000)
+        efectos.append(self._evento('ronda_saltada', objeto=r.objeto, intentos=r.intentos,
+                                    pistas=r.k, ms_desde_pista1=ms))
+        self._plan_esperado = None
+        self.estado = RETIRO
+        return efectos
+    # [/lp]
+
+    def _cmd_retirado(self, args) -> list:
+        """El observador confirma desde la consola que retiró el objeto."""
+        return self.retiro_confirmado()
+
+    def _cmd_end(self, args) -> list:
+        efectos = self._cerrar_turno()
+        self._plan_esperado = None
+        self.estado = FIN_SESION
+        return efectos + [self._evento('fin_sesion')]
+
+    def _cmd_no_record(self, args) -> list:
+        seat = args.get('seat', self.seat)
+        if seat is not None:
+            self.sin_registro.add(int(seat))
+        return []
+
+    def _cmd_veto_clue(self, args) -> list:
+        r = self.ronda
+        k = int(args.get('k', r.k if r else 0))
+        if not r or r.condicion != 'V' or not 1 <= k <= len(r.pistas):
+            return []
+        p = r.pistas[k - 1]
+        if p.fuente != 'vision':
+            return []
+        original = p.texto
+        obj = self.catalog.get(r.objeto)
+        p.texto, p.fuente = getattr(obj, p.tipo), 'ficha'
+        efectos = [self._evento('pista_vetada', k=k, texto_original=original)]
+        if k <= r.k:   # ya se dijo: se corrige en voz alta, sin avanzar
+            efectos.append(self._plan('correccion', avanza=False, k=k, tipo=p.tipo, texto=p.texto))
+        return self._salida(efectos)
+
+    def _cmd_fix_transcript(self, args) -> list:
+        j = self._ultimo_juicio
+        if not j or 'texto' not in args:
+            return []
+        nuevo = args['texto']
+        efectos = [self._evento('transcripcion_corregida', antes=j['texto'], despues=nuevo)]
+        v = self.judge.judge(nuevo, self.ronda.objeto)
+        j['texto'] = nuevo
+        return efectos + self._corregir(v.resultado, v.metodo)
+
+    def _cmd_fix_verdict(self, args) -> list:
+        if not self._ultimo_juicio or args.get('resultado') not in (ACIERTO, FALLO, RENDICION):
+            return []
+        return self._corregir(args['resultado'], METODO_OPERADOR)
+
+    # [lp:corregir]
+    def _corregir(self, resultado: str, metodo: str) -> list:
+        """Corrige el último veredicto. Si cambia, el robot pide perdón y la ronda
+        sigue desde el estado correcto. Si el objeto ya se reveló, solo se registra
+        (no tiene sentido seguir jugando con la respuesta dicha)."""
+        j = self._ultimo_juicio
+        efectos = [self._evento('veredicto', resultado=resultado, metodo=metodo,
+                                corrige_turno=j['turn_id'], ms_juez=0)]
+        if resultado == j['resultado']:
+            return efectos
+        j['resultado'] = resultado
+        if self.estado in (REVELAR, RETIRO):
+            self.ronda.acierto = resultado == ACIERTO
+            efectos.append(self._plan('correccion', avanza=False, acierto=self.ronda.acierto,
+                                      objeto=self.ronda.objeto))
+            return self._salida(efectos)
+        efectos += self._cerrar_turno()
+        self.ronda = copy.deepcopy(j['ronda'])
+        self._seat_idx = j['seat_idx']
+        self._tiempo_vencido = self._tiempo_restante() == 0.0
+        efectos += self._aplicar(resultado, correccion=True)
+        return self._salida(efectos)
+    # [/lp]

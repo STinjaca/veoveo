@@ -1,0 +1,24 @@
+# Detecciones y pistas falsas para modelos.provider: mock (sin cámara ni red).
+# Las zonas coinciden con calibration.yaml de ejemplo. box_2d: [ymin, xmin, ymax, xmax], 0-1000.
+zonas:
+  izquierda:
+    - {id: banano, box_2d: [520, 120, 600, 300]}
+    - {id: cuchara_de_palo, box_2d: [480, 340, 560, 520]}
+    - {id: dado, box_2d: [430, 600, 560, 720]}
+    - {id: taza, box_2d: [400, 760, 560, 900]}
+  centro:
+    - {id: esponja, box_2d: [540, 150, 620, 300]}
+    - {id: gorra, box_2d: [460, 380, 580, 560]}
+    - {id: manzana, box_2d: [500, 620, 590, 710]}
+    - {id: olla, box_2d: [380, 760, 600, 960]}
+  derecha:
+    - {id: pelota, box_2d: [470, 100, 590, 230]}
+    - {id: reloj_despertador, box_2d: [440, 300, 570, 430]}
+    - {id: zapato, box_2d: [560, 500, 680, 760]}
+    - {id: jarra, box_2d: [360, 800, 600, 950]}
+# Pistas que "generaría" la visión (condición V). Sin entrada, se usa la ficha.
+pistas:
+  taza: {color: morado oscuro, forma_material: con asa}
+  gorra: {color: oscura, forma_material: con visera}
+  pelota: {color: azul claro, forma_material: como una bola}   # nombra un objeto: se filtra
+  dado: {color: blanco, forma_material: con puntos negros}

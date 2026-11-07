@@ -2,6 +2,8 @@
 
 Juego "Veo veo" para un salón de clase con el robot NAO V6 (Orion), en el grupo Imagine (Uniandes). Hay un estudio que compara dos condiciones por ronda: **Visión** (las pistas 1 y 2 las genera un modelo a partir de la cámara) y **Ficha** (las pistas salen del catálogo). Por eso el protocolo del juego es **fijo y determinista**: no hay un agente LLM libre.
 
+> ⚠️ **ESTE REPO ES PÚBLICO.** Todo lo que se commitea lo puede leer cualquiera, y queda para siempre en el historial aunque después se borre. Antes de cada commit revisa `git diff --staged` contra la lista "Nunca al repo" de la sección Git. Si algo sensible llega a un commit, **no basta con borrarlo**: hay que avisar a Santiago, rotar la credencial y reescribir el historial.
+
 El diseño completo está en `docs/diseno.md`, exportado del doc "Diseño del sistema: Veo veo con NAO V6". Si este archivo y el diseño se contradicen, manda el diseño. Avísame cuando encuentres una contradicción.
 
 ## Stack
@@ -18,7 +20,9 @@ El diseño completo está en `docs/diseno.md`, exportado del doc "Diseño del si
   - Raíz: `~/dev/proyectos/robotica-social`. Se monta en el contenedor como `/workspace` (`Dockerfile` y `docker-compose.yml` en la raíz).
   - Workspace ROS 2: `ros2_naoqi_ws/` (`/workspace/ros2_naoqi_ws` dentro de Docker). Ya trae `naoqi_bringup2_sinfonIA`, `naoqi_driver2`, `naoqi_speech`, `naoqi_perception`, `naoqi_manipulation`, `naoqi_interface`, `audio_common`, etc. (ver `sinfonia.repos`).
   - Este repo: `ros2_naoqi_ws/src/veoveo/`, con su propio git.
-  - Repos de Peña y Murillo: `~/dev/proyectos/robotica-social/refs/` (TODO: clonar). Son solo referencia de lectura y tienen `COLCON_IGNORE`.
+  - Repos de Peña y Murillo, clonados en `~/dev/proyectos/robotica-social/refs/`. Son solo referencia de lectura y tienen `COLCON_IGNORE`:
+    - Peña (2025): `refs/ArquitecturaEmocionalNAO`, https://github.com/juanppjaime/ArquitecturaEmocionalNAO
+    - Murillo (2026): `refs/PersonalAgentNAO`, https://github.com/nicolas23589/PersonalAgentNAO. Es un fork del de Peña, con trabajo significativamente distinto.
   - Bringup: `ros2 launch naoqi_bringup2_sinfonIA naoqi_full_bringup.launch.py` (TODO: confirmar los args de IP de Orion y el comando de compose).
   - No tocar: `double3_ros2_bringup2/` es del robot Double 3, otro proyecto. Tampoco `build/`, `install/` ni `log/`.
 
@@ -96,15 +100,19 @@ Todo vive en `ros2_naoqi_ws/src/veoveo/`. colcon encuentra los dos paquetes ROS 
 ```
 ros2_naoqi_ws/src/veoveo/  # raíz del repo git, aquí va este CLAUDE.md
 veoveo/                    # ament_python
-  veoveo/core/             # fsm.py, judge.py, catalog.py, plans.py (sin ROS)
+  veoveo/core/             # fsm.py, judge.py, catalog.py, plans.py, providers.py, text.py, vision.py, judge_llm.py (sin ROS)
   veoveo/nodes/            # game_manager.py, vision_node.py, behavior_renderer.py, event_logger.py, fake_renderer.py
-  config/                  # catalog.yaml, calibration.yaml, session.yaml, prompts/
+  config/                  # catalog.yaml, calibration.yaml, session.yaml, mock_vision.yaml, prompts/
+  launch/                  # juego_sin_robot.launch.py
   test/
 veoveo_interfaces/         # ament_cmake, srv/Detect.srv
 host/
   mic_client/              # roslibpy + sounddevice + whisper
   console/                 # HTML estático + roslibjs
+docker/compose.yaml        # entorno de desarrollo aislado (proyecto compose `veoveo`)
+scripts/                   # pruebas de cierre (cierre_fase4.py)
 docs/diseno.md
+docs/lp/                   # literate programming: 00-intro.md, fase-<n>.md, build_lp.py
 ```
 
 ## Cómo trabajar sin el robot
@@ -112,6 +120,25 @@ docs/diseno.md
 - `fake_renderer`: se suscribe a `/veoveo/plan`, imprime las acciones y publica `plan_done` después de un tiempo estimado por número de palabras.
 - Los intentos se mandan a mano: `ros2 topic pub --once /veoveo/asr std_msgs/String "{data: '{...}'}"`.
 - `vision_node` en modo `mock`: lee detecciones desde un YAML para elegir objetos sin cámara ni nube.
+- Todo junto: `ros2 launch veoveo juego_sin_robot.launch.py` (args `speed`, `seed`, `autostart`). La sesión se inicia con `{cmd: start}` en `/veoveo/control`; `autostart:=true` es solo para pruebas. Los avisos de unmute van a `/veoveo/mic_event` y la confirmación del retiro es `{cmd: retirado}` en `/veoveo/control`.
+- Prueba de cierre de la fase 4, reproducible: `make cierre-fase4` (`scripts/cierre_fase4.py`).
+
+## Entorno de desarrollo aislado
+
+En esta máquina corren otros proyectos ROS 2 (por ejemplo `double3_ros2`). El desarrollo de veoveo **nunca** toca sus contenedores, redes, volúmenes ni el `build/`, `install/` y `log/` del workspace compartido.
+
+- `docker/compose.yaml` define un proyecto compose propio (`name: veoveo`) con la imagen `sinfonia-ros2:jazzy` ya construida (`pull_policy: never`). Todo lo que crea lleva el prefijo `veoveo`: contenedores `veoveo-ros-run-*`, red `veoveo_default` y volúmenes `veoveo_build`, `veoveo_install` y `veoveo_log`.
+- Solo se monta este repo, en `/workspace/veoveo_ws/src/veoveo`. `build/`, `install/` y `log/` viven en los volúmenes nombrados, así que los builds son incrementales y no ensucian el workspace compartido.
+- Red: bridge propia del proyecto, sin `network_mode`, igual que el compose de `robotica-social`, que tampoco lo define.
+- Dominio DDS propio: `ROS_DOMAIN_ID=${VEOVEO_ROS_DOMAIN_ID:-17}`. `robotica-social` usa 0 y `double3_ros2` usa 42. Se cambia en `.env` (ver `.env.example`).
+- Hora local: `TZ=America/Bogota` en el compose, así que los `ts` de los eventos salen con offset `-05:00`.
+- Sin puertos publicados. rosbridge se publica solo con `make ros-bridge` (9090 por defecto, `BRIDGE_PORT=…` para otro), que falla con un mensaje claro si el puerto está ocupado.
+- Siempre por el Makefile, que usa `docker compose -p veoveo run --rm`:
+  - `make test`: pytest en el host (rápido, sin ROS).
+  - `make ros-build`, `make ros-test`: colcon en el contenedor.
+  - `make ros-shell`: shell en el contenedor.
+  - `make ros-clean`: borra solo los recursos del proyecto `veoveo` (contenedores, red y volúmenes `veoveo_*`).
+- Pendiente: para hablar con Orion, el bringup de SinfonIA tendrá que correr dentro de este mismo proyecto (mismo dominio y misma red). Hoy corre en `sinfonia_ros2`, con el dominio 0.
 
 ## Decisiones
 
@@ -126,6 +153,66 @@ docs/diseno.md
 - Si `say` de `naoqi_speech` bloquea o solo encola. Hay que confirmarlo en Orion porque de eso depende `plan_done`.
 - Ajustar la propuesta a CREA, que decía STT en la nube.
 
+## Git
+
+- `main` siempre en verde: los tests de `pytest` pasan y colcon compila. Nunca se trabaja directo en `main`.
+- **Una rama por fase:** `fase/<n>-<nombre>`, por ejemplo `fase/4-game-manager`, `fase/6-consola` o `fase/3-renderer`. Un arreglo fuera de fase va en `fix/<tema>`.
+- **Commits:** al menos uno al cerrar cada pomodoro, y uno más cada vez que una unidad queda completa con sus tests en verde.
+  - Formato: Conventional Commits en español, con el componente como scope. Por ejemplo `feat(juez): …`, `test(fsm): …`, `fix(catalogo): …`, `docs(lp): …`, `chore: …`.
+  - Si el pomodoro termina en rojo, se commitea igual en la rama con el prefijo `wip:`, y ese `wip:` se arregla en el commit siguiente.
+  - El trailer `Co-Authored-By` de Claude se deja.
+- **Cierre de fase:** cuando la fase cumple su definición de terminado, se hace merge a `main` con `--no-ff` y tag `fase-<n>`. Las fases 🤖 cierran en dos pasos: `fase-<n>-mock` (código y tests contra mocks) y `fase-<n>` (prueba en Orion).
+- No se versiona: `.DS_Store`, `logs/`, `__pycache__/`, `build/`, `install/`, `log/` ni `docs/lp/build/`.
+- **Nunca al repo (es público):**
+  - Credenciales de cualquier tipo: service accounts de GCP, `GOOGLE_API_KEY`, tokens, `.env`. Usa `.env.example` con valores vacíos.
+  - Identificadores internos: ID del proyecto de Vertex del lab, IPs o hostnames de Orion y de la red del lab, usuarios y contraseñas del robot. Van en config local ignorada (`config/local.yaml`, `.env`).
+  - Datos de participantes: logs de sesión, transcripciones, audio, frames, listas de puestos con nombres. Esto aplica también a fixtures de tests: usa frases inventadas.
+  - Documentos internos: la propuesta a CREA, consentimientos, PDFs del lab o de cursos.
+  - Código de terceros, solo con atribución:
+    - Peña y Murillo publican sus repos en GitHub con fines académicos y permiten reutilizar código si se cita el proyecto y se conservan los créditos. Eso cubre copiar su código aquí.
+    - Todo archivo copiado o adaptado conserva en su cabecera los créditos originales y agrega: proyecto de origen, autor, URL del repo, commit y ruta original, y qué se cambió.
+    - Cada origen también se registra en `CREDITS.md`.
+    - Como el repo de Murillo es fork del de Peña, el crédito de cada archivo se decide por su **autoría real**, revisada con `git log --follow` y `git blame` en `refs/`, y no por el repo del que se copió:
+      - Archivo de Peña sin cambios: crédito a Peña.
+      - Archivo de Peña modificado por Murillo: crédito a los dos, indicando qué aportó cada uno.
+      - Archivo nuevo de Murillo: crédito a Murillo.
+      - La cabecera del archivo y `CREDITS.md` registran autor(es), repo, commit y ruta de origen.
+    - SinfonIA (`naoqi_bringup2_SinfonIA` y paquetes `naoqi_*`) se usa como dependencia del workspace, no se copia.
+    - Si aparece código de otro origen sin una licencia clara, para y pregúntale a Santiago.
+- **Licencia de este repo:** la misma fórmula académica: fines académicos, reutilización citando el proyecto y conservando los créditos. Va en el README, en la sección Licencia.
+- Pre-commit recomendado: `gitleaks` o `detect-secrets` como hook.
+
+## Definición de terminado de una fase
+
+1. La prueba de cierre de la fase pasa (o, para 🤖, su versión con mocks).
+2. Tests en verde y colcon compila en el contenedor del juego.
+3. Capítulo `docs/lp/fase-<n>.md` escrito o actualizado (ver Literate programming).
+4. Tabla de Plan y estado de este archivo actualizada, y la lista de cambios a llevar al diseño reportada a Santiago.
+5. Merge `--no-ff` a `main` y tag.
+
+## Literate programming
+
+Es la documentación que Santiago lee para entender a fondo cada fase. **El código fuente sigue siendo la verdad**: el documento no se "tangle" a código. El documento *trae* fragmentos del código real, para que nunca se desincronice.
+
+- **Un capítulo por fase** en `docs/lp/fase-<n>.md`. Se escribe al cerrar la fase, no al final del proyecto. `docs/lp/00-intro.md` da la vista general y la arquitectura.
+- **Fragmentos** del código:
+  - En el código, se marcan con comentarios `# [lp:<nombre>]` … `# [/lp]`.
+  - En el capítulo, se citan con una línea sola `<<<ruta/al/archivo.py#<nombre>>>`.
+  - Nunca se pega código a mano en el capítulo.
+- `docs/lp/build_lp.py`:
+  - Expande los `<<<…>>>` en bloques de código con la ruta y las líneas reales.
+  - Falla si un marcador no existe.
+  - Concatena los capítulos y llama a `pandoc` (`--pdf-engine=xelatex`, índice y numeración) para generar `docs/lp/build/veoveo-lp.pdf`.
+  - Se corre con `make lp`. El Mac ya tiene LaTeX, aunque no está verificado que incluya `xelatex`. `make lp` revisa al arrancar que estén `pandoc` y `xelatex`, y si falta alguno lo dice y da el comando para instalarlo.
+- **Estructura de cada capítulo:**
+  1. Qué resuelve: requisitos RF/RNF y estados del diseño que cubre.
+  2. Decisiones de implementación, con el porqué. Lo que es contrato o comportamiento se referencia a la sección de `docs/diseno.md`, no se repite.
+  3. Recorrido por el código en el orden en que conviene leerlo (no en el orden de los archivos): fragmentos con su explicación entre ellos.
+  4. Cómo se prueba: qué cubre cada grupo de tests y qué no cubre.
+  5. Estado: qué funciona, qué falta, qué queda para Orion (🤖) y qué riesgos quedan abiertos.
+- Escrito para alguien que conoce ROS 2 y Python pero no este código. Tono directo, en español, sin relleno.
+- **Diseño vs. capítulo:** el diseño guarda contratos y comportamiento (interfaces, eventos, reglas del juego, configuración); el capítulo LP guarda la implementación. Al cerrar una fase, reporta a Santiago la lista de cambios a llevar al diseño en vez de documentarlos como desviaciones.
+
 ## Plan y estado
 
 Cada fase termina con una prueba. Las marcadas con 🤖 necesitan a Orion.
@@ -134,12 +221,12 @@ Cada fase termina con una prueba. Las marcadas con 🤖 necesitan a Orion.
 
 | # | Fase | Sin robot (ahora) | Prueba de cierre en Orion | Estado |
 |---|---|---|---|---|
-| 4 | `game_manager` + juez | FSM y juez con pytest; 8 rondas con `fake_renderer` y asr manual | — | **en curso** |
+| 4 | `game_manager` + juez | FSM y juez con pytest; 8 rondas con `fake_renderer` y asr manual (`make cierre-fase4`) | — | **cerrada** (tag `fase-4`; capítulo `docs/lp/fase-4.md`) |
 | 7a | `event_logger` | JSONL con todos los tipos de evento | — | pendiente |
 | 6 | Consola + rosbridge | Vistas de tallerista y operador contra `fake_renderer` | Pausar, corregir veredicto y vetar pista en plena ronda | pendiente |
-| 5 | `mic_client` + Whisper | Con cualquier micrófono: latencia STT y WER con frases de prueba | Latencia de mute a voz con el micrófono real | pendiente |
+| 5 | `mic_client` + Whisper | Con cualquier micrófono: latencia STT y WER con frases de prueba. Requisitos de la fase 4: `/veoveo/mic_event` unmute, `turn_id` del turno abierto y respetar `{turn_id, cerrar: true}` (`docs/lp/fase-4.md` § Estado) | Latencia de mute a voz con el micrófono real | pendiente |
 | 3 🤖 | Renderer: `look_at`, `wait`, `plan_done` | Código y tests con publishers mockeados | Coro + pista + revelar sin frases pisadas | pendiente |
-| 2 🤖 | `vision_node` | `provider: mock`; prompts con AI Studio y fotos propias (opcional) | Detectar los 10 objetos desde las 3 poses | pendiente |
+| 2 🤖 | `vision_node` | `provider: mock`; prompts con AI Studio y fotos propias (opcional) | Detectar los 10 objetos desde las 3 poses | parcial: Detect + mock hechos en fase 4; falta proveedor genai y validar prompts |
 | 1 🤖 | `look_at` + `point_at` | — | 3 poses de cabeza y señalar un punto medido con cinta | pendiente |
 | 7b 🤖 | Piloto | — | Sesión completa con compañeros del laboratorio | pendiente |
 

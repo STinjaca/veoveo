@@ -1,0 +1,39 @@
+# Entorno de desarrollo aislado de veoveo (ver CLAUDE.md § Entorno de desarrollo aislado).
+# Proyecto compose propio: contenedores veoveo-*, red veoveo_default y volúmenes veoveo_*.
+# No comparte contenedores, redes, volúmenes ni build/install/log con otros proyectos.
+# Úsalo con el Makefile de la raíz del repo (make ros-build, ros-test, ros-shell, ros-clean).
+name: veoveo
+
+services:
+  ros:
+    image: sinfonia-ros2:jazzy      # la imagen del Dockerfile de robotica-social, ya construida
+    pull_policy: never
+    platform: linux/amd64
+    # Sin network_mode: red bridge propia del proyecto (veoveo_default), igual que el
+    # compose de robotica-social, que tampoco define network_mode.
+    working_dir: /workspace/veoveo_ws
+    volumes:
+      - ..:/workspace/veoveo_ws/src/veoveo
+      - build:/workspace/veoveo_ws/build
+      - install:/workspace/veoveo_ws/install
+      - log:/workspace/veoveo_ws/log
+    env_file:
+      - path: ../.env
+        required: false
+    environment:
+      # Dominio DDS propio: robotica-social usa 0 y double3_ros2 usa 42.
+      ROS_DOMAIN_ID: ${VEOVEO_ROS_DOMAIN_ID:-17}
+      NAO_IP: ${NAO_IP:-}
+      # Hora local de las sesiones: los ts de los eventos salen con offset -05:00.
+      TZ: America/Bogota
+    # Sin puertos publicados. rosbridge (9090) se publica solo con `make ros-bridge`.
+    stdin_open: true
+    tty: true
+
+volumes:
+  build:
+    name: veoveo_build
+  install:
+    name: veoveo_install
+  log:
+    name: veoveo_log

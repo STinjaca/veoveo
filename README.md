@@ -1,0 +1,78 @@
+# Veo veo con NAO V6
+
+Juego "Veo veo" para un salón de clase con el robot humanoide NAO V6 (Orion), desarrollado en el grupo Imagine de la Universidad de los Andes.
+
+El robot mira el salón, elige un objeto y da hasta tres pistas. Los estudiantes adivinan por turnos con un micrófono de mano. El sistema sirve a un estudio que compara dos condiciones por ronda:
+
+- **Visión:** un modelo genera las pistas 1 y 2 a partir de la cámara del robot.
+- **Ficha:** las pistas salen de un catálogo escrito a mano.
+
+Para que las dos condiciones sean comparables, el protocolo del juego es **fijo y determinista**: una máquina de estados controla la ronda y no hay un agente LLM libre. La nube (Gemini Flash) solo se usa para la visión durante el barrido y para desempatar el juez de intentos. La voz a texto corre con Whisper local.
+
+El diseño completo está en [`docs/diseno.md`](docs/diseno.md).
+
+## Estructura
+
+```
+veoveo/                 # paquete ROS 2 (ament_python)
+  veoveo/core/          # lógica sin ROS: juez, catálogo, proveedores (se prueba con pytest)
+  veoveo/nodes/         # nodos ROS 2 (wrappers delgados)
+  config/               # session.yaml, mock_vision.yaml, local.example.yaml
+  test/
+veoveo_interfaces/      # paquete ROS 2 (ament_cmake): srv/Detect.srv
+docs/
+  diseno.md             # diseño del sistema
+  lp/                   # documentación literate programming (make lp)
+```
+
+## Estado
+
+En desarrollo. Fase 4 (`game_manager` y juez) en curso: el juez de intentos y las interfaces de proveedores (con implementaciones mock) están listos y probados. El plan por fases está en `CLAUDE.md`.
+
+## Tests
+
+La lógica de `veoveo/core/` es Python puro y se prueba sin ROS:
+
+```bash
+python3 -m pip install pytest pyyaml
+make test
+```
+
+Con ROS 2 (Jazzy), en un entorno Docker aislado (necesita la imagen `sinfonia-ros2:jazzy`, construida con el Dockerfile del workspace):
+
+```bash
+make test        # pytest en el host
+make ros-build   # colcon build en el contenedor
+make ros-test    # colcon build + test en el contenedor
+make ros-shell   # shell en el contenedor
+make ros-clean   # borra solo contenedores, red y volúmenes veoveo_*
+make cierre-fase4  # sesión completa sin robot (9 rondas) y verificación de eventos
+```
+
+Para jugar a mano sin robot: `make ros-shell` y, dentro, `ros2 launch veoveo juego_sin_robot.launch.py` (game_manager, vision_node mock y fake_renderer), y se inicia la sesión con `ros2 topic pub --once /veoveo/control std_msgs/msg/String "{data: '{\"cmd\": \"start\"}'}"`.
+
+El entorno usa un proyecto compose propio (`docker/compose.yaml`, `name: veoveo`), volúmenes `veoveo_build`, `veoveo_install` y `veoveo_log`, un `ROS_DOMAIN_ID` propio (17 por defecto) y ningún puerto publicado. Nunca toca contenedores, volúmenes ni el `build/`, `install/` y `log/` de otros proyectos. rosbridge se publica aparte con `make ros-bridge`.
+
+## Configuración y secretos
+
+El repo es público: no se commitean credenciales, IPs del robot ni datos de participantes.
+
+- `.env.example` → copiar a `.env` (claves de AI Studio o Vertex AI).
+- `veoveo/config/local.example.yaml` → copiar a `veoveo/config/local.yaml` (IP del robot, rosbridge, proyecto de Vertex).
+
+Los dos archivos reales están en `.gitignore`. Sin red ni credenciales, `modelos.provider: mock` en `session.yaml` hace que el juego funcione sin nube.
+
+## Documentación
+
+`make lp` genera `docs/lp/build/veoveo-lp.pdf` (necesita `pandoc` y `xelatex`). El documento cita fragmentos del código real, marcados con `# [lp:nombre]` … `# [/lp]`.
+
+## Créditos
+
+Este proyecto reutiliza y adapta código de dos trabajos de grado anteriores (detalle por archivo en [`CREDITS.md`](CREDITS.md)):
+
+- Peña Jaime, J. P. (2026). *Implementación de un modelo afectivo para el robot NAO V6 en interacciones sociales* [Trabajo de grado de pregrado, Universidad de los Andes]. https://hdl.handle.net/1992/78289 · Código: https://github.com/juanppjaime/ArquitecturaEmocionalNAO
+- Murillo Cristancho, N. M. (2026). *Asistente Personal basado en robot NAO usando Interacción Humano-Robot* [Trabajo de grado de pregrado, Universidad de los Andes]. https://hdl.handle.net/1992/79467 · Código: https://github.com/nicolas23589/PersonalAgentNAO (fork del repositorio de Peña)
+
+## Licencia
+
+Este repositorio se publica con fines académicos. Si deseas reutilizar código o extender el sistema, por favor cita el proyecto y conserva los créditos correspondientes, incluidos los de los proyectos de origen listados en `CREDITS.md`.

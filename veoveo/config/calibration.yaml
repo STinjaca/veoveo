@@ -1,0 +1,31 @@
+# ============================================================================
+#  NO CALIBRADO: VALORES DE EJEMPLO. NO USAR EN UNA SESIÓN.
+# ============================================================================
+# Poses y puntos inventados para trabajar sin el robot (fake_renderer, tests).
+# Calibrar en el montaje del salón (CLAUDE.md § Checklist, punto 6):
+#  - zonas y objetos.*.mirar: mover la cabeza hasta centrar la zona o el objeto
+#    y leer HeadYaw y HeadPitch de /nao/joint_states (radianes).
+#  - objetos.*.punto: medir con cinta desde el robot, en metros, marco TORSO
+#    (x adelante, y a la izquierda del robot, z arriba). y > 0 señala con LArm.
+# Al terminar, cambiar `calibrado` a true. game_manager avisa mientras sea false.
+calibrado: false
+
+zonas:            # poses del barrido, iguales en todas las rondas
+  izquierda: {yaw: 0.6, pitch: 0.1}
+  centro:    {yaw: 0.0, pitch: 0.1}
+  derecha:   {yaw: -0.6, pitch: 0.1}
+clase: {yaw: 0.0, pitch: -0.15}   # hacia dónde mira para hablarle a la clase
+
+objetos:          # misma distribución por zonas que mock_vision.yaml
+  banano:            {zona: izquierda, mirar: {yaw: 0.75, pitch: 0.20}, punto: {x: 1.0, y: 0.95, z: -0.15}}
+  cuchara_de_palo:   {zona: izquierda, mirar: {yaw: 0.65, pitch: 0.18}, punto: {x: 1.1, y: 0.80, z: -0.15}}
+  dado:              {zona: izquierda, mirar: {yaw: 0.55, pitch: 0.15}, punto: {x: 1.2, y: 0.70, z: -0.10}}
+  taza:              {zona: izquierda, mirar: {yaw: 0.45, pitch: 0.15}, punto: {x: 1.2, y: 0.55, z: -0.10}}
+  esponja:           {zona: centro,    mirar: {yaw: 0.15, pitch: 0.20}, punto: {x: 1.3, y: 0.20, z: -0.15}}
+  gorra:             {zona: centro,    mirar: {yaw: 0.05, pitch: 0.18}, punto: {x: 1.3, y: 0.05, z: -0.15}}
+  manzana:           {zona: centro,    mirar: {yaw: -0.05, pitch: 0.18}, punto: {x: 1.3, y: -0.05, z: -0.15}}
+  olla:              {zona: centro,    mirar: {yaw: -0.15, pitch: 0.15}, punto: {x: 1.3, y: -0.20, z: -0.10}}
+  pelota:            {zona: derecha,   mirar: {yaw: -0.45, pitch: 0.18}, punto: {x: 1.2, y: -0.55, z: -0.15}}
+  reloj_despertador: {zona: derecha,   mirar: {yaw: -0.55, pitch: 0.15}, punto: {x: 1.2, y: -0.70, z: -0.10}}
+  zapato:            {zona: derecha,   mirar: {yaw: -0.65, pitch: 0.22}, punto: {x: 1.1, y: -0.80, z: -0.20}}
+  jarra:             {zona: derecha,   mirar: {yaw: -0.75, pitch: 0.12}, punto: {x: 1.0, y: -0.95, z: -0.05}}

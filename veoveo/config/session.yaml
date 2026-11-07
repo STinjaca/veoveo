@@ -1,0 +1,17 @@
+sesion: S1
+n_puestos: 25
+sin_registro: [7, 18]
+condiciones: [V, F, F, V, F, V, V, F]   # orden de las 8 rondas
+limites:
+  intentos_por_pista: 3
+  pistas: 3
+  ronda_s: 210
+  espera_unmute_s: 30
+  pausa_coro_s: 2
+modelos:
+  provider: mock            # mock (sin red) | genai (AI Studio en desarrollo, Vertex AI en sesión)
+  vision: gemini-flash      # nombre exacto según lo disponible en Vertex AI
+  juez: gemini-flash
+  stt: whisper-local        # tamaño del modelo por definir en el piloto
+juez:
+  similitud_umbral: 0.8     # Levenshtein normalizado; valor inicial, se calibra en el piloto

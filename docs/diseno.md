@@ -10,7 +10,7 @@ De los dos proyectos de grado se toma lo siguiente:
 
 | Proyecto | Qué se reutiliza | Qué se cambia |
 | --- | --- | --- |
-| Peña (2025), modelo afectivo | El `behavior_renderer` con plan JSON (`say`, `set_leds`, `point_at`, `go_to_posture`, `play_animation`). El `context_node` (frame de `/camera/front/image_raw` → modelo visual). La función `transcribe` del `speech_2_text_node` | El LLM ya no genera el plan: lo arma el gestor del juego con reglas fijas. El disparo por toques en la cabeza se reemplaza por mute y unmute del micrófono de mano. Se agrega la acción `look_at` para la cabeza |
+| Peña (2026), modelo afectivo | El `behavior_renderer` con plan JSON (`say`, `set_leds`, `point_at`, `go_to_posture`, `play_animation`). El `context_node` (frame de `/camera/front/image_raw` → modelo visual). La función `transcribe` del `speech_2_text_node` | El LLM ya no genera el plan: lo arma el gestor del juego con reglas fijas. El disparo por toques en la cabeza se reemplaza por mute y unmute del micrófono de mano. Se agrega la acción `look_at` para la cabeza |
 | Murillo (2026), asistente con herramientas | El cliente de Vertex AI y Gemini, con su configuración de credenciales. El patrón de componente Python dentro de un nodo, sin crear un nodo ROS 2 por cada función, para no sumar latencia | No hay agente libre con *tool calling*: el protocolo del juego debe ser fijo para el estudio. Se usa un modelo Flash, como el propio Murillo recomienda para bajar la latencia |
 
 La decisión central es que **toda la visión ocurre durante el barrido, antes del coro**. Cuando empiezan las pistas, el objeto ya está elegido y sus pistas ya están generadas. Así, el único procesamiento en línea durante el juego es transcribir el intento y juzgarlo.
@@ -83,7 +83,7 @@ El `game_manager` implementa la ronda como una máquina de estados explícita. T
 | Espera intento | Pista dicha, o intento fallido con intentos restantes | Anuncia el puesto que sigue y espera el texto del `mic_client` | Juicio. Sin unmute en 30 s: cuenta como intento fallido |
 | Juicio | Llegó la transcripción | Compara con el nombre y los sinónimos; si no coincide, pregunta al LLM | Revelar si acierta o se rinden; si no, Espera intento o Pista k + 1 |
 | Revelar | Acierto o fin de ronda | Dice “¡Sí, era el …!” o “Era el …”, `look_at` al objeto, `point_at` con el brazo del lado correspondiente y LEDs verdes si acertaron | Retiro |
-| Retiro | Revelar terminó | Marca el objeto como usado y espera la confirmación del observador de que lo retiró | Barrido de la siguiente ronda, o Fin de sesión |
+| Retiro | Revelar terminó | Marca el objeto como usado y espera la confirmación del observador de que lo retiró (comando retirado desde la consola) | Barrido de la siguiente ronda, o Fin de sesión |
 
 El temporizador de 3,5 minutos arranca con la Pista 1 y se detiene durante la pausa. “Nos rendimos” se detecta en el Juicio, como una frase más del catálogo de comandos.
 
@@ -95,12 +95,13 @@ Como en Peña, los tópicos llevan JSON dentro de `std_msgs/String`, para iterar
 
 | Nombre | Tipo | De → a | Contenido |
 | --- | --- | --- | --- |
-| `/veoveo/turn` | tópico | `game_manager` → `mic_client` | `{turn_id, seat, hints[]}`: abre un turno de escucha con los nombres del catálogo como pista para el STT |
+| `/veoveo/turn` | tópico | `game_manager` → `mic_client` | `{turn_id, seat, hints[]}`: abre un turno de escucha con los nombres del catálogo como pista para el STT. {turn\_id, cerrar: true} cierra un turno abierto (timeout, rendición o salto) y mic\_client debe descartar lo que esté grabando |
 | `/veoveo/asr` | tópico | `mic_client` → `game_manager` | `{turn_id, seat, text, t_unmute, t_mute, stt_ms}` |
+| /veoveo/mic\_event | tópico | mic\_client → game\_manager | {turn\_id, evento: "unmute"}: avisa que empezó un intento; sin este aviso no se puede medir el límite de 30 s sin unmute |
 | `/veoveo/detect` | servicio `veoveo_interfaces/Detect` | `game_manager` → `vision_node` | Pide: `zone`, `catalog_ids[]`, `target_id` (vacío = solo detectar). Responde: `ok`, `detections_json`, `clues_json`, `error` |
 | `/veoveo/plan` | tópico | `game_manager` → `behavior_renderer` | Plan JSON en el formato de Peña: `{meta:{plan_id}, actions:[…]}` |
 | `/veoveo/plan_done` | tópico | `behavior_renderer` → `game_manager` | `{plan_id, ok, ms}`: el gestor espera este mensaje antes de pasar de estado |
-| `/veoveo/control` | tópico | consola → `game_manager` | `{cmd, args}`: `pause`, `resume`, `repeat`, `skip`, `end`, `fix_transcript`, `fix_verdict`, `veto_clue`, `no_record` |
+| `/veoveo/control` | tópico | consola → `game_manager` | `{cmd, args}`: `pause`, `resume`, `repeat`, `skip`, `end`, `fix_transcript`, `fix_verdict`, `veto_clue`, `no_record`, retirado, start (inicia la sesión desde la consola) |
 | `/veoveo/state` | tópico, QoS *transient local* | `game_manager` → consola | Estado, ronda, condición, pista k, intentos y puesto actual. El objeto elegido solo lo ve la vista del operador |
 | `/veoveo/events` | tópico | todos → `event_logger` | Un evento por mensaje (ver Registro de datos) |
 
@@ -111,12 +112,31 @@ Implementa la máquina de estados con un temporizador de ROS 2 de 10 Hz que revi
 **Juez de intentos.** El juez compara el intento contra *todo* el catálogo, no solo contra el objeto elegido. Así, un intento que nombra otro objeto se resuelve sin llamar al LLM:
 
 1. Normaliza el texto: minúsculas, sin tildes y sin muletillas (“es”, “el”, “la”, “un”, “una”, “creo que”).
-2. Si contiene “nos rendimos” o una variante del catálogo de comandos, pasa a Revelar.
-3. Busca coincidencia exacta con los nombres y sinónimos de los 10 objetos. Si encuentra el objeto elegido, es acierto; si encuentra otro, es fallo.
+2. Si contiene “nos rendimos” o una variante del catálogo de comandos, pasa a Revelar. El veredicto se registra con método comando.
+3. Busca coincidencia exacta con los nombres y sinónimos de los 10 objetos. Si encuentra el objeto elegido, es acierto; si encuentra otro, es fallo. Si el intento nombra varios objetos, cuenta el último: “la taza, no, la pelota” es pelota.
 4. Si no hay coincidencia exacta, prueba similitud de cadenas (por ejemplo, Levenshtein normalizado). El umbral se calibra en el piloto.
 5. Si sigue sin decidir, llama a Gemini Flash con temperatura 0 y salida JSON `{"objeto": <id o null>}`, restringida a los ids del catálogo.
 
 Si el operador corrige un veredicto, el robot dice “Perdón, me equivoqué” y la ronda continúa desde el estado correcto.
+
+**Casos borde.**
+
+- Si pasan 30 s sin unmute, el intento cuenta como fallido con método `timeout`.
+- Si el tiempo de la ronda se acaba con un intento en curso (ya hubo unmute), se espera esa transcripción y se juzga antes de revelar. Si nadie habló, se revela de inmediato.
+- Corregir un veredicto antes de Revelar retoma la ronda desde el estado correcto. Después de Revelar, solo se registra y el robot pide perdón; la ronda no se reanuda.
+- Saltar ronda va a Retiro sin revelar el objeto, lo da por usado y registra la ronda como saltada.
+- Si el intento nombra varios objetos, cuenta el último.
+
+**Tiempos y planes (cerrado en la fase 4).**
+
+- Los relojes de la ronda cuentan tiempo activo: la pausa detiene los 3,5 min y los 30 s.
+- Los 30 s sin unmute cuentan desde que se abre el turno, es decir, después de anunciar el puesto.
+- En pausa no sale ningún plan nuevo. Si un plan termina en pausa, el siguiente espera a que se reanude.
+- Solo el `plan_done` del plan esperado avanza la ronda. Un `plan_done` viejo, de una repetición o una corrección, no la mueve.
+- `say` se envía con `async: false`, para que `plan_done` llegue cuando el robot terminó de hablar.
+- El barrido lo orquesta el nodo: un plan `look_at` por zona y luego `Detect`. La FSM recibe el resultado unido.
+- La sesión arranca con el comando `start` desde la consola. El arranque automático es solo para pruebas.
+- `modelos.provider: genai` falla de forma explícita mientras no esté implementado, para que una sesión nunca use el mock sin darse cuenta.
 
 **Planes.** El gestor arma cada plan con plantillas fijas. Por ejemplo, la Pista 1 genera `[set_leds(blanco), look_at(centro), say("Es de color rojo")]`, y Revelar con acierto genera `[say("¡Sí, era la taza!"), look_at(yaw, pitch), point_at(x, y, z, brazo), set_leds(verde)]`.
 
@@ -186,12 +206,14 @@ objects:
     forma_material: redonda
     letra: P
     descripcion_vision: "pelota amarilla pequeña"
-  # ... 10 objetos en total; uno marcado como practica: true y uno como reserva: true
+  # ... 10 objetos en total; cada objeto lleva rol: juego | reserva | practica
 comandos:
   rendirse: [nos rendimos, me rindo, ya no sé, díganos]
 ```
 
 Los colores y formas se escriben ya concordados con el sustantivo (“roja”, “redonda”), para que la pista suene natural: “Es roja”.
+
+Al cargar, el catálogo se valida: iniciales únicas entre los 12 objetos, ningún nombre o sinónimo repetido, ningún color igual a un nombre o sinónimo, y colores únicos entre los 10 de juego. Si falla, la sesión no arranca. El artículo (el o la) se deduce del nombre; el campo opcional `articulo` lo corrige.
 
 ### `calibration.yaml`: zonas y objetos
 
@@ -223,9 +245,12 @@ limites:
   espera_unmute_s: 30
   pausa_coro_s: 2
 modelos:
+  provider: mock            # mock (sin red) | genai (AI Studio en desarrollo, Vertex AI en sesión)
   vision: gemini-flash      # nombre exacto según lo disponible en Vertex AI
   juez: gemini-flash
   stt: whisper-local        # tamaño del modelo por definir en el piloto
+juez:
+  similitud_umbral: 0.8     # Levenshtein normalizado; valor inicial, se calibra en el piloto
 ```
 
 ### Prompts
@@ -257,11 +282,13 @@ Cada evento es una línea JSON con campos comunes: `ts` (marca de tiempo ISO con
 | `pista_vetada` | `k`, `texto_original` | Pistas generadas vetadas |
 | `turno` | `seat`, `turn_id`, `sin_registro` | Orden de la lista de rotación |
 | `intento` | `seat`, `texto`, `t_unmute`, `t_mute`, `stt_ms` | Intentos hasta adivinar |
-| `veredicto` | `resultado`, `metodo` (`exacto`, `similitud`, `llm`, `operador`), `ms_juez` | Intentos; fallos del juez |
+| `veredicto` | `resultado`, `metodo` (`exacto`, `similitud`, `llm`, `operador`, `comando`, `timeout`), `ms_juez` | Intentos; fallos del juez |
 | `transcripcion_corregida` | `antes`, `despues` | Errores de STT |
 | `revelar` | `acierto`, `motivo` (`acierto`, `9_fallos`, `rendicion`, `tiempo`), `intentos`, `pistas`, `ms_desde_pista1` | H3.1: intentos, pistas y tiempo |
 | `latencia` | `ms_mute_a_voz` | RNF1 |
 | `control` | `cmd`, `quien` | Intervenciones del tallerista |
+| ronda\_saltada | objeto (campos exactos en docs/lp/fase-4.md) | Excluir la ronda del análisis |
+| alerta | mensaje (campos exactos en docs/lp/fase-4.md) | Incidentes de la sesión: objeto no visto, calibración faltante |
 
 En los turnos de puestos marcados como sin registro, el evento `intento` se guarda sin `texto` y sin audio. Se conserva solo el resultado, para no romper la secuencia de la ronda.
 
@@ -273,7 +300,7 @@ En los turnos de puestos marcados como sin registro, el evento `intento` se guar
 | --- | --- | --- |
 | El modelo no detecta un objeto (luz, distancia, ángulo) | No se puede elegir ese objeto | Objetos grandes y de colores contrastantes; prueba de visión en el montaje; objeto de reserva. Si una zona no responde, se elige con la calibración y se registra |
 | Latencia de Gemini en el barrido | La ronda tarda más en arrancar | Las llamadas van en paralelo y antes del coro, con tiempo límite por zona |
-| `say` no bloquea | `plan_done` llega antes de que el robot termine de hablar y se pisan las frases | Confirmar en Orion; si no bloquea, estimar la duración por palabras o escuchar el evento de fin de habla de NAOqi |
+| `say` no bloquea | `plan_done` llega antes de que el robot termine de hablar y se pisan las frases | say ya se envía con async: false. Confirmar en Orion; si no bloquea, estimar la duración por palabras o escuchar el evento de fin de habla de NAOqi |
 | El mute del micrófono no se puede detectar por software | No hay turnos automáticos | Probar el micrófono antes de comprarlo; respaldo con botón en la consola del operador |
 | La cámara capta estudiantes | Riesgo de privacidad | Zonas sin estudiantes; frames solo en memoria; el prompt de detección no describe personas |
 | Red del colegio | Sin visión ni juez con LLM | Datos móviles; Whisper y el juez exacto y por similitud funcionan sin red; pistas del catálogo |
@@ -283,13 +310,13 @@ En los turnos de puestos marcados como sin registro, el evento `intento` se guar
 
 - [ ] **STT:** decidido: Whisper local en el Mac, como en Peña. Falta elegir el tamaño del modelo y una implementación acelerada para Apple Silicon, según la latencia medida en la fase 5. Hay que ajustar la propuesta a CREA, que decía STT en la nube.
 - [ ] **Micrófono:** modelo concreto y cómo entrega el mute.
-- [ ] **Modelo de Gemini:** versión Flash disponible en el proyecto de Vertex AI del laboratorio y su costo por sesión.
+- [ ] **Modelo de Gemini:** versión Flash disponible en el proyecto de Vertex AI del laboratorio y su costo por sesión. Mientras no haya acceso a Vertex, se desarrolla con el proveedor mock.
 - [ ] **Equipo de la sesión:** el Mac con Docker o el portátil Ubuntu del laboratorio, que corre ROS 2 sin Docker.
-- [ ] **Repositorio:** paquete nuevo `veoveo` en el workspace que ya compila, importando el `behavior_renderer` de Peña, o fork del repositorio de Peña.
+- [ ] **Repositorio:** decidido: paquetes nuevos `veoveo` y `veoveo_interfaces` en `ros2_naoqi_ws/src/veoveo/`, con git propio. El `behavior_renderer` de Peña se copia con una nota de origen, porque hay que modificarlo; no se hace fork.
 
 ### Plan de implementación
 
-Cada fase termina con una prueba en Orion antes de pasar a la siguiente.
+Cada fase termina con una prueba en Orion antes de pasar a la siguiente. Sin acceso al robot ni a Vertex, primero se adelantan las fases que no los necesitan (juego sin micrófono, consola, micrófono y registro), con un renderer falso y el proveedor mock. De las fases 1 a 3 se deja el código escrito y probado contra mocks, y su prueba queda para la primera sesión en el laboratorio.
 
 1. **Cabeza y brazo.** `look_at` por `/nao/joint_trajectory` y `point_at` desde ROS 2. Prueba: mover la cabeza a tres poses y señalar un punto medido con cinta.
 2. **Visión.** `vision_node` con Gemini sobre frames reales de la cámara frontal. Prueba: detectar los 10 objetos en el laboratorio desde las tres poses y generar sus pistas.

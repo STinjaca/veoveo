@@ -1,0 +1,14 @@
+# Configuración local de la máquina. Copia este archivo a local.yaml (ignorado por git)
+# y reemplaza los placeholders. Nunca subas IPs, hostnames ni credenciales reales.
+robot:
+  ip: "<IP_DE_ORION>"
+  port: 9559
+  usuario: "<USUARIO>"
+  password: "<PASSWORD>"
+rosbridge:
+  host: "<HOST>"
+  port: 9090
+vertex:
+  project: "<PROYECTO_VERTEX>"
+  location: "<REGION>"
+logs_dir: logs
