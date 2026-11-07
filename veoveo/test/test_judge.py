@@ -162,3 +162,19 @@ def test_ms_juez_con_reloj_inyectado(catalog):
     v = Judge(catalog, MockJudgeLLM(), clock=lambda: next(ticks)).judge('taza', 'taza')
     assert v.ms_juez == pytest.approx(250.0)
     assert v.texto_norm == 'taza'
+
+
+# --- Con el catálogo real ----------------------------------------------------
+
+@pytest.mark.parametrize('text, target, resultado, metodo, objeto', [
+    ('creo que es la cuchara', 'cuchara_de_palo', 'acierto', 'exacto', 'cuchara_de_palo'),
+    ('un reloj', 'reloj_despertador', 'acierto', 'exacto', 'reloj_despertador'),
+    ('el plátano', 'banano', 'acierto', 'exacto', 'banano'),
+    ('la cachucha', 'taza', 'fallo', 'exacto', 'gorra'),
+    ('la olla', 'taza', 'fallo', 'exacto', 'olla'),
+    ('zapatila', 'zapato', 'acierto', 'similitud', 'zapato'),
+    ('nos rendimos', 'dado', 'rendicion', 'comando', None),
+])
+def test_juez_con_catalogo_real(catalogo_real, text, target, resultado, metodo, objeto):
+    v = Judge(catalogo_real, MockJudgeLLM(), umbral_similitud=0.8).judge(text, target)
+    assert (v.resultado, v.metodo, v.objeto) == (resultado, metodo, objeto)

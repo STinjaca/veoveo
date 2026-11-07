@@ -6,10 +6,13 @@ import pytest
 # Permite correr `pytest` desde cualquier carpeta sin instalar el paquete.
 sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), '..')))
 
-from veoveo.core.catalog import catalog_from_dict  # noqa: E402
+from veoveo.core.catalog import catalog_from_dict, load_catalog  # noqa: E402
 
-# Catálogo de ejemplo de docs/diseno.md § catalog.yaml, más un objeto con
-# nombre de dos palabras para probar términos multi-token.
+CATALOG_YAML = os.path.join(os.path.dirname(__file__), '..', 'config', 'catalog.yaml')
+
+# Catálogo de prueba, pequeño y estable: los tests del juez dependen de sus
+# términos (mug, vaso, carro de juguete...). El kit real está en config/catalog.yaml
+# y se usa con la fixture `catalogo_real`.
 CATALOG_DATA = {
     'objects': [
         {'id': 'taza', 'nombre': 'taza', 'sinonimos': ['pocillo', 'mug', 'vaso'],
@@ -32,3 +35,8 @@ CATALOG_DATA = {
 @pytest.fixture
 def catalog():
     return catalog_from_dict(CATALOG_DATA)
+
+
+@pytest.fixture
+def catalogo_real():
+    return load_catalog(CATALOG_YAML)

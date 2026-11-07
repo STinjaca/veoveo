@@ -1,0 +1,95 @@
+# Kit de objetos del Veo veo.
+# - color y forma_material ya van concordados en género con el sustantivo ("Es amarillo").
+# - rol: juego (10 objetos), reserva (si el barrido no ve ninguno) y practica (ronda que no cuenta).
+# - descripcion_vision va al prompt de detección: corta, solo el objeto, nunca personas.
+# Reglas que valida catalog.py al cargar: iniciales únicas, nombres y sinónimos únicos,
+# ningún color igual a un nombre o sinónimo, y colores únicos entre los objetos de juego.
+objects:
+  - id: banano
+    nombre: banano
+    sinonimos: [plátano, banana]
+    color: amarillo
+    forma_material: curvo
+    letra: B
+    descripcion_vision: "banano amarillo"
+  - id: cuchara_de_palo
+    nombre: cuchara de palo
+    sinonimos: [cuchara, cucharón]
+    color: café
+    forma_material: larga, de madera
+    letra: C
+    descripcion_vision: "cuchara larga de madera café"
+  - id: dado
+    nombre: dado
+    sinonimos: [dado grande]
+    color: blanco
+    forma_material: cuadrado, de espuma
+    letra: D
+    descripcion_vision: "dado grande blanco de espuma"
+  - id: esponja
+    nombre: esponja
+    sinonimos: []
+    color: verde
+    forma_material: rectangular, blanda
+    letra: E
+    descripcion_vision: "esponja verde rectangular"
+  - id: gorra
+    nombre: gorra
+    sinonimos: [cachucha, gorro]
+    color: negra
+    forma_material: de tela
+    letra: G
+    descripcion_vision: "gorra negra de tela"
+  - id: manzana
+    nombre: manzana
+    sinonimos: []
+    color: roja
+    forma_material: redonda
+    letra: M
+    descripcion_vision: "manzana roja"
+  - id: pelota
+    nombre: pelota
+    sinonimos: [bola, balón]
+    color: azul
+    forma_material: redonda, de caucho
+    letra: P
+    descripcion_vision: "pelota azul de caucho"
+  - id: reloj_despertador
+    nombre: reloj despertador
+    sinonimos: [reloj, despertador]
+    color: plateado
+    forma_material: redondo, de metal
+    letra: R
+    descripcion_vision: "reloj despertador plateado de metal"
+  - id: taza
+    nombre: taza
+    sinonimos: [pocillo]
+    color: morada
+    forma_material: con oreja, de plástico
+    letra: T
+    descripcion_vision: "taza morada de plástico con asa"
+  - id: zapato
+    nombre: zapato
+    sinonimos: [tenis, zapatilla]
+    color: gris
+    forma_material: de tela
+    letra: Z
+    descripcion_vision: "zapato deportivo gris de tela"
+  - id: jarra
+    nombre: jarra
+    sinonimos: [jarro]
+    color: naranja
+    forma_material: de plástico, con pico
+    letra: J
+    descripcion_vision: "jarra naranja de plástico con pico"
+    rol: reserva
+  - id: olla
+    nombre: olla
+    sinonimos: []
+    color: plateada
+    forma_material: redonda, de metal
+    letra: O
+    descripcion_vision: "olla plateada de metal"
+    rol: practica
+comandos:
+  rendirse: [nos rendimos, me rindo, ya no sé, díganos]
