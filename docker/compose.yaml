@@ -26,6 +26,8 @@ services:
       NAO_IP: ${NAO_IP:-}
       # Hora local de las sesiones: los ts de los eventos salen con offset -05:00.
       TZ: America/Bogota
+      # event_logger escribe en logs/ del repo (ignorado por git), visible desde el host.
+      VEOVEO_LOGS_DIR: /workspace/veoveo_ws/src/veoveo/logs
     # Sin puertos publicados. rosbridge (9090) se publica solo con `make ros-bridge`.
     stdin_open: true
     tty: true

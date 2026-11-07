@@ -17,7 +17,8 @@ Guion (ronda: condición → caso):
     5: F → 30 s sin unmute (timeout) y luego acierto
     6: V → saltar ronda
     7: V → veto de la pista 1, fallo y corrección de veredicto a acierto
-    8: F → pausa y reanudación, 3 fallos y acierto en la pista 2
+    8: F → pausa y reanudación, corrección de transcripción que no cambia el
+          veredicto, 3 fallos y acierto en la pista 2
 
 Sale con código 0 si todas las verificaciones pasan.
 """
@@ -29,6 +30,7 @@ import os
 import signal
 import subprocess
 import sys
+import tempfile
 import time
 from collections import defaultdict
 from pathlib import Path
@@ -64,6 +66,7 @@ class Harness(Node):
         self.pub_mic = self.create_publisher(String, '/veoveo/mic_event', 10)
         self.pub_ctrl = self.create_publisher(String, '/veoveo/control', 10)
         self._turnos_usados = 0
+        self.al_retirar = None      # gancho opcional: se llama con la ronda tras cada retiro
 
     # --- suscripciones
     def _on_event(self, msg):
@@ -134,7 +137,10 @@ class Harness(Node):
 
     def retirar(self):
         self.estado('retiro')
+        ronda = self.state.get('ronda')
         self.control('retirado')
+        if self.al_retirar:
+            self.al_retirar(ronda)
 
 
 # [lp:guion]
@@ -177,6 +183,8 @@ def jugar(h: Harness):
     h.spin_for(1.0)
     h.control('resume')
     h.intentar(t, FALLO)
+    h.evento(lambda e: e['tipo'] == 'veredicto' and e['ronda'] == 8, 10, 'el veredicto de la ronda 8')
+    h.control('fix_transcript', texto='no sé, ¿un trapo?')    # sigue siendo fallo
     h.fallar_y_seguir(2)
     t = h.turno()
     h.intentar(t, h.respuesta()); h.retirar()
@@ -235,6 +243,10 @@ def verificar(events: list, session_condiciones: list, sin_registro: list) -> li
     check(len(de(6, 'control', cmd='skip')) == 1, 'ronda 6: falta control skip')
     check(len(de(7, 'pista_vetada', k=1)) == 1, 'ronda 7: falta pista_vetada')
     check(len(de(7, 'veredicto', resultado='acierto', metodo='operador')) == 1, 'ronda 7: falta corrección del operador')
+    corr = de(8, 'transcripcion_corregida')
+    check(len(corr) == 1 and corr[0]['despues'] == 'no sé, ¿un trapo?',
+          'ronda 8: falta transcripcion_corregida')
+    check(len(de(8, 'veredicto', resultado='acierto')) == 1, 'ronda 8: la corrección cambió el veredicto')
     check(len(de(8, 'control', cmd='pause')) == 1 and len(de(8, 'control', cmd='resume')) == 1,
           'ronda 8: faltan pause/resume')
     for r in range(9):
@@ -259,24 +271,25 @@ def verificar(events: list, session_condiciones: list, sin_registro: list) -> li
     return fallos
 
 
-def main() -> int:
-    ap = argparse.ArgumentParser(description='Prueba de cierre de la fase 4')
-    ap.add_argument('--out', default='logs/cierre-fase4.jsonl')
-    ap.add_argument('--seed', type=int, default=4)
-    args = ap.parse_args()
+def correr_sesion(out: Path, seed: int, logs_dir: str, al_retirar=None):
+    """Lanza el juego sin robot, juega el guion y devuelve (eventos, fallos, segundos, session).
 
+    `logs_dir` es el directorio del event_logger: debe ser uno nuevo por corrida,
+    para no mezclar pruebas con los logs de sesiones reales."""
     cfg = Path(get_package_share_directory('veoveo')) / 'config'
     catalog = load_catalog(cfg / 'catalog.yaml')
     import yaml
     with open(cfg / 'session.yaml', encoding='utf-8') as f:
         session = yaml.safe_load(f)
 
-    rclpy.init()
-    h = Harness(Path(args.out), catalog)
-    launch_log = open(Path(args.out).with_suffix('.launch.log'), 'w')
+    if not rclpy.ok():
+        rclpy.init()
+    h = Harness(out, catalog)
+    h.al_retirar = al_retirar
+    launch_log = open(out.with_suffix('.launch.log'), 'w')
     proc = subprocess.Popen(
         ['ros2', 'launch', 'veoveo', 'juego_sin_robot.launch.py', 'speed:=0.0',
-         f'seed:={args.seed}', 'autostart:=true', 'autostart_delay_s:=3.0'],
+         f'seed:={seed}', 'autostart:=true', 'autostart_delay_s:=3.0', f'logs_dir:={logs_dir}'],
         stdout=launch_log, stderr=subprocess.STDOUT, start_new_session=True)
     t0 = time.monotonic()
     fallos = []
@@ -292,26 +305,41 @@ def main() -> int:
         except subprocess.TimeoutExpired:
             os.killpg(proc.pid, signal.SIGKILL)
         h.out.close()
+        h.destroy_node()
 
-    with open(args.out, encoding='utf-8') as f:     # se verifica lo que quedó en el JSONL
+    with open(out, encoding='utf-8') as f:     # se verifica lo que quedó en el JSONL
         events = [json.loads(line) for line in f if line.strip()]
     fallos += verificar(events, session.get('condiciones', []), session.get('sin_registro', []))
+    return events, fallos, time.monotonic() - t0, session
 
-    print(f'\nEventos: {len(events)} en {args.out} ({time.monotonic() - t0:.1f} s)')
-    resumen = defaultdict(lambda: '-')
+
+def resumen(events: list, out) -> str:
+    por_ronda = defaultdict(lambda: '-')
     for e in events:
         if e['tipo'] in ('revelar', 'ronda_saltada'):
-            resumen[e['ronda']] = (f"{e.get('motivo', 'saltada')} pistas={e['pistas']} "
-                                   f"intentos={e['intentos']}")
-    for r in range(9):
-        print(f'  ronda {r}: {resumen[r]}')
+            por_ronda[e['ronda']] = (f"{e.get('motivo', 'saltada')} pistas={e['pistas']} "
+                                     f"intentos={e['intentos']}")
+    return '\n'.join([f'Eventos: {len(events)} en {out}'] +
+                     [f'  ronda {r}: {por_ronda[r]}' for r in range(9)])
+
+
+def main() -> int:
+    ap = argparse.ArgumentParser(description='Prueba de cierre de la fase 4')
+    ap.add_argument('--out', default='logs/cierre-fase4.jsonl')
+    ap.add_argument('--seed', type=int, default=4)
+    args = ap.parse_args()
+    out = Path(args.out)
+    out.parent.mkdir(parents=True, exist_ok=True)
+    logs_dir = tempfile.mkdtemp(prefix='veoveo-cierre4-')
+
+    events, fallos, dur, _ = correr_sesion(out, args.seed, logs_dir)
+    print(f'\n{resumen(events, out)}\n({dur:.1f} s)')
     if fallos:
         print('\nFALLÓ:')
         for f_ in fallos:
             print(f'  - {f_}')
         return 1
     print('\nOK: prueba de cierre de la fase 4 superada.')
-    h.destroy_node()
     rclpy.shutdown()
     return 0
 

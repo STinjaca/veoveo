@@ -4,7 +4,11 @@ Juego "Veo veo" para un salón de clase con el robot NAO V6 (Orion), en el grupo
 
 > ⚠️ **ESTE REPO ES PÚBLICO.** Todo lo que se commitea lo puede leer cualquiera, y queda para siempre en el historial aunque después se borre. Antes de cada commit revisa `git diff --staged` contra la lista "Nunca al repo" de la sección Git. Si algo sensible llega a un commit, **no basta con borrarlo**: hay que avisar a Santiago, rotar la credencial y reescribir el historial.
 
-El diseño completo está en `docs/diseno.md`, exportado del doc "Diseño del sistema: Veo veo con NAO V6". Si este archivo y el diseño se contradicen, manda el diseño. Avísame cuando encuentres una contradicción.
+**El diseño es la fuente de verdad** y vive en el doc "Diseño del sistema: Veo veo con NAO V6": https://claude.ai/artifact/7rDeWsHSoDf9xQ9Y1xkkFm. Si este archivo y el diseño se contradicen, manda el diseño. Avísame cuando encuentres una contradicción.
+
+- Léelo al empezar cada tarea y otra vez antes de cada merge.
+- No lo edites: repórtale a Santiago los cambios a llevar al diseño, y él los aplica.
+- `docs/diseno.md` es una foto versionada del doc. Antes de cada merge se regenera desde el doc (exportación a Markdown) y se commitea aparte con `docs(diseno): …`.
 
 ## Stack
 
@@ -122,6 +126,7 @@ docs/lp/                   # literate programming: 00-intro.md, fase-<n>.md, bui
 - `vision_node` en modo `mock`: lee detecciones desde un YAML para elegir objetos sin cámara ni nube.
 - Todo junto: `ros2 launch veoveo juego_sin_robot.launch.py` (args `speed`, `seed`, `autostart`). La sesión se inicia con `{cmd: start}` en `/veoveo/control`; `autostart:=true` es solo para pruebas. Los avisos de unmute van a `/veoveo/mic_event` y la confirmación del retiro es `{cmd: retirado}` en `/veoveo/control`.
 - Prueba de cierre de la fase 4, reproducible: `make cierre-fase4` (`scripts/cierre_fase4.py`).
+- Registro: `event_logger` escribe `logs/<sesion>.jsonl` (en el contenedor, `logs/` del repo). Prueba de cierre de la fase 7a: `make cierre-fase7a`.
 
 ## Entorno de desarrollo aislado
 
@@ -211,6 +216,7 @@ Es la documentación que Santiago lee para entender a fondo cada fase. **El cód
   4. Cómo se prueba: qué cubre cada grupo de tests y qué no cubre.
   5. Estado: qué funciona, qué falta, qué queda para Orion (🤖) y qué riesgos quedan abiertos.
 - Escrito para alguien que conoce ROS 2 y Python pero no este código. Tono directo, en español, sin relleno.
+- **Siglas:** cada sigla se define la primera vez que aparece en cada capítulo, por ejemplo "máquina de estados finitos (FSM, *finite state machine*)". En el texto se dice "máquina de estados"; "FSM" queda para nombres de código (`fsm.py`, `SessionFSM`). Las siglas y términos técnicos nuevos se agregan al glosario al final de `docs/lp/00-intro.md`.
 - **Diseño vs. capítulo:** el diseño guarda contratos y comportamiento (interfaces, eventos, reglas del juego, configuración); el capítulo LP guarda la implementación. Al cerrar una fase, reporta a Santiago la lista de cambios a llevar al diseño en vez de documentarlos como desviaciones.
 
 ## Plan y estado
@@ -222,7 +228,7 @@ Cada fase termina con una prueba. Las marcadas con 🤖 necesitan a Orion.
 | # | Fase | Sin robot (ahora) | Prueba de cierre en Orion | Estado |
 |---|---|---|---|---|
 | 4 | `game_manager` + juez | FSM y juez con pytest; 8 rondas con `fake_renderer` y asr manual (`make cierre-fase4`) | — | **cerrada** (tag `fase-4`; capítulo `docs/lp/fase-4.md`) |
-| 7a | `event_logger` | JSONL con todos los tipos de evento | — | pendiente |
+| 7a | `event_logger` | JSONL con todos los tipos de evento (`make cierre-fase7a`) | — | **cerrada** (tag `fase-7a`; capítulo `docs/lp/fase-7a.md`; `latencia` la emite el `game_manager`, pendiente de la fase 5) |
 | 6 | Consola + rosbridge | Vistas de tallerista y operador contra `fake_renderer` | Pausar, corregir veredicto y vetar pista en plena ronda | pendiente |
 | 5 | `mic_client` + Whisper | Con cualquier micrófono: latencia STT y WER con frases de prueba. Requisitos de la fase 4: `/veoveo/mic_event` unmute, `turn_id` del turno abierto y respetar `{turn_id, cerrar: true}` (`docs/lp/fase-4.md` § Estado) | Latencia de mute a voz con el micrófono real | pendiente |
 | 3 🤖 | Renderer: `look_at`, `wait`, `plan_done` | Código y tests con publishers mockeados | Coro + pista + revelar sin frases pisadas | pendiente |

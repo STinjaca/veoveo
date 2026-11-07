@@ -1,0 +1,68 @@
+"""event_logger: escribe /veoveo/events en <logs_dir>/<sesion>.jsonl (docs/diseno.md § event_logger).
+
+Wrapper delgado de `veoveo.core.event_log.EventLog`: una línea JSON por evento,
+flush (y fsync) por línea, un archivo por sesión en modo append.
+
+Parámetros:
+- `logs_dir`: directorio de los JSONL. Vacío = variable de entorno
+  `VEOVEO_LOGS_DIR`, o `logs` relativo al directorio de trabajo.
+- `fsync`: sincronizar a disco en cada línea (true por defecto).
+
+Debe arrancar antes que la sesión: los eventos se publican sin historial
+(QoS volátil) y lo que se emita antes de suscribirse no llega.
+"""
+
+import os
+
+import rclpy
+from rclpy.node import Node
+from std_msgs.msg import String
+
+from veoveo.core.event_log import EventLog
+
+
+class EventLogger(Node):
+
+    def __init__(self):
+        super().__init__('event_logger')
+        self.declare_parameter('logs_dir', '')
+        self.declare_parameter('fsync', True)
+        logs_dir = (self.get_parameter('logs_dir').value
+                    or os.environ.get('VEOVEO_LOGS_DIR') or 'logs')
+        self.log = EventLog(logs_dir, fsync=bool(self.get_parameter('fsync').value))
+        self.create_subscription(String, '/veoveo/events', self._on_event, 1000)
+        self.get_logger().info(f'Registrando /veoveo/events en {os.path.abspath(logs_dir)}')
+
+    # [lp:logger-on-event]
+    def _on_event(self, msg: String):
+        try:
+            avisos = self.log.write_raw(msg.data)
+        except OSError as e:     # disco lleno, permisos: se avisa fuerte, no se cae
+            self.get_logger().error(f'No se pudo escribir el evento: {e}')
+            return
+        for a in avisos or []:
+            self.get_logger().warning(f'{a}: {msg.data[:200]}')
+    # [/lp]
+
+    def destroy_node(self):
+        self.log.close()
+        self.get_logger().info(f'{self.log.escritos} eventos escritos, '
+                               f'{len(self.log.advertencias)} advertencias')
+        super().destroy_node()
+
+
+def main(args=None):
+    rclpy.init(args=args)
+    node = EventLogger()
+    try:
+        rclpy.spin(node)
+    except KeyboardInterrupt:
+        pass
+    finally:
+        node.destroy_node()
+        if rclpy.ok():
+            rclpy.shutdown()
+
+
+if __name__ == '__main__':
+    main()

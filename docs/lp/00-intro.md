@@ -9,7 +9,7 @@ El sistema sirve a un estudio que compara dos condiciones, que se alternan por r
 - **Visión (V):** las pistas 1 y 2 (color y forma o material) las genera un modelo de visión a partir de la cámara del robot.
 - **Ficha (F):** las pistas 1 y 2 salen del catálogo, escritas a mano.
 
-La pista 3 (la letra inicial) siempre sale del catálogo. Para que las dos condiciones sean comparables, el protocolo es **fijo y determinista**: una máquina de estados controla la ronda y no hay un agente LLM que decida qué hacer. La nube (Gemini Flash) solo interviene en dos puntos acotados: detectar objetos durante el barrido y desempatar el juez cuando las reglas no alcanzan.
+La pista 3 (la letra inicial) siempre sale del catálogo. Para que las dos condiciones sean comparables, el protocolo es **fijo y determinista**: una máquina de estados controla la ronda y no hay un agente basado en un modelo de lenguaje grande (LLM, *large language model*) que decida qué hacer. La nube (Gemini Flash) solo interviene en dos puntos acotados: detectar objetos durante el barrido y desempatar el juez cuando las reglas no alcanzan.
 
 ## Cómo leer este documento
 
@@ -20,17 +20,17 @@ La pista 3 (la letra inicial) siempre sale del catálogo. Para que las dos condi
 
 ## Arquitectura
 
-El sistema se monta sobre un stack que ya funciona en el laboratorio: Mac, Docker con ROS 2 Jazzy, el bringup de SinfonIA (`naoqi_bringup2_SinfonIA`) y NAOqi en el robot, con los tópicos del robot bajo `/nao`. El micrófono y la consola corren en el Mac, fuera de Docker, y entran a ROS 2 por `rosbridge_server`.
+El sistema se monta sobre un stack que ya funciona en el laboratorio: Mac, Docker con ROS 2 (*Robot Operating System 2*) Jazzy, el bringup de SinfonIA (`naoqi_bringup2_SinfonIA`) y NAOqi en el robot, con los tópicos del robot bajo `/nao`. El micrófono y la consola corren en el Mac, fuera de Docker, y entran a ROS 2 por `rosbridge_server`.
 
 | Componente | Dónde corre | Responsabilidad |
 |---|---|---|
-| `mic_client` | Mac | Graba entre unmute y mute, transcribe con Whisper local y publica el texto |
+| `mic_client` | Mac | Graba entre unmute y mute, pasa la voz a texto (STT, *speech-to-text*) con Whisper local y publica el texto |
 | Consola web | Mac (navegador) | Vistas del tallerista (pausar, repetir, saltar) y del operador (corregir) |
 | `rosbridge_server` | Docker | Puente WebSocket entre el host y ROS 2 |
 | `game_manager` | Docker | Máquina de estados, catálogo, turnos, condiciones, juez y temporizadores |
 | `vision_node` | Docker | Detección de objetos del catálogo y pistas de visión |
-| `behavior_renderer` | Docker | Ejecuta planes JSON en el robot: habla, cabeza, brazo, LEDs |
-| `event_logger` | Docker | Un archivo JSONL por sesión, con un evento por línea |
+| `behavior_renderer` | Docker | Ejecuta planes JSON (*JavaScript Object Notation*) en el robot: habla, cabeza, brazo, LED |
+| `event_logger` | Docker | Un archivo JSONL (*JSON Lines*) por sesión, con un evento por línea |
 
 Todo lo propio vive bajo `/veoveo`. Los tópicos llevan JSON dentro de `std_msgs/String`; la única interfaz compilada es el servicio de visión, porque tiene petición y respuesta.
 
@@ -83,7 +83,7 @@ El LLM del juez solo responde con un id del catálogo o con nada. Si falla o no 
 - Sin red, el juego sigue con las pistas del catálogo y el juez sin LLM.
 - Los frames nunca se escriben a disco; el audio se guarda solo con consentimiento.
 - El robot no camina: está de pie y solo mueve la cabeza y los brazos.
-- Lo que cambia entre sesiones va en archivos YAML y prompts, no en el código.
+- Lo que cambia entre sesiones va en archivos YAML (*YAML Ain't Markup Language*) y prompts, no en el código.
 
 ## Mapa de fases
 
@@ -98,3 +98,32 @@ El LLM del juez solo responde con un id del catálogo o con nada. Si falla o no 
 | 7 | `event_logger` y piloto | El piloto, sí |
 
 Sin acceso al robot ni a Vertex AI, primero se avanzan las fases que no los necesitan, con un renderer falso y el proveedor mock.
+
+## Glosario
+
+| Término | Significado |
+|---|---|
+| *Append* | Modo de apertura de un archivo que escribe al final sin borrar lo que ya tenía |
+| Condición V / F | Las dos condiciones del estudio: Visión (pistas 1 y 2 generadas por la cámara) y Ficha (pistas del catálogo). P es la ronda de práctica |
+| colcon | Herramienta que compila y prueba los paquetes de un workspace ROS 2 |
+| DDS (*Data Distribution Service*) | Middleware de publicación y suscripción sobre el que corre ROS 2. Los nodos se descubren dentro del mismo `ROS_DOMAIN_ID` |
+| Efecto | Lo que la máquina de estados le pide al nodo que haga: publicar un plan, abrir un turno, registrar un evento |
+| *Flush* / *fsync* | Vaciar el buffer del programa hacia el sistema operativo / forzar que el sistema operativo lo escriba en el disco |
+| FSM (*finite state machine*) | Máquina de estados finitos. En el texto se dice "máquina de estados"; FSM queda para nombres de código (`fsm.py`, `SessionFSM`) |
+| JSON (*JavaScript Object Notation*) | Formato de texto para datos estructurados. Los tópicos de veoveo llevan JSON dentro de `std_msgs/String` |
+| JSONL (*JSON Lines*) | Un objeto JSON por línea. Es el formato del registro de eventos |
+| LED | Diodo emisor de luz; aquí, los ojos del robot |
+| LLM (*large language model*) | Modelo de lenguaje grande. En veoveo solo desempata el juez, restringido a los ids del catálogo |
+| Mock | Implementación falsa de un proveedor, para trabajar sin cámara, sin red o sin robot |
+| NAOqi | Sistema del robot NAO que expone voz, motores, cámara y LED |
+| Nodo, tópico, servicio | Proceso de ROS 2; canal de publicación y suscripción; llamada con petición y respuesta |
+| Plan | Lista de acciones del robot (`say`, `look_at`, `point_at`, `set_leds`, `wait`) que ejecuta el `behavior_renderer` |
+| QoS (*quality of service*) | Política de entrega de un tópico en ROS 2. `/veoveo/state` usa *transient local*: quien se suscribe tarde recibe el último estado |
+| RF / RNF | Requisito funcional / requisito no funcional, numerados en `docs/diseno.md` § Requisitos |
+| ROS 2 (*Robot Operating System 2*) | Marco de software para robots: nodos que se comunican por tópicos y servicios |
+| rosbridge | Puente WebSocket entre ROS 2 y programas fuera de ROS, como la consola web y el `mic_client` |
+| STT (*speech-to-text*) | Paso de voz a texto. En veoveo lo hace Whisper, localmente en el Mac |
+| Tiempo activo | Tiempo de reloj menos las pausas. Con él se miden los 3,5 min de la ronda y los 30 s sin unmute |
+| Unmute / mute | Activar y silenciar el micrófono de mano; marcan el inicio y el fin de un intento |
+| UTF-8 | Codificación de texto que admite tildes, eñes y signos como ¿ y ¡ |
+| YAML (*YAML Ain't Markup Language*) | Formato de configuración legible. Todo lo que cambia entre sesiones va en archivos YAML |

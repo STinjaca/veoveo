@@ -2,7 +2,9 @@
 
 ## Qué resuelve
 
-La fase 4 deja el juego completo corriendo sin robot ni nube: la máquina de estados de la sesión, el juez de intentos, las plantillas de planes, el catálogo, la elección de proveedores y los nodos que los conectan con ROS 2. El robot se reemplaza por `fake_renderer` y la visión por un `vision_node` con proveedor mock.
+La fase 4 deja el juego completo corriendo sin robot ni nube: la máquina de estados finitos (FSM, *finite state machine*) de la sesión, el juez de intentos, las plantillas de planes, el catálogo, la elección de proveedores y los nodos que los conectan con ROS 2 (*Robot Operating System 2*). El robot se reemplaza por `fake_renderer` y la visión por un `vision_node` con proveedor mock.
+
+Los requisitos funcionales (RF) y no funcionales (RNF) son los de `docs/diseno.md` § Requisitos.
 
 | Requisito | Qué cubre esta fase |
 |---|---|
@@ -10,7 +12,7 @@ La fase 4 deja el juego completo corriendo sin robot ni nube: la máquina de est
 | RF3 | Plan del coro con sus dos esperas |
 | RF4, RF5 | Tres pistas por ronda; en Visión, las pistas 1 y 2 vienen del proveedor y pasan por el filtro |
 | RF6 | Hasta tres intentos por pista, con la lista de rotación de puestos |
-| RF7 | Juez: comandos, exacto contra todo el catálogo, similitud y LLM |
+| RF7 | Juez: comandos, exacto contra todo el catálogo, similitud y modelo de lenguaje grande (LLM, *large language model*) |
 | RF8 | Revelar por acierto, rendición, 9 fallos o 3,5 minutos |
 | RF9 | Orden de condiciones de `session.yaml` y ronda de práctica |
 | RF10, RF11 | Lado del gestor de los comandos de la consola (la consola es la fase 6) |
@@ -34,10 +36,10 @@ Las decisiones que siguen son solo de implementación:
 
 | Decisión | Por qué |
 |---|---|
-| La FSM es Python puro: cada entrada (`start`, `barrido_listo`, `plan_done`, `asr`, `unmute`, `tick`, `control`) devuelve una lista de efectos (`Plan`, `Barrer`, `PedirPistas`, `AbrirTurno`, `CerrarTurno`, `Evento`, `Alerta`) que ejecuta el nodo | Se prueba completa sin ROS; el nodo solo traduce mensajes |
+| La máquina de estados (`SessionFSM`) es Python puro: cada entrada (`start`, `barrido_listo`, `plan_done`, `asr`, `unmute`, `tick`, `control`) devuelve una lista de efectos (`Plan`, `Barrer`, `PedirPistas`, `AbrirTurno`, `CerrarTurno`, `Evento`, `Alerta`) que ejecuta el nodo | Se prueba completa sin ROS; el nodo solo traduce mensajes |
 | El reloj se inyecta (`clock`) y el tiempo activo se calcula restando las pausas acumuladas; no hay temporizadores por estado | Con un reloj falso se prueban los 30 s y los 3,5 min sin `sleep`, y la pausa no obliga a reprogramar nada |
 | En pausa, `_salida` retiene en un buffer todos los efectos menos eventos y alertas, y `resume` los suelta | Implementa "en pausa no sale ningún plan nuevo" en un solo punto |
-| Cada plan lleva un id (`r<ronda>-p<n>`) y la FSM guarda solo el id que espera; los planes de repetir y corregir no lo cambian | Un `plan_done` viejo se descarta comparando ids |
+| Cada plan lleva un id (`r<ronda>-p<n>`) y la máquina de estados guarda solo el id que espera; los planes de repetir y corregir no lo cambian | Un `plan_done` viejo se descarta comparando ids |
 | Antes de aplicar un veredicto se guarda una copia profunda de la ronda y del índice de rotación | Corregir antes de Revelar es restaurar la copia y aplicar el veredicto correcto |
 | La similitud compara ventanas del intento del mismo número de palabras que cada término | "es la tasa grande" encuentra "taza" sin que las otras palabras bajen el puntaje |
 | El `rng` de la elección se inyecta (`seed` en el nodo) | Elección reproducible en tests y en la prueba de cierre |
@@ -55,7 +57,7 @@ Además de los campos comunes (`ts`, `sesion`, `ronda`, `condicion`, `estado`, `
 
 ## Recorrido por el código
 
-Conviene leerlo de adentro hacia afuera: primero el juez, que es una función pura; luego la FSM, que lo usa; después los planes y los proveedores, y al final el nodo que lo conecta todo.
+Conviene leerlo de adentro hacia afuera: primero el juez, que es una función pura; luego la máquina de estados, que lo usa; después los planes y los proveedores, y al final el nodo que lo conecta todo.
 
 ### El juez
 
@@ -109,7 +111,7 @@ Las pistas de visión que nombran un objeto del catálogo se descartan y se usa 
 
 <<<veoveo/veoveo/core/fsm.py#filtro-pistas>>>
 
-La ronda avanza con los `plan_done`. Solo cuenta el plan que la FSM está esperando:
+La ronda avanza con los `plan_done`. Solo cuenta el plan que la máquina de estados está esperando:
 
 <<<veoveo/veoveo/core/fsm.py#plan-done>>>
 
@@ -135,7 +137,7 @@ Saltar ronda va a Retiro sin revelar y deja la ronda registrada:
 
 ### Los planes
 
-Cada `Plan` de la FSM se convierte en el JSON de Peña. Revelar es la plantilla más completa: frase según el motivo, mirar el objeto, señalarlo y LEDs verdes si acertaron:
+Cada `Plan` de la máquina de estados se convierte en el plan JSON (*JavaScript Object Notation*) de Peña. Revelar es la plantilla más completa: frase según el motivo, mirar el objeto, señalarlo y los LED (diodos de los ojos) en verde si acertaron:
 
 <<<veoveo/veoveo/core/plans.py#plan-revelar>>>
 
@@ -165,24 +167,24 @@ El barrido avanza con los `plan_done` de sus propios planes `look_at`; la detecc
 |---|---|---|
 | `test_judge.py` | 39 | Normalización, comandos, exacto contra otro objeto, último mencionado, similitud y umbral, LLM (null, acierto, id inválido, excepción) y casos con el catálogo real |
 | `test_fsm.py` | 38 | Todos los estados, 3 × 3 y 9 fallos, rotación de puestos, `start`, 30 s sin unmute, 3,5 min (con intento en curso, durante un plan, desde la Pista 1), pausa, rendición, correcciones, elección, reserva, práctica, Visión, veto, sin registro, repetir, saltar y terminar |
-| `test_plans.py` | 18 | Cada plantilla, brazo según `y`, objeto sin calibrar, artículos y una sesión completa FSM → planes |
+| `test_plans.py` | 18 | Cada plantilla, brazo según `y`, objeto sin calibrar, artículos y una sesión completa de la máquina de estados a planes |
 | `test_catalog.py` | 11 | Las cuatro reglas (casos que fallan) y el catálogo real |
 | `test_factory.py`, `test_providers.py` | 13 | Fábrica de proveedores y mocks |
 | `test_calibration.py` | 3 | Calibración de ejemplo marcada y coherente con `mock_vision.yaml` |
 
-Los tests de la FSM se comprobaron rompiendo el código a propósito (sin pausa, error de uno en los intentos, unmute que no cancela la espera): cada cambio hace fallar al menos un test.
+Los tests de la máquina de estados se comprobaron rompiendo el código a propósito (sin pausa, error de uno en los intentos, unmute que no cancela la espera): cada cambio hace fallar al menos un test.
 
 La **prueba de cierre** es `make cierre-fase4`. Lanza el juego en el contenedor con la configuración real (30 s y 3,5 min), juega la práctica y las 8 rondas con este guion, guarda `/veoveo/events` en `logs/cierre-fase4.jsonl` y verifica lo que quedó en el archivo:
 
 <<<scripts/cierre_fase4.py#guion>>>
 
-La verificación revisa los campos comunes y el `ts` de cada evento, la condición de cada ronda, tres `barrido_zona` y una `eleccion` por ronda, el `revelar` esperado de cada ronda (motivo, acierto, pistas e intentos), el `timeout`, la ronda saltada, el veto, la corrección del operador, la pausa, que no se repitan objetos ni se use la reserva, la alerta de calibración al iniciar, el offset `-05:00` de los `ts` y que los puestos sin registro no guarden texto. Pasa con distintas semillas, y alterar el JSONL (quitar el `timeout`, cambiar un conteo o quitar un campo común) la hace fallar.
+La verificación revisa los campos comunes y el `ts` de cada evento, la condición de cada ronda, tres `barrido_zona` y una `eleccion` por ronda, el `revelar` esperado de cada ronda (motivo, acierto, pistas e intentos), el `timeout`, la ronda saltada, el veto, la corrección del operador, la pausa, que no se repitan objetos ni se use la reserva, la alerta de calibración al iniciar, el offset `-05:00` de los `ts` y que los puestos sin registro no guarden texto. Pasa con distintas semillas, y alterar el archivo JSONL (*JSON Lines*, un evento por línea), por ejemplo quitando el `timeout`, cambiar un conteo o quitar un campo común) la hace fallar.
 
 **Lo que no cubre:**
 
 - Tiempos reales del robot: `fake_renderer` estima la duración y en la prueba corre en modo inmediato.
-- Los 3,5 min de punta a punta: están probados en la FSM con reloj falso, no en la prueba de cierre.
-- `repeat`, `fix_transcript`, `no_record` y el vencimiento de `Detect` solo se prueban en la FSM o no se prueban (el vencimiento de `Detect` en el nodo).
+- Los 3,5 min de punta a punta: están probados en la máquina de estados con reloj falso, no en la prueba de cierre.
+- `repeat` y `no_record` solo se prueban en la máquina de estados; el vencimiento de `Detect` en el nodo no se prueba. (`fix_transcript` entró a la prueba de cierre en la fase 7a.)
 - No hay tests unitarios de los nodos; se prueban a través de la prueba de cierre.
 - RNF1 (latencia de mute a voz): necesita el micrófono real (fase 5).
 

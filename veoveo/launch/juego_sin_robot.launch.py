@@ -1,4 +1,4 @@
-"""Juego completo sin robot: game_manager + vision_node (mock) + fake_renderer.
+"""Juego completo sin robot: event_logger + game_manager + vision_node (mock) + fake_renderer.
 
     ros2 launch veoveo juego_sin_robot.launch.py speed:=1.0 seed:=-1
 
@@ -27,6 +27,10 @@ def generate_launch_description():
         DeclareLaunchArgument('autostart', default_value='false',
                               description='Solo para pruebas; en sesión se inicia con {cmd: start}'),
         DeclareLaunchArgument('autostart_delay_s', default_value='1.0'),
+        DeclareLaunchArgument('logs_dir', default_value='',
+                              description='Vacío = $VEOVEO_LOGS_DIR o logs/'),
+        Node(package='veoveo', executable='event_logger', name='event_logger', output='screen',
+             parameters=[{'logs_dir': LaunchConfiguration('logs_dir')}]),
         Node(package='veoveo', executable='vision_node', name='vision_node', output='screen',
              parameters=[common]),
         Node(package='veoveo', executable='fake_renderer', name='fake_renderer', output='screen',

@@ -4,7 +4,7 @@ Oct 21, 2026 · @Santi
 
 ## Resumen
 
-El sistema del Veo veo es una máquina de estados determinista que controla las rondas del juego. Usa la nube solo en dos puntos: visión y desempate del veredicto. La voz a texto corre con Whisper en el Mac. Se monta sobre el stack que ya funciona: Mac → Docker → ROS 2 Jazzy → `naoqi_bringup2_SinfonIA` → NAOqi en Orion, con los tópicos bajo `/nao`.
+El sistema del Veo veo es una máquina de estados determinista que controla las rondas del juego. Usa la nube solo en tres puntos: visión, juez de intentos y reacciones del robot. La voz a texto corre con Whisper en el Mac. Se monta sobre el stack que ya funciona: Mac → Docker → ROS 2 Jazzy → `naoqi_bringup2_SinfonIA` → NAOqi en Orion, con los tópicos bajo `/nao`.
 
 De los dos proyectos de grado se toma lo siguiente:
 
@@ -42,7 +42,7 @@ Los requisitos salen de la Actividad 3 de la propuesta a CREA.
 | --- | --- |
 | RNF1 | Menos de 3 s desde el mute hasta que el robot empieza a responder un intento |
 | RNF2 | Ningún llamado a visión durante las pistas y los intentos |
-| RNF3 | Si falla la red, el juego sigue con las pistas del catálogo y el juez sin LLM; la transcripción no depende de la red |
+| RNF3 | El sistema depende de internet (visión, juez y reacciones), pero es resiliente: una falla de red no detiene la ronda. Si el LLM no responde a tiempo, decide el juez determinista y la reacción sale del banco de frases. Si la visión falla en el barrido, el objeto se elige con la calibración y las pistas salen del catálogo. Cada evento producido así lleva degradado: true, la ronda queda marcada y el operador ve una alerta. Antes de iniciar, la sesión verifica la conexión y avisa si falla; el operador decide si arranca. La transcripción es local |
 | RNF4 | Las imágenes no se guardan después de la sesión; solo se guarda la lista de detecciones. El audio se guarda solo con consentimiento |
 | RNF5 | El robot no camina: está en postura Stand sobre la mesa y solo mueve la cabeza y los brazos |
 | RNF6 | Funciona en el Mac de desarrollo (Docker) y en el portátil Ubuntu del laboratorio sin cambiar código |
@@ -97,7 +97,7 @@ Como en Peña, los tópicos llevan JSON dentro de `std_msgs/String`, para iterar
 | --- | --- | --- | --- |
 | `/veoveo/turn` | tópico | `game_manager` → `mic_client` | `{turn_id, seat, hints[]}`: abre un turno de escucha con los nombres del catálogo como pista para el STT. {turn\_id, cerrar: true} cierra un turno abierto (timeout, rendición o salto) y mic\_client debe descartar lo que esté grabando |
 | `/veoveo/asr` | tópico | `mic_client` → `game_manager` | `{turn_id, seat, text, t_unmute, t_mute, stt_ms}` |
-| /veoveo/mic\_event | tópico | mic\_client → game\_manager | {turn\_id, evento: "unmute"}: avisa que empezó un intento; sin este aviso no se puede medir el límite de 30 s sin unmute |
+| /veoveo/mic\_event | tópico | mic\_client → game\_manager | {turn\_id, evento: "unmute" \| "mute"}: avisa que empezó o terminó un intento, antes de transcribir; sin este aviso no se puede medir el límite de 30 s sin unmute |
 | `/veoveo/detect` | servicio `veoveo_interfaces/Detect` | `game_manager` → `vision_node` | Pide: `zone`, `catalog_ids[]`, `target_id` (vacío = solo detectar). Responde: `ok`, `detections_json`, `clues_json`, `error` |
 | `/veoveo/plan` | tópico | `game_manager` → `behavior_renderer` | Plan JSON en el formato de Peña: `{meta:{plan_id}, actions:[…]}` |
 | `/veoveo/plan_done` | tópico | `behavior_renderer` → `game_manager` | `{plan_id, ok, ms}`: el gestor espera este mensaje antes de pasar de estado |
@@ -109,13 +109,13 @@ Como en Peña, los tópicos llevan JSON dentro de `std_msgs/String`, para iterar
 
 Implementa la máquina de estados con un temporizador de ROS 2 de 10 Hz que revisa los vencimientos. Lee tres archivos al arrancar: `catalog.yaml`, `calibration.yaml` y `session.yaml`.
 
-**Juez de intentos.** El juez compara el intento contra *todo* el catálogo, no solo contra el objeto elegido. Así, un intento que nombra otro objeto se resuelve sin llamar al LLM:
+**Juez de intentos.** El LLM es el juez principal, porque entiende negaciones, descripciones y dudas (“no es la taza”, “el que sirve para tomar café”), y porque el estudio evalúa el uso de modelos de lenguaje en la interacción. La reproducibilidad se garantiza con el registro: modelo, versión del prompt, temperatura, respuesta cruda, latencia y veredicto determinista de cada intento.
 
 1. Normaliza el texto: minúsculas, sin tildes y sin muletillas (“es”, “el”, “la”, “un”, “una”, “creo que”).
-2. Si contiene “nos rendimos” o una variante del catálogo de comandos, pasa a Revelar. El veredicto se registra con método comando.
-3. Busca coincidencia exacta con los nombres y sinónimos de los 10 objetos. Si encuentra el objeto elegido, es acierto; si encuentra otro, es fallo. Si el intento nombra varios objetos, cuenta el último: “la taza, no, la pelota” es pelota.
-4. Si no hay coincidencia exacta, prueba similitud de cadenas (por ejemplo, Levenshtein normalizado). El umbral se calibra en el piloto.
-5. Si sigue sin decidir, llama a Gemini Flash con temperatura 0 y salida JSON `{"objeto": <id o null>}`, restringida a los ids del catálogo.
+2. Si contiene “nos rendimos” o una variante del catálogo de comandos, pasa a Revelar sin llamar al LLM. El veredicto se registra con método `comando`.
+3. Llama a Gemini Flash con temperatura 0 y salida JSON `{"objeto": <id o null>, "ambiguo": true|false, "reaccion": <frase>}`, restringida a los ids del catálogo. Una sola llamada da el veredicto y la frase que dirá el robot, así que la reacción no suma latencia.
+4. En paralelo calcula el veredicto determinista: coincidencia exacta contra todo el catálogo y similitud de cadenas (Levenshtein normalizado). No decide. Queda en el registro para medir el acuerdo con el LLM, y es el respaldo si el LLM no responde dentro de `juez.llm_timeout_s`. En ese caso el veredicto se marca para revisión del operador y la reacción sale del banco de frases.
+5. Si el LLM marca el intento como ambiguo (nombra dos objetos o duda), no cuenta como intento: la reacción pide decir un solo objeto y el mismo puesto repite.
 
 Si el operador corrige un veredicto, el robot dice “Perdón, me equivoqué” y la ronda continúa desde el estado correcto.
 
@@ -125,7 +125,7 @@ Si el operador corrige un veredicto, el robot dice “Perdón, me equivoqué” 
 - Si el tiempo de la ronda se acaba con un intento en curso (ya hubo unmute), se espera esa transcripción y se juzga antes de revelar. Si nadie habló, se revela de inmediato.
 - Corregir un veredicto antes de Revelar retoma la ronda desde el estado correcto. Después de Revelar, solo se registra y el robot pide perdón; la ronda no se reanuda.
 - Saltar ronda va a Retiro sin revelar el objeto, lo da por usado y registra la ronda como saltada.
-- Si el intento nombra varios objetos, cuenta el último.
+- Si el intento nombra varios objetos, decide el LLM; si es ambiguo, el mismo puesto repite sin gastar intento.
 
 **Tiempos y planes (cerrado en la fase 4).**
 
@@ -134,11 +134,27 @@ Si el operador corrige un veredicto, el robot dice “Perdón, me equivoqué” 
 - En pausa no sale ningún plan nuevo. Si un plan termina en pausa, el siguiente espera a que se reanude.
 - Solo el `plan_done` del plan esperado avanza la ronda. Un `plan_done` viejo, de una repetición o una corrección, no la mueve.
 - `say` se envía con `async: false`, para que `plan_done` llegue cuando el robot terminó de hablar.
-- El barrido lo orquesta el nodo: un plan `look_at` por zona y luego `Detect`. La FSM recibe el resultado unido.
+- El barrido lo orquesta el nodo: un plan `look_at` por zona y luego `Detect`. La máquina de estados recibe el resultado unido.
 - La sesión arranca con el comando `start` desde la consola. El arranque automático es solo para pruebas.
 - `modelos.provider: genai` falla de forma explícita mientras no esté implementado, para que una sesión nunca use el mock sin darse cuenta.
 
 **Planes.** El gestor arma cada plan con plantillas fijas. Por ejemplo, la Pista 1 genera `[set_leds(blanco), look_at(centro), say("Es de color rojo")]`, y Revelar con acierto genera `[say("¡Sí, era la taza!"), look_at(yaw, pitch), point_at(x, y, z, brazo), set_leds(verde)]`.
+
+### Expresividad del robot
+
+El robot debe parecer vivo en el salón sin contaminar el estudio. Dos reglas no se rompen: la expresividad es la misma en las condiciones Visión y Ficha, y el robot no mira ni gesticula hacia el objeto antes de Revelar.
+
+| Momento | Comportamiento |
+| --- | --- |
+| Espera (entre turnos y en Retiro) | Modo de vida autónoma del bringup de SinfonIA: respiración y micro-movimientos. Se apaga durante el barrido, `look_at` y `point_at` |
+| Coro | Brazos al ritmo de “Veo, veo” y “Una cosita” |
+| Anuncio del puesto | Gesto abierto hacia la clase; nunca señala a un estudiante |
+| Escuchando (unmute a mute) | Inclina la cabeza; ojos en color de escucha |
+| Pensando (juez) | LEDs de los ojos girando; disimula la latencia del juez |
+| Reacción a un intento | Frase del LLM, generada en la misma llamada del juez |
+| Acierto | Animación de celebración y LEDs verdes |
+
+Las reacciones del LLM pasan por un filtro: si mencionan un nombre, sinónimo, color, forma, material o letra de cualquier objeto del catálogo, o pasan de 12 palabras, se descartan. En ese caso, y cuando el LLM no responde, la frase sale del banco `config/frases.yaml`, con varias frases por momento elegidas al azar con una semilla que queda en el registro. Cada reacción se registra con su fuente.
 
 ### `vision_node` (adaptado de `context_node`)
 
@@ -183,6 +199,10 @@ Es una página estática con `roslibjs` contra `ws://<host>:9090`, igual que el 
 ### `event_logger` (nuevo)
 
 Se suscribe a `/veoveo/events` y escribe una línea JSON por evento en `logs/<sesion>.jsonl`, con `flush` en cada línea para no perder datos si algo se cae.
+
+El logger nunca descarta un evento: si viene incompleto o con un tipo desconocido, lo escribe con una advertencia, y lo que no es JSON va a `_invalidos.jsonl`. Abre el archivo en modo append, así que un reinicio no pisa datos. A los intentos de puestos sin registro les quita el texto aunque llegue. El directorio sale del parámetro `logs_dir` o de la variable `VEOVEO_LOGS_DIR`.
+
+Los eventos no se guardan con historial (QoS volátil), así que el logger debe arrancar antes que la sesión. La consola muestra si el logger está vivo y no habilita `start` hasta que lo esté.
 
 ## Configuración
 
@@ -251,6 +271,7 @@ modelos:
   stt: whisper-local        # tamaño del modelo por definir en el piloto
 juez:
   similitud_umbral: 0.8     # Levenshtein normalizado; valor inicial, se calibra en el piloto
+  llm_timeout_s: 2          # sin respuesta: veredicto determinista marcado para revisión
 ```
 
 ### Prompts
@@ -263,9 +284,9 @@ juez:
 
 > Mira el objeto dentro de la caja {box\_2d}. Responde solo JSON {"color": …, "forma\_material": …}, cada uno con máximo 4 palabras en español, concordados en femenino o masculino según el objeto. No digas qué objeto es ni uses su nombre.
 
-**Juez** (`game_manager`, solo si no hubo coincidencia exacta ni por similitud):
+**Juez** (`game_manager`, en cada intento que no sea un comando):
 
-> Un estudiante intenta adivinar un objeto y dijo: "{texto}". Objetos posibles: {id: nombre y sinónimos}. Responde solo JSON {"objeto": id o null}. Usa null si no nombró ninguno de la lista.
+> Eres el juez de un juego de Veo veo entre un robot y niños de colegio. Un estudiante dijo: "{texto}". El objeto escondido es {id\_elegido}. Objetos posibles: {id: nombre y sinónimos}. Decide qué objeto nombró, si nombró alguno. Responde solo JSON {"objeto": id o null, "ambiguo": true|false, "reaccion": frase}. "ambiguo" es true si nombra más de un objeto o duda entre varios. "reaccion" es lo que dirá el robot: máximo 12 palabras, en español, cálida y para niños. Si acertó, celebra. Si no, anima a seguir sin dar pistas: no menciones nombres, colores, formas, materiales ni letras de ningún objeto.
 
 Ninguno de los prompts recibe el nombre ni la voz del estudiante; solo el texto del intento y el número de puesto queda en el registro local.
 
@@ -285,10 +306,13 @@ Cada evento es una línea JSON con campos comunes: `ts` (marca de tiempo ISO con
 | `veredicto` | `resultado`, `metodo` (`exacto`, `similitud`, `llm`, `operador`, `comando`, `timeout`), `ms_juez` | Intentos; fallos del juez |
 | `transcripcion_corregida` | `antes`, `despues` | Errores de STT |
 | `revelar` | `acierto`, `motivo` (`acierto`, `9_fallos`, `rendicion`, `tiempo`), `intentos`, `pistas`, `ms_desde_pista1` | H3.1: intentos, pistas y tiempo |
-| `latencia` | `ms_mute_a_voz` | RNF1 |
+| `latencia` | `ms_mute_a_voz`. La emite el game\_manager con un solo reloj, el del contenedor: desde que llega el mic\_event mute hasta que el renderer reporta que el robot empezó a hablar | RNF1 |
 | `control` | `cmd`, `quien` | Intervenciones del tallerista |
 | ronda\_saltada | objeto (campos exactos en docs/lp/fase-4.md) | Excluir la ronda del análisis |
 | alerta | mensaje (campos exactos en docs/lp/fase-4.md) | Incidentes de la sesión: objeto no visto, calibración faltante |
+| juez\_llm | modelo, version\_prompt, respuesta\_cruda, ms, ambiguo, veredicto\_determinista, acuerdo | Reproducibilidad; acuerdo entre el LLM y el juez determinista |
+| reaccion | texto, fuente (llm o banco), filtrada | Variedad y calidad de las reacciones del robot |
+| fin\_sesion | (solo los campos comunes) | Duración de la sesión; cierre limpio del registro |
 
 En los turnos de puestos marcados como sin registro, el evento `intento` se guarda sin `texto` y sin audio. Se conserva solo el resultado, para no romper la secuencia de la ronda.
 
@@ -303,7 +327,7 @@ En los turnos de puestos marcados como sin registro, el evento `intento` se guar
 | `say` no bloquea | `plan_done` llega antes de que el robot termine de hablar y se pisan las frases | say ya se envía con async: false. Confirmar en Orion; si no bloquea, estimar la duración por palabras o escuchar el evento de fin de habla de NAOqi |
 | El mute del micrófono no se puede detectar por software | No hay turnos automáticos | Probar el micrófono antes de comprarlo; respaldo con botón en la consola del operador |
 | La cámara capta estudiantes | Riesgo de privacidad | Zonas sin estudiantes; frames solo en memoria; el prompt de detección no describe personas |
-| Red del colegio | Sin visión ni juez con LLM | Datos móviles; Whisper y el juez exacto y por similitud funcionan sin red; pistas del catálogo |
+| Red del colegio | Visión, juez y reacciones en modo degradado | Verificar la conexión antes de iniciar; datos móviles como respaldo; modo degradado (juez determinista, banco de frases, pistas del catálogo) con alerta al operador y rondas marcadas |
 | Imagen `amd64` bajo Rosetta en el Mac | Nodos más lentos | Los nodos son livianos y el trabajo pesado está en la nube; medirlo en la fase 4 |
 
 ### Decisiones abiertas
