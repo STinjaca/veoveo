@@ -21,3 +21,6 @@ log/
 
 # Literate programming
 docs/lp/build/
+
+# Configuración local del editor (rutas absolutas de cada máquina)
+.vscode/
