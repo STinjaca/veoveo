@@ -95,13 +95,13 @@ Como en Peña, los tópicos llevan JSON dentro de `std_msgs/String`, para iterar
 
 | Nombre | Tipo | De → a | Contenido |
 | --- | --- | --- | --- |
-| `/veoveo/turn` | tópico | `game_manager` → `mic_client` | `{turn_id, seat, hints[]}`: abre un turno de escucha con los nombres del catálogo como pista para el STT |
+| `/veoveo/turn` | tópico | `game_manager` → `mic_client` | `{turn_id, seat, hints[]}`: abre un turno de escucha con los nombres del catálogo como pista para el STT. {turn\_id, cerrar: true} cierra un turno abierto (timeout, rendición o salto) y mic\_client debe descartar lo que esté grabando |
 | `/veoveo/asr` | tópico | `mic_client` → `game_manager` | `{turn_id, seat, text, t_unmute, t_mute, stt_ms}` |
 | /veoveo/mic\_event | tópico | mic\_client → game\_manager | {turn\_id, evento: "unmute"}: avisa que empezó un intento; sin este aviso no se puede medir el límite de 30 s sin unmute |
 | `/veoveo/detect` | servicio `veoveo_interfaces/Detect` | `game_manager` → `vision_node` | Pide: `zone`, `catalog_ids[]`, `target_id` (vacío = solo detectar). Responde: `ok`, `detections_json`, `clues_json`, `error` |
 | `/veoveo/plan` | tópico | `game_manager` → `behavior_renderer` | Plan JSON en el formato de Peña: `{meta:{plan_id}, actions:[…]}` |
 | `/veoveo/plan_done` | tópico | `behavior_renderer` → `game_manager` | `{plan_id, ok, ms}`: el gestor espera este mensaje antes de pasar de estado |
-| `/veoveo/control` | tópico | consola → `game_manager` | `{cmd, args}`: `pause`, `resume`, `repeat`, `skip`, `end`, `fix_transcript`, `fix_verdict`, `veto_clue`, `no_record`, retirado |
+| `/veoveo/control` | tópico | consola → `game_manager` | `{cmd, args}`: `pause`, `resume`, `repeat`, `skip`, `end`, `fix_transcript`, `fix_verdict`, `veto_clue`, `no_record`, retirado, start (inicia la sesión desde la consola) |
 | `/veoveo/state` | tópico, QoS *transient local* | `game_manager` → consola | Estado, ronda, condición, pista k, intentos y puesto actual. El objeto elegido solo lo ve la vista del operador |
 | `/veoveo/events` | tópico | todos → `event_logger` | Un evento por mensaje (ver Registro de datos) |
 
@@ -126,6 +126,17 @@ Si el operador corrige un veredicto, el robot dice “Perdón, me equivoqué” 
 - Corregir un veredicto antes de Revelar retoma la ronda desde el estado correcto. Después de Revelar, solo se registra y el robot pide perdón; la ronda no se reanuda.
 - Saltar ronda va a Retiro sin revelar el objeto, lo da por usado y registra la ronda como saltada.
 - Si el intento nombra varios objetos, cuenta el último.
+
+**Tiempos y planes (cerrado en la fase 4).**
+
+- Los relojes de la ronda cuentan tiempo activo: la pausa detiene los 3,5 min y los 30 s.
+- Los 30 s sin unmute cuentan desde que se abre el turno, es decir, después de anunciar el puesto.
+- En pausa no sale ningún plan nuevo. Si un plan termina en pausa, el siguiente espera a que se reanude.
+- Solo el `plan_done` del plan esperado avanza la ronda. Un `plan_done` viejo, de una repetición o una corrección, no la mueve.
+- `say` se envía con `async: false`, para que `plan_done` llegue cuando el robot terminó de hablar.
+- El barrido lo orquesta el nodo: un plan `look_at` por zona y luego `Detect`. La FSM recibe el resultado unido.
+- La sesión arranca con el comando `start` desde la consola. El arranque automático es solo para pruebas.
+- `modelos.provider: genai` falla de forma explícita mientras no esté implementado, para que una sesión nunca use el mock sin darse cuenta.
 
 **Planes.** El gestor arma cada plan con plantillas fijas. Por ejemplo, la Pista 1 genera `[set_leds(blanco), look_at(centro), say("Es de color rojo")]`, y Revelar con acierto genera `[say("¡Sí, era la taza!"), look_at(yaw, pitch), point_at(x, y, z, brazo), set_leds(verde)]`.
 
@@ -202,6 +213,8 @@ comandos:
 
 Los colores y formas se escriben ya concordados con el sustantivo (“roja”, “redonda”), para que la pista suene natural: “Es roja”.
 
+Al cargar, el catálogo se valida: iniciales únicas entre los 12 objetos, ningún nombre o sinónimo repetido, ningún color igual a un nombre o sinónimo, y colores únicos entre los 10 de juego. Si falla, la sesión no arranca. El artículo (el o la) se deduce del nombre; el campo opcional `articulo` lo corrige.
+
 ### `calibration.yaml`: zonas y objetos
 
 ```yaml
@@ -274,6 +287,8 @@ Cada evento es una línea JSON con campos comunes: `ts` (marca de tiempo ISO con
 | `revelar` | `acierto`, `motivo` (`acierto`, `9_fallos`, `rendicion`, `tiempo`), `intentos`, `pistas`, `ms_desde_pista1` | H3.1: intentos, pistas y tiempo |
 | `latencia` | `ms_mute_a_voz` | RNF1 |
 | `control` | `cmd`, `quien` | Intervenciones del tallerista |
+| ronda\_saltada | objeto (campos exactos en docs/lp/fase-4.md) | Excluir la ronda del análisis |
+| alerta | mensaje (campos exactos en docs/lp/fase-4.md) | Incidentes de la sesión: objeto no visto, calibración faltante |
 
 En los turnos de puestos marcados como sin registro, el evento `intento` se guarda sin `texto` y sin audio. Se conserva solo el resultado, para no romper la secuencia de la ronda.
 
@@ -285,7 +300,7 @@ En los turnos de puestos marcados como sin registro, el evento `intento` se guar
 | --- | --- | --- |
 | El modelo no detecta un objeto (luz, distancia, ángulo) | No se puede elegir ese objeto | Objetos grandes y de colores contrastantes; prueba de visión en el montaje; objeto de reserva. Si una zona no responde, se elige con la calibración y se registra |
 | Latencia de Gemini en el barrido | La ronda tarda más en arrancar | Las llamadas van en paralelo y antes del coro, con tiempo límite por zona |
-| `say` no bloquea | `plan_done` llega antes de que el robot termine de hablar y se pisan las frases | Confirmar en Orion; si no bloquea, estimar la duración por palabras o escuchar el evento de fin de habla de NAOqi |
+| `say` no bloquea | `plan_done` llega antes de que el robot termine de hablar y se pisan las frases | say ya se envía con async: false. Confirmar en Orion; si no bloquea, estimar la duración por palabras o escuchar el evento de fin de habla de NAOqi |
 | El mute del micrófono no se puede detectar por software | No hay turnos automáticos | Probar el micrófono antes de comprarlo; respaldo con botón en la consola del operador |
 | La cámara capta estudiantes | Riesgo de privacidad | Zonas sin estudiantes; frames solo en memoria; el prompt de detección no describe personas |
 | Red del colegio | Sin visión ni juez con LLM | Datos móviles; Whisper y el juez exacto y por similitud funcionan sin red; pistas del catálogo |
