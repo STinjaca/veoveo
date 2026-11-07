@@ -25,6 +25,7 @@ SIMILITUD = 'similitud'
 LLM = 'llm'
 
 
+# [lp:verdict]
 @dataclass
 class Verdict:
     resultado: str               # acierto | fallo | rendicion
@@ -34,6 +35,7 @@ class Verdict:
     ms_juez: float
     score: Optional[float] = None
     error: Optional[str] = None
+# [/lp]
 
 
 def _find(tokens: list, phrase: list) -> int:
@@ -77,10 +79,13 @@ class Judge:
         def by_object(obj_id, metodo, score=None):
             return verdict(ACIERTO if obj_id == target_id else FALLO, metodo, obj_id, score)
 
+        # [lp:comandos]
         # 2. Comandos.
         if any(_find(tokens, c) >= 0 for c in self._comandos):
             return verdict(RENDICION, COMANDO)
+        # [/lp]
 
+        # [lp:exacto]
         # 3. Exacto: gana el objeto mencionado más tarde ("la taza, no, la pelota").
         best_pos, best_id = -1, None
         for obj_id, term in self._terms:
@@ -89,7 +94,9 @@ class Judge:
                 best_pos, best_id = pos + len(term), obj_id
         if best_id is not None:
             return by_object(best_id, EXACTO)
+        # [/lp]
 
+        # [lp:similitud]
         # 4. Similitud: ventanas del intento con el mismo nº de tokens que el término.
         best_score, best_id = 0.0, None
         for obj_id, term in self._terms:
@@ -101,7 +108,9 @@ class Judge:
                     best_score, best_id = s, obj_id
         if best_id is not None and best_score >= self.umbral:
             return by_object(best_id, SIMILITUD, best_score)
+        # [/lp]
 
+        # [lp:llm]
         # 5. LLM. Cualquier fallo del proveedor cuenta como intento fallido.
         try:
             obj_id = self.llm.resolve(text, self.catalog.terms())
@@ -112,3 +121,4 @@ class Judge:
         if obj_id not in self.catalog:
             return verdict(FALLO, LLM, error=f'id fuera del catálogo: {obj_id!r}')
         return by_object(obj_id, LLM)
+        # [/lp]

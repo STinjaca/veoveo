@@ -4,6 +4,7 @@ from abc import ABC, abstractmethod
 from typing import Optional
 
 
+# [lp:judge-llm]
 class JudgeLLM(ABC):
 
     @abstractmethod
@@ -13,6 +14,7 @@ class JudgeLLM(ABC):
         `candidates` es {id: [nombre, *sinonimos]} de todo el catálogo; la
         respuesta debe ser uno de esos ids o None.
         """
+# [/lp]
 
 
 class MockJudgeLLM(JudgeLLM):

@@ -13,6 +13,7 @@ import yaml
 from veoveo.core.catalog import Catalog
 
 
+# [lp:vision-provider]
 @dataclass
 class Detection:
     id: str
@@ -30,6 +31,7 @@ class VisionProvider(ABC):
     def clues(self, target_id: str, zone: str, frame: Any,
               box_2d: Optional[list], catalog: Catalog) -> dict:
         """Pistas de visión del objeto: {"color": ..., "forma_material": ...}."""
+# [/lp]
 
 
 class MockVisionProvider(VisionProvider):

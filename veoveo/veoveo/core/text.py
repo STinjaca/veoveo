@@ -15,6 +15,7 @@ def strip_accents(text: str) -> str:
     return ''.join(c for c in decomposed if not unicodedata.combining(c))
 
 
+# [lp:normalize]
 def normalize(text: str, muletillas=DEFAULT_MULETILLAS) -> str:
     """Minúsculas, sin tildes, sin puntuación y sin muletillas."""
     text = strip_accents(text.lower())
@@ -35,8 +36,10 @@ def normalize(text: str, muletillas=DEFAULT_MULETILLAS) -> str:
             out.append(tokens[i])
             i += 1
     return ' '.join(out)
+# [/lp]
 
 
+# [lp:levenshtein]
 def levenshtein(a: str, b: str) -> int:
     if len(a) < len(b):
         a, b = b, a
@@ -54,3 +57,4 @@ def similarity(a: str, b: str) -> float:
     if not a and not b:
         return 1.0
     return 1.0 - levenshtein(a, b) / max(len(a), len(b))
+# [/lp]

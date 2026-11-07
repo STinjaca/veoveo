@@ -33,6 +33,7 @@ class Catalog:
     objects: list
     rendirse: list = field(default_factory=list)
 
+    # [lp:validacion]
     def __post_init__(self):
         self._by_id = {}
         owner = {}
@@ -48,6 +49,7 @@ class Catalog:
                     raise CatalogError(
                         f'término {term!r} aparece en {owner[key]} y en {obj.id}')
                 owner[key] = obj.id
+    # [/lp]
 
     def get(self, obj_id: str) -> CatalogObject:
         return self._by_id[obj_id]
