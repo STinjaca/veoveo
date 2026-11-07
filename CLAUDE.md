@@ -2,6 +2,8 @@
 
 Juego "Veo veo" para un salón de clase con el robot NAO V6 (Orion), en el grupo Imagine (Uniandes). Hay un estudio que compara dos condiciones por ronda: **Visión** (las pistas 1 y 2 las genera un modelo a partir de la cámara) y **Ficha** (las pistas salen del catálogo). Por eso el protocolo del juego es **fijo y determinista**: no hay un agente LLM libre.
 
+> ⚠️ **ESTE REPO ES PÚBLICO.** Todo lo que se commitea lo puede leer cualquiera, y queda para siempre en el historial aunque después se borre. Antes de cada commit revisa `git diff --staged` contra la lista "Nunca al repo" de la sección Git. Si algo sensible llega a un commit, **no basta con borrarlo**: hay que avisar a Santiago, rotar la credencial y reescribir el historial.
+
 El diseño completo está en `docs/diseno.md`, exportado del doc "Diseño del sistema: Veo veo con NAO V6". Si este archivo y el diseño se contradicen, manda el diseño. Avísame cuando encuentres una contradicción.
 
 ## Stack
@@ -125,6 +127,60 @@ docs/diseno.md
 - Micrófono: modelo y si al silenciarlo entrega ceros digitales. El respaldo es un botón en la consola del operador.
 - Si `say` de `naoqi_speech` bloquea o solo encola. Hay que confirmarlo en Orion porque de eso depende `plan_done`.
 - Ajustar la propuesta a CREA, que decía STT en la nube.
+
+## Git
+
+- `main` siempre en verde: los tests de `pytest` pasan y colcon compila. Nunca se trabaja directo en `main`.
+- **Una rama por fase:** `fase/<n>-<nombre>`, por ejemplo `fase/4-game-manager`, `fase/6-consola` o `fase/3-renderer`. Un arreglo fuera de fase va en `fix/<tema>`.
+- **Commits:** al menos uno al cerrar cada pomodoro, y uno más cada vez que una unidad queda completa con sus tests en verde.
+  - Formato: Conventional Commits en español, con el componente como scope. Por ejemplo `feat(juez): …`, `test(fsm): …`, `fix(catalogo): …`, `docs(lp): …`, `chore: …`.
+  - Si el pomodoro termina en rojo, se commitea igual en la rama con el prefijo `wip:`, y ese `wip:` se arregla en el commit siguiente.
+  - El trailer `Co-Authored-By` de Claude se deja.
+- **Cierre de fase:** cuando la fase cumple su definición de terminado, se hace merge a `main` con `--no-ff` y tag `fase-<n>`. Las fases 🤖 cierran en dos pasos: `fase-<n>-mock` (código y tests contra mocks) y `fase-<n>` (prueba en Orion).
+- No se versiona: `.DS_Store`, `logs/`, `__pycache__/`, `build/`, `install/`, `log/` ni `docs/lp/build/`.
+- **Nunca al repo (es público):**
+  - Credenciales de cualquier tipo: service accounts de GCP, `GOOGLE_API_KEY`, tokens, `.env`. Usa `.env.example` con valores vacíos.
+  - Identificadores internos: ID del proyecto de Vertex del lab, IPs o hostnames de Orion y de la red del lab, usuarios y contraseñas del robot. Van en config local ignorada (`config/local.yaml`, `.env`).
+  - Datos de participantes: logs de sesión, transcripciones, audio, frames, listas de puestos con nombres. Esto aplica también a fixtures de tests: usa frases inventadas.
+  - Documentos internos: la propuesta a CREA, consentimientos, PDFs del lab o de cursos.
+  - Código de terceros, solo con atribución:
+    - Peña y Murillo publican sus repos en GitHub con fines académicos y permiten reutilizar código si se cita el proyecto y se conservan los créditos. Eso cubre copiar su código aquí.
+    - Todo archivo copiado o adaptado conserva en su cabecera los créditos originales y agrega: proyecto de origen, autor, URL del repo, commit y ruta original, y qué se cambió.
+    - Cada origen también se registra en `CREDITS.md`.
+    - SinfonIA (`naoqi_bringup2_SinfonIA` y paquetes `naoqi_*`) se usa como dependencia del workspace, no se copia.
+    - Si aparece código de otro origen sin una licencia clara, para y pregúntale a Santiago.
+- **Licencia de este repo:** la misma fórmula académica: fines académicos, reutilización citando el proyecto y conservando los créditos. Va en el README, en la sección Licencia.
+- Pre-commit recomendado: `gitleaks` o `detect-secrets` como hook.
+
+## Definición de terminado de una fase
+
+1. La prueba de cierre de la fase pasa (o, para 🤖, su versión con mocks).
+2. Tests en verde y colcon compila en el contenedor del juego.
+3. Capítulo `docs/lp/fase-<n>.md` escrito o actualizado (ver Literate programming).
+4. Tabla de Plan y estado de este archivo actualizada, y las desviaciones del diseño anotadas en el capítulo.
+5. Merge `--no-ff` a `main` y tag.
+
+## Literate programming
+
+Es la documentación que Santiago lee para entender a fondo cada fase. **El código fuente sigue siendo la verdad**: el documento no se "tangle" a código. El documento *trae* fragmentos del código real, para que nunca se desincronice.
+
+- **Un capítulo por fase** en `docs/lp/fase-<n>.md`. Se escribe al cerrar la fase, no al final del proyecto. `docs/lp/00-intro.md` da la vista general y la arquitectura.
+- **Fragmentos** del código:
+  - En el código, se marcan con comentarios `# [lp:<nombre>]` … `# [/lp]`.
+  - En el capítulo, se citan con una línea sola `<<<ruta/al/archivo.py#<nombre>>>`.
+  - Nunca se pega código a mano en el capítulo.
+- `docs/lp/build_lp.py`:
+  - Expande los `<<<…>>>` en bloques de código con la ruta y las líneas reales.
+  - Falla si un marcador no existe.
+  - Concatena los capítulos y llama a `pandoc` (`--pdf-engine=xelatex`, índice y numeración) para generar `docs/lp/build/veoveo-lp.pdf`.
+  - Se corre con `make lp`. El Mac ya tiene LaTeX, aunque no está verificado que incluya `xelatex`. `make lp` revisa al arrancar que estén `pandoc` y `xelatex`, y si falta alguno lo dice y da el comando para instalarlo.
+- **Estructura de cada capítulo:**
+  1. Qué resuelve: requisitos RF/RNF y estados del diseño que cubre.
+  2. Decisiones y desviaciones respecto a `docs/diseno.md`, con el porqué.
+  3. Recorrido por el código en el orden en que conviene leerlo (no en el orden de los archivos): fragmentos con su explicación entre ellos.
+  4. Cómo se prueba: qué cubre cada grupo de tests y qué no cubre.
+  5. Estado: qué funciona, qué falta, qué queda para Orion (🤖) y qué riesgos quedan abiertos.
+- Escrito para alguien que conoce ROS 2 y Python pero no este código. Tono directo, en español, sin relleno.
 
 ## Plan y estado
 

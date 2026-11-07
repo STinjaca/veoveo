@@ -1,0 +1,23 @@
+# macOS
+.DS_Store
+
+# Secretos y configuración local (nunca al repo: es público)
+.env
+**/config/local.yaml
+
+# Datos de sesión
+logs/
+
+# Python
+__pycache__/
+*.pyc
+.pytest_cache/
+*.egg-info/
+
+# colcon (por si se compila desde aquí)
+build/
+install/
+log/
+
+# Literate programming
+docs/lp/build/
