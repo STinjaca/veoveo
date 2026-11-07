@@ -10,7 +10,7 @@ De los dos proyectos de grado se toma lo siguiente:
 
 | Proyecto | Qué se reutiliza | Qué se cambia |
 | --- | --- | --- |
-| Peña (2025), modelo afectivo | El `behavior_renderer` con plan JSON (`say`, `set_leds`, `point_at`, `go_to_posture`, `play_animation`). El `context_node` (frame de `/camera/front/image_raw` → modelo visual). La función `transcribe` del `speech_2_text_node` | El LLM ya no genera el plan: lo arma el gestor del juego con reglas fijas. El disparo por toques en la cabeza se reemplaza por mute y unmute del micrófono de mano. Se agrega la acción `look_at` para la cabeza |
+| Peña (2026), modelo afectivo | El `behavior_renderer` con plan JSON (`say`, `set_leds`, `point_at`, `go_to_posture`, `play_animation`). El `context_node` (frame de `/camera/front/image_raw` → modelo visual). La función `transcribe` del `speech_2_text_node` | El LLM ya no genera el plan: lo arma el gestor del juego con reglas fijas. El disparo por toques en la cabeza se reemplaza por mute y unmute del micrófono de mano. Se agrega la acción `look_at` para la cabeza |
 | Murillo (2026), asistente con herramientas | El cliente de Vertex AI y Gemini, con su configuración de credenciales. El patrón de componente Python dentro de un nodo, sin crear un nodo ROS 2 por cada función, para no sumar latencia | No hay agente libre con *tool calling*: el protocolo del juego debe ser fijo para el estudio. Se usa un modelo Flash, como el propio Murillo recomienda para bajar la latencia |
 
 La decisión central es que **toda la visión ocurre durante el barrido, antes del coro**. Cuando empiezan las pistas, el objeto ya está elegido y sus pistas ya están generadas. Así, el único procesamiento en línea durante el juego es transcribir el intento y juzgarlo.
@@ -83,7 +83,7 @@ El `game_manager` implementa la ronda como una máquina de estados explícita. T
 | Espera intento | Pista dicha, o intento fallido con intentos restantes | Anuncia el puesto que sigue y espera el texto del `mic_client` | Juicio. Sin unmute en 30 s: cuenta como intento fallido |
 | Juicio | Llegó la transcripción | Compara con el nombre y los sinónimos; si no coincide, pregunta al LLM | Revelar si acierta o se rinden; si no, Espera intento o Pista k + 1 |
 | Revelar | Acierto o fin de ronda | Dice “¡Sí, era el …!” o “Era el …”, `look_at` al objeto, `point_at` con el brazo del lado correspondiente y LEDs verdes si acertaron | Retiro |
-| Retiro | Revelar terminó | Marca el objeto como usado y espera la confirmación del observador de que lo retiró | Barrido de la siguiente ronda, o Fin de sesión |
+| Retiro | Revelar terminó | Marca el objeto como usado y espera la confirmación del observador de que lo retiró (comando retirado desde la consola) | Barrido de la siguiente ronda, o Fin de sesión |
 
 El temporizador de 3,5 minutos arranca con la Pista 1 y se detiene durante la pausa. “Nos rendimos” se detecta en el Juicio, como una frase más del catálogo de comandos.
 
@@ -97,10 +97,11 @@ Como en Peña, los tópicos llevan JSON dentro de `std_msgs/String`, para iterar
 | --- | --- | --- | --- |
 | `/veoveo/turn` | tópico | `game_manager` → `mic_client` | `{turn_id, seat, hints[]}`: abre un turno de escucha con los nombres del catálogo como pista para el STT |
 | `/veoveo/asr` | tópico | `mic_client` → `game_manager` | `{turn_id, seat, text, t_unmute, t_mute, stt_ms}` |
+| /veoveo/mic\_event | tópico | mic\_client → game\_manager | {turn\_id, evento: "unmute"}: avisa que empezó un intento; sin este aviso no se puede medir el límite de 30 s sin unmute |
 | `/veoveo/detect` | servicio `veoveo_interfaces/Detect` | `game_manager` → `vision_node` | Pide: `zone`, `catalog_ids[]`, `target_id` (vacío = solo detectar). Responde: `ok`, `detections_json`, `clues_json`, `error` |
 | `/veoveo/plan` | tópico | `game_manager` → `behavior_renderer` | Plan JSON en el formato de Peña: `{meta:{plan_id}, actions:[…]}` |
 | `/veoveo/plan_done` | tópico | `behavior_renderer` → `game_manager` | `{plan_id, ok, ms}`: el gestor espera este mensaje antes de pasar de estado |
-| `/veoveo/control` | tópico | consola → `game_manager` | `{cmd, args}`: `pause`, `resume`, `repeat`, `skip`, `end`, `fix_transcript`, `fix_verdict`, `veto_clue`, `no_record` |
+| `/veoveo/control` | tópico | consola → `game_manager` | `{cmd, args}`: `pause`, `resume`, `repeat`, `skip`, `end`, `fix_transcript`, `fix_verdict`, `veto_clue`, `no_record`, retirado |
 | `/veoveo/state` | tópico, QoS *transient local* | `game_manager` → consola | Estado, ronda, condición, pista k, intentos y puesto actual. El objeto elegido solo lo ve la vista del operador |
 | `/veoveo/events` | tópico | todos → `event_logger` | Un evento por mensaje (ver Registro de datos) |
 
@@ -112,11 +113,19 @@ Implementa la máquina de estados con un temporizador de ROS 2 de 10 Hz que revi
 
 1. Normaliza el texto: minúsculas, sin tildes y sin muletillas (“es”, “el”, “la”, “un”, “una”, “creo que”).
 2. Si contiene “nos rendimos” o una variante del catálogo de comandos, pasa a Revelar. El veredicto se registra con método comando.
-3. Busca coincidencia exacta con los nombres y sinónimos de los 10 objetos. Si encuentra el objeto elegido, es acierto; si encuentra otro, es fallo.
+3. Busca coincidencia exacta con los nombres y sinónimos de los 10 objetos. Si encuentra el objeto elegido, es acierto; si encuentra otro, es fallo. Si el intento nombra varios objetos, cuenta el último: “la taza, no, la pelota” es pelota.
 4. Si no hay coincidencia exacta, prueba similitud de cadenas (por ejemplo, Levenshtein normalizado). El umbral se calibra en el piloto.
 5. Si sigue sin decidir, llama a Gemini Flash con temperatura 0 y salida JSON `{"objeto": <id o null>}`, restringida a los ids del catálogo.
 
 Si el operador corrige un veredicto, el robot dice “Perdón, me equivoqué” y la ronda continúa desde el estado correcto.
+
+**Casos borde.**
+
+- Si pasan 30 s sin unmute, el intento cuenta como fallido con método `timeout`.
+- Si el tiempo de la ronda se acaba con un intento en curso (ya hubo unmute), se espera esa transcripción y se juzga antes de revelar. Si nadie habló, se revela de inmediato.
+- Corregir un veredicto antes de Revelar retoma la ronda desde el estado correcto. Después de Revelar, solo se registra y el robot pide perdón; la ronda no se reanuda.
+- Saltar ronda va a Retiro sin revelar el objeto, lo da por usado y registra la ronda como saltada.
+- Si el intento nombra varios objetos, cuenta el último.
 
 **Planes.** El gestor arma cada plan con plantillas fijas. Por ejemplo, la Pista 1 genera `[set_leds(blanco), look_at(centro), say("Es de color rojo")]`, y Revelar con acierto genera `[say("¡Sí, era la taza!"), look_at(yaw, pitch), point_at(x, y, z, brazo), set_leds(verde)]`.
 
@@ -186,7 +195,7 @@ objects:
     forma_material: redonda
     letra: P
     descripcion_vision: "pelota amarilla pequeña"
-  # ... 10 objetos en total; uno marcado como practica: true y uno como reserva: true
+  # ... 10 objetos en total; cada objeto lleva rol: juego | reserva | practica
 comandos:
   rendirse: [nos rendimos, me rindo, ya no sé, díganos]
 ```
@@ -260,7 +269,7 @@ Cada evento es una línea JSON con campos comunes: `ts` (marca de tiempo ISO con
 | `pista_vetada` | `k`, `texto_original` | Pistas generadas vetadas |
 | `turno` | `seat`, `turn_id`, `sin_registro` | Orden de la lista de rotación |
 | `intento` | `seat`, `texto`, `t_unmute`, `t_mute`, `stt_ms` | Intentos hasta adivinar |
-| `veredicto` | `resultado`, `metodo` (`exacto`, `similitud`, `llm`, `operador`, `comando`), `ms_juez` | Intentos; fallos del juez |
+| `veredicto` | `resultado`, `metodo` (`exacto`, `similitud`, `llm`, `operador`, `comando`, `timeout`), `ms_juez` | Intentos; fallos del juez |
 | `transcripcion_corregida` | `antes`, `despues` | Errores de STT |
 | `revelar` | `acierto`, `motivo` (`acierto`, `9_fallos`, `rendicion`, `tiempo`), `intentos`, `pistas`, `ms_desde_pista1` | H3.1: intentos, pistas y tiempo |
 | `latencia` | `ms_mute_a_voz` | RNF1 |
