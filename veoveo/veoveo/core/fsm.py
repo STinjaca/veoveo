@@ -205,6 +205,10 @@ class SessionFSM:
     def pausado(self) -> bool:
         return self._pausado_desde is not None
 
+    def evento(self, tipo: str, **campos) -> Evento:
+        """Evento con los campos comunes del estado actual (para el nodo)."""
+        return self._evento(tipo, **campos)
+
     def _evento(self, tipo: str, **campos) -> Evento:
         r = self.ronda
         datos = {
@@ -555,15 +559,25 @@ class SessionFSM:
         return self._salida([self._plan('repetir', avanza=False, tipo_original=p.tipo, **p.datos)])
 
     def _cmd_skip(self, args) -> list:
-        """Salta la ronda: el objeto se da por usado y se pasa a Retiro."""
+        """Salta la ronda: va a Retiro sin revelar, da el objeto por usado y
+        registra la ronda como saltada (diseño § Casos borde)."""
         if self.estado in (INICIO, RETIRO, FIN_SESION):
             return []
+        r = self.ronda
         efectos = self._cerrar_turno()
-        if self.ronda.objeto:
-            self.usados.add(self.ronda.objeto)
+        if r.objeto:
+            self.usados.add(r.objeto)
+        r.motivo = 'saltada'
+        ms = None if r.inicio_pista1 is None else round((self._active() - r.inicio_pista1) * 1000)
+        efectos.append(self._evento('ronda_saltada', objeto=r.objeto, intentos=r.intentos,
+                                    pistas=r.k, ms_desde_pista1=ms))
         self._plan_esperado = None
         self.estado = RETIRO
         return efectos
+
+    def _cmd_retirado(self, args) -> list:
+        """El observador confirma desde la consola que retiró el objeto."""
+        return self.retiro_confirmado()
 
     def _cmd_end(self, args) -> list:
         efectos = self._cerrar_turno()

@@ -504,8 +504,11 @@ def test_saltar_ronda_va_a_retiro(catalogo_real):
     eff = m.control('skip')
     assert of(eff, CerrarTurno) and m.estado == F.RETIRO and 'taza' in m.usados
     assert events(eff, 'control')[0]['cmd'] == 'skip'
-    m.retiro_confirmado()
-    assert m.estado == F.BARRIDO and m.ronda.numero == 2
+    salt, = events(eff, 'ronda_saltada')
+    assert (salt['objeto'], salt['intentos'], salt['pistas']) == ('taza', 0, 1)
+    assert events(eff, 'revelar') == [] and of(eff, Plan) == []
+    eff = m.control('retirado', {'quien': 'observador'})
+    assert m.estado == F.BARRIDO and m.ronda.numero == 2 and of(eff, Barrer)
 
 
 def test_terminar_sesion(catalogo_real):
