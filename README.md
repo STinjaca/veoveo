@@ -35,15 +35,20 @@ La lógica de `veoveo/core/` es Python puro y se prueba sin ROS:
 
 ```bash
 python3 -m pip install pytest pyyaml
-cd veoveo && python3 -m pytest test
+make test
 ```
 
-Dentro del workspace ROS 2 (ROS 2 Jazzy):
+Con ROS 2 (Jazzy), en un entorno Docker aislado (necesita la imagen `sinfonia-ros2:jazzy`, construida con el Dockerfile del workspace):
 
 ```bash
-colcon build --packages-select veoveo_interfaces veoveo
-colcon test --packages-select veoveo && colcon test-result --verbose
+make test        # pytest en el host
+make ros-build   # colcon build en el contenedor
+make ros-test    # colcon build + test en el contenedor
+make ros-shell   # shell en el contenedor
+make ros-clean   # borra solo contenedores, red y volúmenes veoveo_*
 ```
+
+El entorno usa un proyecto compose propio (`docker/compose.yaml`, `name: veoveo`), volúmenes `veoveo_build`, `veoveo_install` y `veoveo_log`, un `ROS_DOMAIN_ID` propio (17 por defecto) y ningún puerto publicado. Nunca toca contenedores, volúmenes ni el `build/`, `install/` y `log/` de otros proyectos. rosbridge se publica aparte con `make ros-bridge`.
 
 ## Configuración y secretos
 

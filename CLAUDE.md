@@ -117,6 +117,22 @@ docs/diseno.md
 - Los intentos se mandan a mano: `ros2 topic pub --once /veoveo/asr std_msgs/String "{data: '{...}'}"`.
 - `vision_node` en modo `mock`: lee detecciones desde un YAML para elegir objetos sin cámara ni nube.
 
+## Entorno de desarrollo aislado
+
+En esta máquina corren otros proyectos ROS 2 (por ejemplo `double3_ros2`). El desarrollo de veoveo **nunca** toca sus contenedores, redes, volúmenes ni el `build/`, `install/` y `log/` del workspace compartido.
+
+- `docker/compose.yaml` define un proyecto compose propio (`name: veoveo`) con la imagen `sinfonia-ros2:jazzy` ya construida (`pull_policy: never`). Todo lo que crea lleva el prefijo `veoveo`: contenedores `veoveo-ros-run-*`, red `veoveo_default` y volúmenes `veoveo_build`, `veoveo_install` y `veoveo_log`.
+- Solo se monta este repo, en `/workspace/veoveo_ws/src/veoveo`. `build/`, `install/` y `log/` viven en los volúmenes nombrados, así que los builds son incrementales y no ensucian el workspace compartido.
+- Red: bridge propia del proyecto, sin `network_mode`, igual que el compose de `robotica-social`, que tampoco lo define.
+- Dominio DDS propio: `ROS_DOMAIN_ID=${VEOVEO_ROS_DOMAIN_ID:-17}`. `robotica-social` usa 0 y `double3_ros2` usa 42. Se cambia en `.env` (ver `.env.example`).
+- Sin puertos publicados. rosbridge se publica solo con `make ros-bridge` (9090 por defecto, `BRIDGE_PORT=…` para otro), que falla con un mensaje claro si el puerto está ocupado.
+- Siempre por el Makefile, que usa `docker compose -p veoveo run --rm`:
+  - `make test`: pytest en el host (rápido, sin ROS).
+  - `make ros-build`, `make ros-test`: colcon en el contenedor.
+  - `make ros-shell`: shell en el contenedor.
+  - `make ros-clean`: borra solo los recursos del proyecto `veoveo` (contenedores, red y volúmenes `veoveo_*`).
+- Pendiente: para hablar con Orion, el bringup de SinfonIA tendrá que correr dentro de este mismo proyecto (mismo dominio y misma red). Hoy corre en `sinfonia_ros2`, con el dominio 0.
+
 ## Decisiones
 
 **Cerradas**
