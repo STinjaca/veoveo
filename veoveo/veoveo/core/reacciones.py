@@ -35,6 +35,40 @@ def _variantes(palabra: str) -> set:
     return v
 
 
+def menciona_letra(texto: str, letras: set) -> Optional[str]:
+    """La letra del catálogo que el texto menciona ("la letra T", "con la T" o una
+    mayúscula suelta, menos Y, O, A y E, que son palabras), o None."""
+    sin_tildes = strip_accents(texto)
+    m = re.search(r'\b(?:letra|con la|con)\s+([A-Za-z])\b', sin_tildes, re.IGNORECASE)
+    if m and m.group(1).lower() in letras:
+        return m.group(1).upper()
+    for suelta in re.findall(r'(?<![\w¿¡])([A-Z])(?![\w])', sin_tildes):
+        if suelta.lower() in letras and suelta not in ('Y', 'O', 'A', 'E'):
+            return suelta
+    return None
+
+
+# [lp:filtro-pistas]
+class FiltroPistas:
+    """Pistas generadas (condición LLM): se descartan si contienen un nombre, un
+    sinónimo o la letra inicial de cualquier objeto del catálogo."""
+
+    def __init__(self, catalog: Catalog):
+        self.terminos = sorted({_sin_muletillas(t) for o in catalog.objects for t in o.terms} - {''})
+        self.letras = {strip_accents(o.letra).lower() for o in catalog.objects if o.letra}
+
+    def revisar(self, texto: str) -> tuple:
+        norm = f' {_sin_muletillas(texto)} '
+        for t in self.terminos:
+            if f' {t} ' in norm:
+                return False, f'menciona "{t}"'
+        letra = menciona_letra(texto, self.letras)
+        if letra:
+            return False, f'menciona la letra {letra}'
+        return True, None
+# [/lp]
+
+
 class FiltroReacciones:
 
     def __init__(self, catalog: Catalog, max_palabras: int = MAX_PALABRAS):
@@ -68,14 +102,9 @@ class FiltroReacciones:
         for w in norm.split():
             if w in self.palabras:
                 return False, f'menciona "{w}"'
-        # Letras: "la letra T", "empieza con la T", o una letra suelta en mayúscula.
-        sin_tildes = strip_accents(texto)
-        m = re.search(r'\b(?:letra|con la|con)\s+([A-Za-z])\b', sin_tildes, re.IGNORECASE)
-        if m and m.group(1).lower() in self.letras:
-            return False, f'menciona la letra {m.group(1).upper()}'
-        for suelta in re.findall(r'(?<![\w¿¡])([A-Z])(?![\w])', sin_tildes):
-            if suelta.lower() in self.letras and suelta not in ('Y', 'O', 'A', 'E'):
-                return False, f'menciona la letra {suelta}'
+        letra = menciona_letra(texto, self.letras)
+        if letra:
+            return False, f'menciona la letra {letra}'
         return True, None
     # [/lp]
 

@@ -22,10 +22,20 @@ def test_mock_vision_detect_por_zona(tmp_path, catalog):
     assert not any(d.visible for d in vp.detect('zona_inexistente', None, catalog))
 
 
-def test_mock_vision_clues_y_fallback_a_ficha(catalog):
-    vp = MockVisionProvider(data={'pistas': {'taza': {'color': 'rojo oscuro', 'forma_material': 'lisa'}}})
-    assert vp.clues('taza', 'izquierda', None, None, catalog) == {'color': 'rojo oscuro', 'forma_material': 'lisa'}
-    assert vp.clues('pelota', 'centro', None, None, catalog) == {'color': 'amarilla', 'forma_material': 'redonda'}
+def test_mock_vision_describe_el_objeto_y_cae_a_la_ficha(catalog):
+    vp = MockVisionProvider(data={'pistas': {'taza': {'rasgos': ['roja', 'lisa'], 'pista': 'Es brillante.'}}})
+    assert vp.clues('taza', 'izquierda', None, None, catalog) == {'rasgos': ['roja', 'lisa'], 'pista': 'Es brillante.'}
+    p = vp.clues('pelota', 'centro', None, None, catalog)
+    assert p['rasgos'][0] == 'amarilla' and p['pista']
+
+
+def test_mock_vision_fallas_inyectables(catalog):
+    import pytest
+    vp = MockVisionProvider(data={}, falla='error')
+    with pytest.raises(ConnectionError):
+        vp.detect('izquierda', None, catalog)
+    vp.falla = 'pista_con_nombre'
+    assert 'pelota' in vp.clues('taza', 'izquierda', None, None, catalog)['pista']
 
 
 def test_mock_vision_yaml_de_config_carga(catalog):

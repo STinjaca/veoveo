@@ -6,8 +6,9 @@ junto con el proveedor `genai` y la adaptación del `context_node` de Peña.
 El frame, cuando lo haya, se queda en memoria y nunca se escribe a disco (RNF4).
 
 - `target_id` vacío: detección de la zona → `detections_json`.
-- `target_id` con valor: pistas del objeto → `clues_json`, usando la caja de la
-  última detección de ese objeto en esa zona.
+- `target_id` con valor (condición LLM): descripción y pista 1 del objeto,
+  `{rasgos, pista}` → `clues_json`, usando la caja de la última detección de ese
+  objeto en esa zona.
 """
 
 import json
@@ -28,7 +29,7 @@ class VisionNode(Node):
         super().__init__('vision_node')
         self.declare_parameter('config_dir', '')
         self.declare_parameter('session_file', 'session.yaml')
-        # Solo para pruebas con provider mock: '' | 'error' (Detect responde ok=false).
+        # Solo para pruebas con provider mock: '' | 'error' | 'pista_con_nombre'.
         self.declare_parameter('mock_falla', '')
         cfg_dir = Path(self.get_parameter('config_dir').value or
                        Path(get_package_share_directory('veoveo')) / 'config')
@@ -37,8 +38,24 @@ class VisionNode(Node):
         self.provider = make_providers(session, cfg_dir)
         self.frames = {}        # zona -> último frame (solo en memoria)
         self.cajas = {}         # (zona, id) -> box_2d de la última detección
+        self._aplicar_falla(self.get_parameter('mock_falla').value)
+        self.add_on_set_parameters_callback(self._on_set_parameters)
         self.create_service(Detect, '/veoveo/detect', self._on_detect)
         self.get_logger().info(f'provider={self.provider.nombre}')
+
+    def _aplicar_falla(self, falla: str) -> bool:
+        if self.provider.nombre != 'mock':
+            return False
+        self.provider.vision.falla = falla or ''
+        return True
+
+    def _on_set_parameters(self, params):
+        from rcl_interfaces.msg import SetParametersResult
+        for p in params:
+            if p.name == 'mock_falla' and not self._aplicar_falla(p.value):
+                return SetParametersResult(successful=False,
+                                           reason='mock_falla solo aplica con provider mock')
+        return SetParametersResult(successful=True)
 
     def _subcatalogo(self, ids) -> Catalog:
         if not ids:
@@ -48,8 +65,6 @@ class VisionNode(Node):
 
     def _on_detect(self, req, resp):
         try:
-            if self.provider.nombre == 'mock' and self.get_parameter('mock_falla').value == 'error':
-                raise ConnectionError('falla simulada de la visión')
             cat = self._subcatalogo(list(req.catalog_ids))
             frame = self.frames.get(req.zone)
             if req.target_id:
