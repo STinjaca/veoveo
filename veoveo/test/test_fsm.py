@@ -25,8 +25,8 @@ class Clock:
 
 
 def make(catalog, clock=None, **cfg):
-    base = dict(sesion='T', n_puestos=5, sin_registro=[4], condiciones=['F', 'V'],
-                practica=False)
+    base = dict(sesion='T', n_puestos=5, sin_registro=[4], bloques=['G', 'L'],
+                rondas_por_bloque=1, practica=None)
     base.update(cfg)
     clock = clock or Clock()
     m = SessionFSM(catalog, Judge(catalog, MockJudgeLLM(catalog, banco_test())), FsmConfig(**base),
@@ -100,7 +100,7 @@ def test_recorre_todos_los_estados_y_termina_la_sesion(catalogo_real):
     assert m.estado == F.RETIRO and 'taza' in m.usados
     # Ronda 2 (V) con otro objeto.
     hasta_escucha(m, visibles=('taza', 'gorra'), clues={'color': 'oscura', 'forma_material': 'suave'})
-    assert m.ronda.numero == 2 and m.ronda.condicion == 'V' and m.ronda.objeto == 'gorra'
+    assert m.ronda.numero == 2 and m.ronda.condicion == 'L' and m.ronda.bloque == 2 and m.ronda.objeto == 'gorra'
     eff = m.asr(m.turn_id, 'una gorra')
     done(m, eff)
     eff = m.retiro_confirmado()
@@ -129,8 +129,9 @@ def test_eventos_llevan_campos_comunes(catalogo_real):
     m, _ = make(catalogo_real)
     eff = hasta_escucha(m)
     t, = events(eff, 'turno')
+    assert t['bloque'] == 1
     assert {k: t[k] for k in ('sesion', 'ronda', 'condicion', 'estado')} == {
-        'sesion': 'T', 'ronda': 1, 'condicion': 'F', 'estado': F.ESPERA_INTENTO}
+        'sesion': 'T', 'ronda': 1, 'condicion': 'G', 'estado': F.ESPERA_INTENTO}
 
 
 # --- 3 pistas × 3 intentos y 9 fallos ----------------------------------------
@@ -424,7 +425,7 @@ def test_eleccion_registra_zona_y_visibles(catalogo_real):
 
 
 def test_ronda_de_practica_primero(catalogo_real):
-    m, _ = make(catalogo_real, practica=True)
+    m, _ = make(catalogo_real, practica='G')
     m.start()
     m.barrido_listo(ve('taza'))
     assert (m.ronda.numero, m.ronda.condicion, m.ronda.objeto) == (0, 'P', 'olla')
@@ -434,7 +435,7 @@ def test_ronda_de_practica_primero(catalogo_real):
 # --- Condición Visión ---------------------------------------------------------
 
 def test_vision_usa_pistas_generadas_y_filtra_las_que_nombran_objetos(catalogo_real):
-    m, _ = make(catalogo_real, condiciones=['V'])
+    m, _ = make(catalogo_real, bloques=['L'])
     m.start()
     eff = m.barrido_listo(ve('taza'))
     pide, = of(eff, PedirPistas)
@@ -448,7 +449,7 @@ def test_vision_usa_pistas_generadas_y_filtra_las_que_nombran_objetos(catalogo_r
 
 
 def test_vision_caida_usa_la_ficha(catalogo_real):
-    m, _ = make(catalogo_real, condiciones=['V'])
+    m, _ = make(catalogo_real, bloques=['L'])
     m.start()
     m.barrido_listo(ve('taza'))
     m.pistas_listas(None)
@@ -456,7 +457,7 @@ def test_vision_caida_usa_la_ficha(catalogo_real):
 
 
 def test_vetar_pista_dicha_la_cambia_por_la_ficha(catalogo_real):
-    m, _ = make(catalogo_real, condiciones=['V'])
+    m, _ = make(catalogo_real, bloques=['L'])
     hasta_escucha(m, clues={'color': 'azul', 'forma_material': 'brillante'})
     eff = m.control('veto_clue', {'k': 1})
     vet, = events(eff, 'pista_vetada')
@@ -545,7 +546,8 @@ def test_config_desde_session_yaml():
         cfg = FsmConfig.from_session(yaml.safe_load(f))
     assert (cfg.intentos_por_pista, cfg.pistas, cfg.max_fallos) == (3, 3, 9)
     assert (cfg.ronda_s, cfg.espera_unmute_s) == (210, 30)
-    assert cfg.condiciones == list('VFFVFVVF') and cfg.n_puestos == 25
+    assert (cfg.bloques, cfg.rondas_por_bloque, cfg.practica) == (['G', 'L'], 4, 'G')
+    assert cfg.n_puestos == 25
 
 
 # --- Resiliencia (RNF3) ---------------------------------------------------------
@@ -599,7 +601,7 @@ def test_vision_caida_en_una_zona_elige_con_la_calibracion(catalogo_real):
 
 
 def test_vision_caida_en_v_usa_pistas_de_ficha_sin_pedirlas(catalogo_real):
-    m, _ = make_degradable(catalogo_real, condiciones=['V'])
+    m, _ = make_degradable(catalogo_real, bloques=['L'])
     m.start()
     fallidas = {z: 'falla simulada' for z in ('izquierda', 'centro', 'derecha')}
     eff = m.barrido_listo({}, fallidas=fallidas)
@@ -610,7 +612,7 @@ def test_vision_caida_en_v_usa_pistas_de_ficha_sin_pedirlas(catalogo_real):
 
 
 def test_pistas_de_vision_caidas_degradan(catalogo_real):
-    m, _ = make_degradable(catalogo_real, condiciones=['V'])
+    m, _ = make_degradable(catalogo_real, bloques=['L'])
     m.start()
     m.barrido_listo(ve('taza'))
     eff = m.pistas_listas(None, error='Detect sin respuesta')
@@ -750,3 +752,36 @@ def test_timeout_tiene_su_reaccion(catalogo_real):
     eff = m.tick()
     reac = [e for e in events(eff, 'reaccion') if e['momento'] == 'timeout']
     assert reac[0]['texto'] == 'frase de timeout' and plan(eff).datos['reaccion'] == 'frase de timeout'
+
+
+# --- Bloques de condiciones ---------------------------------------------------------
+
+def test_secuencia_por_defecto_practica_y_dos_bloques():
+    assert FsmConfig().secuencia() == ([('P', 0, 'G')] + [('G', 1, 'G')] * 4
+                                       + [('L', 2, 'L')] * 4)
+
+
+def test_secuencia_invertida_y_sin_practica():
+    cfg = FsmConfig(bloques=['L', 'G'], rondas_por_bloque=2, practica=None)
+    assert cfg.secuencia() == [('L', 1, 'L'), ('L', 1, 'L'), ('G', 2, 'G'), ('G', 2, 'G')]
+    assert FsmConfig().secuencia(hay_objeto_practica=False)[0] == ('G', 1, 'G')
+
+
+def test_la_sesion_recorre_practica_y_bloques_con_su_campo_bloque(catalogo_real):
+    m, _ = make(catalogo_real, practica='G', bloques=['G', 'L'], rondas_por_bloque=2)
+    vistos = []
+    eff = m.start()
+    while m.estado != F.FIN_SESION:
+        vistos.append((m.ronda.numero, m.ronda.condicion, m.ronda.bloque, m.ronda.modo))
+        m.control('skip')
+        m.control('retirado')
+    assert vistos == [(0, 'P', 0, 'G'), (1, 'G', 1, 'G'), (2, 'G', 1, 'G'),
+                      (3, 'L', 2, 'L'), (4, 'L', 2, 'L')]
+    assert events(eff, None) == [] or all('bloque' in e for e in events(eff))
+
+
+def test_eventos_llevan_el_bloque(catalogo_real):
+    m, _ = make(catalogo_real)
+    eff = m.start()
+    eff = m.barrido_listo(ve('taza'))
+    assert {e['bloque'] for e in events(eff)} == {1}

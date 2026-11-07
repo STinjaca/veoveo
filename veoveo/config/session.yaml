@@ -1,7 +1,9 @@
 sesion: S1
 n_puestos: 25
 sin_registro: [7, 18]
-condiciones: [V, F, F, V, F, V, V, F]   # orden de las 8 rondas
+bloques: [G, L]                # G = guion, L = LLM; invertir con el siguiente grupo
+rondas_por_bloque: 4
+practica: G
 limites:
   intentos_por_pista: 3
   pistas: 3

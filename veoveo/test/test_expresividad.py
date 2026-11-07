@@ -36,8 +36,8 @@ def jugar(catalog, condicion, seed=3, rondas=2):
     vision = MockVisionProvider(os.path.join(CONFIG, 'mock_vision.yaml'))
     reloj = [0.0]
     m = SessionFSM(catalog, Judge(catalog, MockJudgeLLM(catalog, banco_test())),
-                   FsmConfig(n_puestos=4, sin_registro=[], condiciones=[condicion] * rondas,
-                             practica=False),
+                   FsmConfig(n_puestos=4, sin_registro=[], bloques=[condicion],
+                             rondas_por_bloque=rondas, practica=None),
                    clock=lambda: reloj[0], rng=random.Random(seed),
                    zonas_objetos={i: o['zona'] for i, o in cal['objetos'].items()},
                    reacciones=Reacciones(FiltroReacciones(catalog), banco_test()))
@@ -110,8 +110,8 @@ def violaciones_de_mirada(planes, calibracion):
 # --- Regla 1 --------------------------------------------------------------------
 
 def test_misma_expresividad_en_vision_y_ficha(catalogo_real):
-    v = jugar(catalogo_real, 'V')
-    f = jugar(catalogo_real, 'F')
+    v = jugar(catalogo_real, 'L')
+    f = jugar(catalogo_real, 'G')
     assert [o for _, o, _ in v] == [o for _, o, _ in f]       # mismos objetos y rondas
     dichos = lambda planes: [a.get('text') for _, _, p in planes for a in p['actions']]  # noqa: E731
     assert dichos(v) != dichos(f)                              # lo que se dice sí cambia
@@ -119,9 +119,9 @@ def test_misma_expresividad_en_vision_y_ficha(catalogo_real):
 
 
 def test_la_sesion_usa_todos_los_momentos_expresivos(catalogo_real):
-    tipos = {p['meta']['tipo'] for _, _, p in jugar(catalogo_real, 'V')}
+    tipos = {p['meta']['tipo'] for _, _, p in jugar(catalogo_real, 'L')}
     assert {'mirar', 'coro', 'pista', 'turno', 'escuchando', 'pensando', 'revelar'} <= tipos
-    acciones = {a['type'] for _, _, p in jugar(catalogo_real, 'F') for a in p['actions']}
+    acciones = {a['type'] for _, _, p in jugar(catalogo_real, 'G') for a in p['actions']}
     assert {'breathing', 'eyes_spin', 'play_animation', 'set_leds', 'look_at', 'point_at'} <= acciones
 
 
@@ -129,7 +129,7 @@ def test_la_sesion_usa_todos_los_momentos_expresivos(catalogo_real):
 
 def test_nunca_mira_ni_senala_el_objeto_antes_de_revelar(catalogo_real):
     cal = cargar('calibration.yaml')
-    for condicion in ('V', 'F'):
+    for condicion in ('L', 'G'):
         planes = jugar(catalogo_real, condicion)
         assert violaciones_de_mirada(planes, cal) == []
         # Revelar sí mira y señala el objeto.
@@ -142,7 +142,7 @@ def test_antes_de_revelar_solo_mira_zonas_clase_o_escucha(catalogo_real):
     clase = cal['clase']
     permitidas = {(z['yaw'], z['pitch']) for z in cal['zonas'].values()}
     permitidas |= {(clase['yaw'], clase['pitch']), (clase['yaw'], clase['pitch'] + 0.12)}
-    for _, _, plan in jugar(catalogo_real, 'V'):
+    for _, _, plan in jugar(catalogo_real, 'L'):
         if plan['meta']['tipo'] == 'revelar':
             continue
         for a in plan['actions']:
@@ -160,7 +160,7 @@ def test_el_verificador_detecta_una_violacion(catalogo_real):
 
 
 def test_la_respiracion_se_apaga_antes_de_mover_cabeza_o_brazo(catalogo_real):
-    for _, _, plan in jugar(catalogo_real, 'F'):
+    for _, _, plan in jugar(catalogo_real, 'G'):
         activa = None
         for a in plan['actions']:
             if a['type'] == 'breathing':

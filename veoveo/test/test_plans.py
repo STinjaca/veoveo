@@ -147,7 +147,7 @@ def test_todos_los_planes_de_una_ronda_se_construyen(catalogo_real, pb):
     """Integración: cada Plan que emite la FSM tiene plantilla."""
     clock = [0.0]
     m = SessionFSM(catalogo_real, Judge(catalogo_real, MockJudgeLLM(catalogo_real, banco_test())),
-                   FsmConfig(n_puestos=3, condiciones=['V'], practica=True),
+                   FsmConfig(n_puestos=3, bloques=['L'], rondas_por_bloque=1, practica='G'),
                    clock=lambda: clock[0], rng=random.Random(1))
     m.start()
     vistos = []
