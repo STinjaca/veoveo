@@ -351,6 +351,7 @@ def test_corregir_transcripcion_rejuzga(catalogo_real):
     eff = m.control('fix_transcript', {'texto': 'la taza'})
     corr, = events(eff, 'transcripcion_corregida')
     assert (corr['antes'], corr['despues']) == ('la tapa', 'la taza')
+    assert events(eff, 'juez_llm')[0]['corrige_turno'] == m._ultimo_juicio['turn_id']
     assert events(eff, 'revelar')[0]['motivo'] == 'acierto'
 
 

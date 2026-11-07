@@ -740,7 +740,10 @@ class SessionFSM:
             return []
         nuevo = args['texto']
         efectos = [self._evento('transcripcion_corregida', antes=j['texto'], despues=nuevo)]
-        v = self.judge.judge(nuevo, self.ronda.objeto).veredicto
+        juicio = self.judge.judge(nuevo, self.ronda.objeto)
+        v = juicio.veredicto
+        if juicio.juez_llm is not None:     # cada llamada al LLM queda registrada
+            efectos.append(self._evento('juez_llm', corrige_turno=j['turn_id'], **juicio.juez_llm))
         j['texto'] = nuevo
         resultado = FALLO if v.resultado == AMBIGUO else v.resultado
         return efectos + self._corregir(resultado, v.metodo)
