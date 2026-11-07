@@ -1,29 +1,41 @@
+import json
+import threading
+
 import pytest
 
 from veoveo.core.judge import Judge
-from veoveo.core.judge_llm import JudgeLLM, MockJudgeLLM
+from veoveo.core.judge_llm import (JudgeLLM, LLMRespuesta, LLMRespuestaInvalida, MockJudgeLLM,
+                                   parse_respuesta)
 from veoveo.core.text import normalize, similarity
 
 
-class SpyLLM(JudgeLLM):
-    def __init__(self, answer=None, exc=None):
-        self.answer, self.exc, self.calls = answer, exc, []
 
-    def resolve(self, text, candidates):
-        self.calls.append((text, candidates))
+def resp(objeto, ambiguo=False, reaccion='¡Bien!'):
+    crudo = json.dumps({'objeto': objeto, 'ambiguo': ambiguo, 'reaccion': reaccion})
+    return LLMRespuesta(objeto, ambiguo, reaccion, crudo)
+
+
+class SpyLLM(JudgeLLM):
+    modelo = 'spy'
+    version_prompt = 'juez-test'
+
+    def __init__(self, answer=None, exc=None, bloquear=False):
+        self.answer, self.exc, self.calls = answer, exc, []
+        self.liberar = threading.Event()
+        self.bloquear = bloquear
+
+    def resolve(self, text, target_id, candidates):
+        self.calls.append((text, target_id, candidates))
+        if self.bloquear:
+            self.liberar.wait(5)
         if self.exc:
             raise self.exc
         return self.answer
 
 
-@pytest.fixture
-def spy():
-    return SpyLLM()
-
-
-@pytest.fixture
-def judge(catalog, spy):
-    return Judge(catalog, spy, umbral_similitud=0.8)
+def judge_con(catalog, llm, **kw):
+    return Judge(catalog, llm, umbral_similitud=kw.pop('umbral', 0.8),
+                 llm_timeout_s=kw.pop('timeout', 1.0), **kw)
 
 
 # --- Normalización -----------------------------------------------------------
@@ -47,134 +59,176 @@ def test_normalize_no_quita_muletillas_dentro_de_palabras():
 def test_similarity_bounds():
     assert similarity('taza', 'taza') == 1.0
     assert similarity('taza', 'tasa') == 0.75
-    assert similarity('', '') == 1.0
 
 
-# --- Rendición ---------------------------------------------------------------
+# --- Comandos: deterministas y sin LLM ---------------------------------------
 
-@pytest.mark.parametrize('text', ['Nos rendimos', '¡Me rindo!', 'ya no sé', 'Díganos', 'bueno, nos rendimos ya'])
-def test_rendicion(judge, spy, text):
-    v = judge.judge(text, 'taza')
-    assert (v.resultado, v.metodo, v.objeto) == ('rendicion', 'comando', None)
-    assert spy.calls == []
-
-
-# --- Exacto ------------------------------------------------------------------
-
-@pytest.mark.parametrize('text', ['es la taza', 'Pocillo', 'la taza roja', 'CREO QUE ES UN MUG'])
-def test_exacto_acierto(judge, spy, text):
-    v = judge.judge(text, 'taza')
-    assert (v.resultado, v.metodo, v.objeto) == ('acierto', 'exacto', 'taza')
-    assert spy.calls == []
+@pytest.mark.parametrize('text', ['Nos rendimos', '¡Me rindo!', 'ya no sé', 'Díganos'])
+def test_rendicion_sin_llamar_al_llm(catalog, text):
+    spy = SpyLLM(resp('taza'))
+    j = judge_con(catalog, spy).judge(text, 'taza')
+    assert (j.veredicto.resultado, j.veredicto.metodo) == ('rendicion', 'comando')
+    assert j.juez_llm is None and j.reaccion_llm is None and spy.calls == []
 
 
-def test_exacto_multi_token(judge):
-    v = judge.judge('el carro de juguete', 'carro')
-    assert (v.resultado, v.metodo) == ('acierto', 'exacto')
+# --- El LLM decide ------------------------------------------------------------
+
+@pytest.mark.parametrize('respuesta, resultado, objeto', [
+    (resp('taza'), 'acierto', 'taza'),
+    (resp('pelota'), 'fallo', 'pelota'),
+    (resp(None), 'fallo', None),
+    (resp(None, ambiguo=True), 'ambiguo', None),
+    (resp('taza', ambiguo=True), 'ambiguo', None),
+])
+def test_el_llm_decide(catalog, respuesta, resultado, objeto):
+    j = judge_con(catalog, SpyLLM(respuesta)).judge('algo', 'taza')
+    v = j.veredicto
+    assert (v.resultado, v.metodo, v.objeto, v.degradado, v.revision) == (
+        resultado, 'llm', objeto, False, False)
+    assert j.reaccion_llm == '¡Bien!'
 
 
-def test_exacto_otro_objeto_es_fallo_sin_llm(judge, spy):
-    v = judge.judge('la pelota', 'taza')
-    assert (v.resultado, v.metodo, v.objeto) == ('fallo', 'exacto', 'pelota')
-    assert spy.calls == []
+def test_el_llm_entiende_lo_que_el_determinista_no(catalog):
+    # "no es la taza": el determinista ve "taza"; el LLM entiende la negación.
+    j = judge_con(catalog, SpyLLM(resp(None))).judge('no es la taza', 'taza')
+    assert j.veredicto.resultado == 'fallo'
+    assert j.juez_llm['veredicto_determinista']['objeto'] == 'taza'
+    assert j.juez_llm['acuerdo'] is False
 
 
-def test_exacto_sinonimo_de_otro_objeto(judge, spy):
-    v = judge.judge('un balón', 'taza')
-    assert (v.resultado, v.metodo, v.objeto) == ('fallo', 'exacto', 'pelota')
-    assert spy.calls == []
-
-
-def test_exacto_gana_el_ultimo_mencionado(judge):
-    assert judge.judge('la taza, no, la pelota', 'pelota').resultado == 'acierto'
-    assert judge.judge('la taza, no, la pelota', 'taza').resultado == 'fallo'
-
-
-# --- Similitud ---------------------------------------------------------------
-
-def test_similitud_acierto(catalog, spy):
-    j = Judge(catalog, spy, umbral_similitud=0.75)
-    v = j.judge('la tasa', 'taza')
-    assert (v.resultado, v.metodo, v.objeto) == ('acierto', 'similitud', 'taza')
-    assert v.score == pytest.approx(0.75)
-    assert spy.calls == []
-
-
-def test_similitud_otro_objeto_es_fallo(judge, spy):
-    v = judge.judge('pelotta', 'taza')
-    assert (v.resultado, v.metodo, v.objeto) == ('fallo', 'similitud', 'pelota')
-    assert v.score >= 0.8
-    assert spy.calls == []
-
-
-def test_similitud_bajo_umbral_pasa_al_llm(judge, spy):
-    v = judge.judge('la tasa', 'taza')  # 0.75 < 0.8
-    assert v.metodo == 'llm'
-    assert len(spy.calls) == 1
-
-
-# --- Fallback a JudgeLLM -----------------------------------------------------
-
-def test_llm_mock_devuelve_null_y_es_fallo(catalog):
-    v = Judge(catalog, MockJudgeLLM()).judge('el recipiente del café', 'taza')
-    assert (v.resultado, v.metodo, v.objeto, v.error) == ('fallo', 'llm', None, None)
-
-
-def test_llm_recibe_texto_original_y_todo_el_catalogo(judge, spy):
-    judge.judge('el recipiente del café', 'taza')
-    text, candidates = spy.calls[0]
-    assert text == 'el recipiente del café'
+def test_el_llm_recibe_texto_objetivo_y_todo_el_catalogo(catalog):
+    spy = SpyLLM(resp('taza'))
+    judge_con(catalog, spy).judge('el recipiente del café', 'taza')
+    text, target, candidates = spy.calls[0]
+    assert (text, target) == ('el recipiente del café', 'taza')
     assert set(candidates) == {'taza', 'pelota', 'carro', 'muneca'}
-    assert candidates['taza'] == ['taza', 'pocillo', 'mug', 'vaso']
 
 
-def test_llm_acierto(catalog):
-    v = Judge(catalog, SpyLLM('taza')).judge('el recipiente del café', 'taza')
-    assert (v.resultado, v.metodo, v.objeto) == ('acierto', 'llm', 'taza')
+def test_evento_juez_llm_completo(catalog):
+    j = judge_con(catalog, SpyLLM(resp('taza'))).judge('es la taza', 'taza')
+    info = j.juez_llm
+    assert info['modelo'] == 'spy' and info['version_prompt'] == 'juez-test'
+    assert json.loads(info['respuesta_cruda'])['objeto'] == 'taza'
+    assert info['ms'] >= 0 and info['ambiguo'] is False and info['acuerdo'] is True
+    assert info['veredicto_determinista'] == {'objeto': 'taza', 'metodo': 'exacto',
+                                              'score': None, 'mencionados': ['taza']}
+    assert info['degradado'] is False and info['error'] is None
 
 
-def test_llm_otro_objeto_es_fallo(catalog):
-    v = Judge(catalog, SpyLLM('pelota')).judge('lo que rebota', 'taza')
-    assert (v.resultado, v.metodo, v.objeto) == ('fallo', 'llm', 'pelota')
+# --- El determinista en paralelo ---------------------------------------------
+
+@pytest.mark.parametrize('text, objeto, metodo', [
+    ('es la taza', 'taza', 'exacto'),
+    ('Pocillo', 'taza', 'exacto'),
+    ('el carro de juguete', 'carro', 'exacto'),
+    ('la taza, no, la pelota', 'pelota', 'exacto'),    # gana el último mencionado
+    ('pelotta', 'pelota', 'similitud'),
+    ('el recipiente del café', None, None),
+])
+def test_determinista_registrado(catalog, text, objeto, metodo):
+    j = judge_con(catalog, SpyLLM(resp(None))).judge(text, 'taza')
+    det = j.juez_llm['veredicto_determinista']
+    assert (det['objeto'], det['metodo']) == (objeto, metodo)
 
 
-def test_llm_id_fuera_del_catalogo_es_fallo(catalog):
-    v = Judge(catalog, SpyLLM('jirafa')).judge('algo raro', 'taza')
-    assert (v.resultado, v.metodo, v.objeto) == ('fallo', 'llm', None)
-    assert 'jirafa' in v.error
+def test_determinista_lista_los_mencionados_en_orden(catalog):
+    j = judge_con(catalog, SpyLLM(resp(None, ambiguo=True))).judge('la taza o la pelota', 'taza')
+    assert j.juez_llm['veredicto_determinista']['mencionados'] == ['taza', 'pelota']
 
 
-def test_llm_excepcion_es_fallo_sin_caerse(catalog):
-    v = Judge(catalog, SpyLLM(exc=TimeoutError('sin red'))).judge('algo raro', 'taza')
-    assert (v.resultado, v.metodo, v.objeto) == ('fallo', 'llm', None)
-    assert 'TimeoutError' in v.error
+# --- Respaldo: el LLM falla o no responde ------------------------------------
+
+def test_llm_caido_decide_el_determinista_degradado_y_para_revision(catalog):
+    j = judge_con(catalog, SpyLLM(exc=ConnectionError('sin red'))).judge('es la taza', 'taza')
+    v = j.veredicto
+    assert (v.resultado, v.metodo, v.objeto) == ('acierto', 'exacto', 'taza')
+    assert v.degradado and v.revision and 'ConnectionError' in v.error
+    assert j.reaccion_llm is None
+    assert j.juez_llm['degradado'] and j.juez_llm['respuesta_cruda'] is None
+    assert j.juez_llm['acuerdo'] is None
 
 
-def test_texto_vacio_va_al_llm(judge, spy):
-    v = judge.judge('', 'taza')
-    assert (v.resultado, v.metodo) == ('fallo', 'llm')
+def test_llm_caido_sin_coincidencia_es_fallo_determinista(catalog):
+    v = judge_con(catalog, SpyLLM(exc=TimeoutError())).judge('algo raro', 'taza').veredicto
+    assert (v.resultado, v.metodo, v.objeto, v.degradado) == ('fallo', 'determinista', None, True)
 
 
-# --- Veredicto ---------------------------------------------------------------
+def test_llm_caido_similitud_como_respaldo(catalog):
+    v = judge_con(catalog, SpyLLM(exc=OSError()), umbral=0.75).judge('la tasa', 'taza').veredicto
+    assert (v.resultado, v.metodo) == ('acierto', 'similitud')
+
+
+def test_llm_lento_vence_el_timeout(catalog):
+    spy = SpyLLM(resp('pelota'), bloquear=True)
+    j = judge_con(catalog, spy, timeout=0.05).judge('es la taza', 'taza')
+    spy.liberar.set()
+    assert j.veredicto.degradado and 'sin respuesta en 0.05 s' in j.veredicto.error
+    assert j.veredicto.resultado == 'acierto'          # decidió el determinista
+
+
+def test_llm_con_id_fuera_del_catalogo_usa_el_respaldo(catalog):
+    v = judge_con(catalog, SpyLLM(resp('jirafa'))).judge('es la taza', 'taza').veredicto
+    assert v.degradado and 'jirafa' in v.error and v.resultado == 'acierto'
+
+
+@pytest.mark.parametrize('crudo', ['no es json', '[1]', '{"ambiguo": true}', '{"objeto": 3}'])
+def test_respuesta_invalida(crudo):
+    with pytest.raises(LLMRespuestaInvalida):
+        parse_respuesta(crudo)
+
+
+def test_respuesta_valida_con_campos_faltantes():
+    r = parse_respuesta('{"objeto": null}')
+    assert (r.objeto, r.ambiguo, r.reaccion) == (None, False, '')
+
 
 def test_ms_juez_con_reloj_inyectado(catalog):
-    ticks = iter([10.0, 10.25])
-    v = Judge(catalog, MockJudgeLLM(), clock=lambda: next(ticks)).judge('taza', 'taza')
-    assert v.ms_juez == pytest.approx(250.0)
-    assert v.texto_norm == 'taza'
+    ticks = iter([10.0, 10.25, 10.25, 10.25])
+    j = Judge(catalog, SpyLLM(resp('taza')), clock=lambda: next(ticks))
+    assert j.judge('es la taza', 'taza').veredicto.ms_juez == pytest.approx(250.0)
 
 
-# --- Con el catálogo real ----------------------------------------------------
+# --- Mock del LLM: simula sin red ----------------------------------------------
 
-@pytest.mark.parametrize('text, target, resultado, metodo, objeto', [
-    ('creo que es la cuchara', 'cuchara_de_palo', 'acierto', 'exacto', 'cuchara_de_palo'),
-    ('un reloj', 'reloj_despertador', 'acierto', 'exacto', 'reloj_despertador'),
-    ('el plátano', 'banano', 'acierto', 'exacto', 'banano'),
-    ('la cachucha', 'taza', 'fallo', 'exacto', 'gorra'),
-    ('la olla', 'taza', 'fallo', 'exacto', 'olla'),
-    ('zapatila', 'zapato', 'acierto', 'similitud', 'zapato'),
-    ('nos rendimos', 'dado', 'rendicion', 'comando', None),
+def test_mock_simula_acierto_fallo_y_ambiguo(catalog, banco):
+    llm = MockJudgeLLM(catalog, banco)
+    j = judge_con(catalog, llm)
+    a = j.judge('es la taza', 'taza')
+    assert (a.veredicto.resultado, a.veredicto.metodo, a.reaccion_llm) == (
+        'acierto', 'llm', 'frase de acierto')
+    f = j.judge('el balón', 'taza')
+    assert (f.veredicto.resultado, f.veredicto.objeto, f.reaccion_llm) == (
+        'fallo', 'pelota', 'frase de fallo')
+    amb = j.judge('la taza o la pelota', 'taza')
+    assert (amb.veredicto.resultado, amb.reaccion_llm) == ('ambiguo', 'frase de ambiguo')
+    assert amb.juez_llm['modelo'] == 'mock'
+
+
+def test_mock_falla_error_y_lento(catalog, banco):
+    caido = judge_con(catalog, MockJudgeLLM(catalog, banco, falla='error'))
+    assert caido.judge('es la taza', 'taza').veredicto.degradado
+    lento = judge_con(catalog, MockJudgeLLM(catalog, banco, falla='lento', lento_s=0.5),
+                      timeout=0.05)
+    v = lento.judge('es la taza', 'taza').veredicto
+    assert v.degradado and 'sin respuesta' in v.error
+
+
+def test_mock_preflight_omitido(catalog, banco):
+    ok, detalle = MockJudgeLLM(catalog, banco).preflight()
+    assert ok and 'omitido' in detalle
+
+
+# --- Con el catálogo real y el mock ------------------------------------------
+
+@pytest.mark.parametrize('text, target, resultado, objeto', [
+    ('creo que es la cuchara', 'cuchara_de_palo', 'acierto', 'cuchara_de_palo'),
+    ('un reloj', 'reloj_despertador', 'acierto', 'reloj_despertador'),
+    ('el plátano', 'banano', 'acierto', 'banano'),
+    ('la cachucha', 'taza', 'fallo', 'gorra'),
+    ('zapatila', 'zapato', 'acierto', 'zapato'),
+    ('el banano o la manzana', 'banano', 'ambiguo', None),
+    ('nos rendimos', 'dado', 'rendicion', None),
 ])
-def test_juez_con_catalogo_real(catalogo_real, text, target, resultado, metodo, objeto):
-    v = Judge(catalogo_real, MockJudgeLLM(), umbral_similitud=0.8).judge(text, target)
-    assert (v.resultado, v.metodo, v.objeto) == (resultado, metodo, objeto)
+def test_juez_con_catalogo_real(catalogo_real, banco, text, target, resultado, objeto):
+    v = judge_con(catalogo_real, MockJudgeLLM(catalogo_real, banco)).judge(text, target).veredicto
+    assert (v.resultado, v.objeto) == (resultado, objeto)

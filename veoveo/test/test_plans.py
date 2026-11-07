@@ -8,6 +8,8 @@ from veoveo.core.judge_llm import MockJudgeLLM
 from veoveo.core.plans import PlanBuilder, articulo
 from veoveo.core.vision import Detection
 
+from conftest import banco_test
+
 CAL = {
     'zonas': {'izquierda': {'yaw': 0.6, 'pitch': 0.1},
               'centro': {'yaw': 0.0, 'pitch': 0.1},
@@ -141,7 +143,7 @@ def test_articulo_explicito_del_catalogo_manda():
 def test_todos_los_planes_de_una_ronda_se_construyen(catalogo_real, pb):
     """Integración: cada Plan que emite la FSM tiene plantilla."""
     clock = [0.0]
-    m = SessionFSM(catalogo_real, Judge(catalogo_real, MockJudgeLLM()),
+    m = SessionFSM(catalogo_real, Judge(catalogo_real, MockJudgeLLM(catalogo_real, banco_test())),
                    FsmConfig(n_puestos=3, condiciones=['V'], practica=True),
                    clock=lambda: clock[0], rng=random.Random(1))
     m.start()

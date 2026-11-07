@@ -33,8 +33,9 @@ def test_mock_vision_yaml_de_config_carga(catalog):
     assert any(d.visible for d in vp.detect('izquierda', None, catalog))
 
 
-def test_mock_judge_llm_devuelve_none(catalog):
-    assert MockJudgeLLM().resolve('la taza', catalog.terms()) is None
+def test_mock_judge_llm_simula_una_respuesta(catalog, banco):
+    r = MockJudgeLLM(catalog, banco).resolve('la taza', 'taza', catalog.terms())
+    assert (r.objeto, r.ambiguo, r.reaccion) == ('taza', False, 'frase de acierto')
 
 
 def test_session_yaml_tiene_provider_y_umbral():

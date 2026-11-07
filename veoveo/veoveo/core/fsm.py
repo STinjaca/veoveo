@@ -22,7 +22,7 @@ from dataclasses import dataclass, field
 from typing import Callable, Optional
 
 from veoveo.core.catalog import Catalog
-from veoveo.core.judge import ACIERTO, FALLO, RENDICION, Judge
+from veoveo.core.judge import ACIERTO, AMBIGUO, FALLO, RENDICION, Judge
 from veoveo.core.text import normalize
 
 # Estados
@@ -465,13 +465,27 @@ class SessionFSM:
         efectos = [self._evento('intento', seat=self.seat, turn_id=turn_id,
                                 texto=None if sin_reg else text, sin_registro=sin_reg, **campos)]
         self.estado = JUICIO
-        v = self.judge.judge(text, self.ronda.objeto)
-        efectos.append(self._evento('veredicto', resultado=v.resultado, metodo=v.metodo,
-                                    objeto=None if sin_reg else v.objeto, ms_juez=v.ms_juez))
+        juicio = self.judge.judge(text, self.ronda.objeto)
+        v = juicio.veredicto
+        efectos += self._eventos_juicio(juicio, sin_reg)
         self._ultimo_juicio = {'turn_id': turn_id, 'texto': text, 'resultado': v.resultado,
                                'ronda': copy.deepcopy(self.ronda), 'seat_idx': self._seat_idx}
-        efectos += self._aplicar(v.resultado)
+        efectos += self._aplicar(FALLO if v.resultado == AMBIGUO else v.resultado)
         return self._salida(efectos)
+
+    def _eventos_juicio(self, juicio, sin_reg: bool) -> list:
+        """Eventos juez_llm (si hubo LLM) y veredicto de un juicio."""
+        v = juicio.veredicto
+        efectos = []
+        if juicio.juez_llm is not None:
+            info = dict(juicio.juez_llm)
+            if sin_reg:          # la respuesta cruda podría repetir lo que dijo el estudiante
+                info['respuesta_cruda'] = None
+            efectos.append(self._evento('juez_llm', **info))
+        efectos.append(self._evento('veredicto', resultado=v.resultado, metodo=v.metodo,
+                                    objeto=None if sin_reg else v.objeto, ms_juez=v.ms_juez,
+                                    degradado=v.degradado, revision=v.revision))
+        return efectos
     # [/lp]
 
     # [lp:aplicar]
@@ -635,9 +649,10 @@ class SessionFSM:
             return []
         nuevo = args['texto']
         efectos = [self._evento('transcripcion_corregida', antes=j['texto'], despues=nuevo)]
-        v = self.judge.judge(nuevo, self.ronda.objeto)
+        v = self.judge.judge(nuevo, self.ronda.objeto).veredicto
         j['texto'] = nuevo
-        return efectos + self._corregir(v.resultado, v.metodo)
+        resultado = FALLO if v.resultado == AMBIGUO else v.resultado
+        return efectos + self._corregir(resultado, v.metodo)
 
     def _cmd_fix_verdict(self, args) -> list:
         if not self._ultimo_juicio or args.get('resultado') not in (ACIERTO, FALLO, RENDICION):

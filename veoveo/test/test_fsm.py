@@ -9,6 +9,8 @@ from veoveo.core.judge import Judge
 from veoveo.core.judge_llm import MockJudgeLLM
 from veoveo.core.vision import Detection
 
+from conftest import banco_test
+
 
 class Clock:
     def __init__(self):
@@ -26,7 +28,7 @@ def make(catalog, clock=None, **cfg):
                 practica=False)
     base.update(cfg)
     clock = clock or Clock()
-    m = SessionFSM(catalog, Judge(catalog, MockJudgeLLM()), FsmConfig(**base),
+    m = SessionFSM(catalog, Judge(catalog, MockJudgeLLM(catalog, banco_test())), FsmConfig(**base),
                    clock=clock, rng=random.Random(0))
     return m, clock
 
@@ -112,7 +114,8 @@ def test_acierto_al_primer_intento(catalogo_real):
     intento, = events(eff, 'intento')
     assert intento['texto'] == 'creo que es la taza' and intento['stt_ms'] == 300
     ver, = events(eff, 'veredicto')
-    assert (ver['resultado'], ver['metodo']) == ('acierto', 'exacto')
+    assert (ver['resultado'], ver['metodo']) == ('acierto', 'llm')
+    assert events(eff, 'juez_llm')[0]['acuerdo'] is True
     rev, = events(eff, 'revelar')
     assert rev == {**rev, 'acierto': True, 'motivo': 'acierto', 'intentos': 1, 'pistas': 1,
                    'ms_desde_pista1': 12000}

@@ -12,7 +12,9 @@ from pathlib import Path
 
 import yaml
 
-from veoveo.core.judge_llm import JudgeLLM, MockJudgeLLM
+from veoveo.core.catalog import Catalog, load_catalog
+from veoveo.core.frases import BancoFrases, load_banco
+from veoveo.core.judge_llm import JudgeLLM, MockJudgeLLM, load_prompt
 from veoveo.core.vision import MockVisionProvider, VisionProvider
 
 PROVIDERS = ('mock', 'genai')
@@ -44,14 +46,23 @@ def provider_name(session: dict) -> str:
 
 
 # [lp:make-providers]
-def make_providers(session: dict, config_dir) -> Providers:
+def make_providers(session: dict, config_dir, catalog: Catalog = None,
+                   banco: BancoFrases = None) -> Providers:
+    """`catalog` y `banco` se cargan de `config_dir` si no se pasan. El banco del mock
+    usa su propia semilla, distinta de la del banco de reacciones del juego."""
     nombre = provider_name(session)
     config_dir = Path(config_dir)
     if nombre == 'mock':
         mock_path = config_dir / 'mock_vision.yaml'
         if not mock_path.is_file():
             raise ProviderError(f'provider mock: no existe {mock_path}')
-        return Providers(nombre, MockVisionProvider(mock_path), MockJudgeLLM())
+        catalog = catalog or load_catalog(config_dir / 'catalog.yaml')
+        banco = banco or load_banco(config_dir / 'frases.yaml', semilla=0)
+        juez = session.get('juez') or {}
+        prompt = load_prompt(config_dir / 'prompts' / 'juez.yaml')
+        llm = MockJudgeLLM(catalog, banco, version_prompt=prompt.version,
+                           umbral_similitud=float(juez.get('similitud_umbral', 0.8)))
+        return Providers(nombre, MockVisionProvider(mock_path), llm)
     raise NotImplementedError(
         'modelos.provider=genai todavía no está implementado (fase 2: vision_node con '
         'Gemini). Usa modelos.provider: mock.')

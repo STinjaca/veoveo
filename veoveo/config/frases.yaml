@@ -1,0 +1,30 @@
+# Banco de frases del robot (docs/diseno.md § Expresividad del robot).
+# Varias frases por momento; se eligen al azar con una semilla que queda en el registro.
+# Reglas: cortas (máx. 12 palabras), cálidas, para niños, y NUNCA nombres, sinónimos,
+# colores, formas, materiales ni letras de objetos del catálogo (test_frases.py lo verifica).
+coro:            # antes de "Veo, veo"
+  - "¡Atentos todos!"
+  - "¡Vamos a jugar!"
+  - "¿Listos? ¡Aquí vamos!"
+anuncio:         # {seat} = número de puesto
+  - "Puesto {seat}, ¿qué es?"
+  - "Puesto {seat}, tu turno."
+  - "A ver, puesto {seat}, ¿qué crees que es?"
+escuchando:      # después del mute, mientras el juez decide
+  - "Mmm, a ver..."
+  - "Déjame pensar..."
+  - "Interesante..."
+fallo:
+  - "¡Casi! Sigan intentando."
+  - "No es eso, pero vamos bien."
+  - "Esa no es. ¡Ánimo!"
+acierto:
+  - "¡Muy bien!"
+  - "¡Lo adivinaron!"
+  - "¡Excelente, qué buen ojo!"
+ambiguo:
+  - "Dime solo una cosa, por favor."
+  - "¿Cuál de las dos? Dime solo una."
+timeout:
+  - "¿Quién se anima? Sigamos."
+  - "Nadie habló, pasemos al siguiente."

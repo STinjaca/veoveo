@@ -25,10 +25,10 @@ COMUNES = ('ts', 'sesion', 'ronda', 'condicion', 'estado', 'tipo')
 TIPOS = frozenset({
     'barrido_zona', 'eleccion', 'pista_generada', 'pista_dicha', 'pista_vetada', 'turno',
     'intento', 'veredicto', 'transcripcion_corregida', 'revelar', 'latencia', 'control',
-    'ronda_saltada', 'alerta',
+    'ronda_saltada', 'alerta', 'juez_llm', 'reaccion', 'fin_sesion',
 })
 # Emitidos por el game_manager pero todavía no listados en la tabla del diseño.
-TIPOS_EXTRA = frozenset({'fin_sesion'})
+TIPOS_EXTRA = frozenset()
 
 INVALIDOS = '_invalidos'
 _NOMBRE_SEGURO = re.compile(r'[^A-Za-z0-9_.-]+')
