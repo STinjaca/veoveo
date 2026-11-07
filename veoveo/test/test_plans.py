@@ -1,0 +1,177 @@
+import random
+
+import pytest
+
+from veoveo.core.fsm import FsmConfig, Plan, SessionFSM
+from veoveo.core.judge import Judge
+from veoveo.core.judge_llm import MockJudgeLLM
+from veoveo.core.plans import PlanBuilder, articulo
+from veoveo.core.vision import Detection
+
+CAL = {
+    'zonas': {'izquierda': {'yaw': 0.6, 'pitch': 0.1},
+              'centro': {'yaw': 0.0, 'pitch': 0.1},
+              'derecha': {'yaw': -0.6, 'pitch': 0.1}},
+    'objetos': {
+        'taza': {'zona': 'izquierda', 'mirar': {'yaw': 0.72, 'pitch': 0.15},
+                 'punto': {'x': 1.2, 'y': 0.9, 'z': -0.1}},
+        'zapato': {'zona': 'derecha', 'mirar': {'yaw': -0.5, 'pitch': 0.2},
+                   'punto': {'x': 1.0, 'y': -0.7, 'z': -0.2}},
+    },
+}
+
+
+@pytest.fixture
+def pb(catalogo_real):
+    return PlanBuilder(catalogo_real, CAL)
+
+
+def tipos(plan):
+    return [a['type'] for a in plan['actions']]
+
+
+def dichos(plan):
+    return [a['text'] for a in plan['actions'] if a['type'] == 'say']
+
+
+def test_formato_de_pena_y_say_bloqueante(pb):
+    p = pb.build(Plan('r1-p1', 'turno', {'seat': 7, 'tras_fallo': False}))
+    assert p['meta'] == {'plan_id': 'r1-p1', 'tipo': 'turno'}
+    assert p['actions'] == [{'type': 'say', 'text': 'Puesto 7, ¿qué es?', 'language': 'es',
+                             'animated': False, 'async': False}]
+
+
+def test_coro(pb):
+    p = pb.build(Plan('x', 'coro', {'pausa_s': 2}))
+    assert tipos(p) == ['set_leds', 'look_at', 'say', 'wait', 'say', 'wait']
+    assert dichos(p) == ['Veo, veo.', 'Una cosita.']
+    assert [a['s'] for a in p['actions'] if a['type'] == 'wait'] == [2.0, 2.0]
+    assert p['actions'][1] == {'type': 'look_at', 'yaw': 0.0, 'pitch': 0.1, 't': 0.8}
+
+
+@pytest.mark.parametrize('datos, texto', [
+    ({'k': 1, 'tipo': 'color', 'texto': 'morada'}, 'Es morada.'),
+    ({'k': 2, 'tipo': 'forma_material', 'texto': 'redonda, de caucho'},
+     'Otra pista: es redonda, de caucho.'),
+    ({'k': 3, 'tipo': 'letra', 'texto': 'T', 'tras_fallo': True},
+     'No es eso. Otra pista: empieza con la letra T.'),
+])
+def test_pistas(pb, datos, texto):
+    p = pb.build(Plan('x', 'pista', datos))
+    assert tipos(p) == ['set_leds', 'look_at', 'say']    # diseño: leds, mirar a la clase, decir
+    assert dichos(p) == [texto]
+
+
+def test_pista_mira_a_la_clase_si_esta_calibrada(catalogo_real):
+    cal = {**CAL, 'clase': {'yaw': 0.0, 'pitch': -0.2}}
+    p = PlanBuilder(catalogo_real, cal).build(Plan('x', 'pista', {'k': 1, 'tipo': 'color', 'texto': 'azul'}))
+    assert p['actions'][1]['pitch'] == -0.2
+
+
+def test_turno_tras_fallo(pb):
+    assert dichos(pb.build(Plan('x', 'turno', {'seat': 3, 'tras_fallo': True}))) == [
+        'No es eso. Puesto 3, ¿qué es?']
+
+
+def test_revelar_acierto_mira_senala_con_brazo_izquierdo_y_leds_verdes(pb):
+    p = pb.build(Plan('x', 'revelar', {'objeto': 'taza', 'acierto': True, 'motivo': 'acierto'}))
+    assert tipos(p) == ['say', 'look_at', 'point_at', 'set_leds']
+    assert dichos(p) == ['¡Sí, era la taza!']
+    assert p['actions'][1] == {'type': 'look_at', 'yaw': 0.72, 'pitch': 0.15, 't': 0.8}
+    assert p['actions'][2] == {'type': 'point_at', 'x': 1.2, 'y': 0.9, 'z': -0.1,
+                               'effector': 'LArm', 'frame': 'TORSO'}
+    assert p['actions'][3] == {'type': 'set_leds', 'color': 'verde'}
+
+
+def test_revelar_sin_acierto_brazo_derecho_y_sin_leds_verdes(pb):
+    p = pb.build(Plan('x', 'revelar', {'objeto': 'zapato', 'acierto': False, 'motivo': '9_fallos'}))
+    assert dichos(p) == ['Era el zapato.']
+    assert tipos(p) == ['say', 'look_at', 'point_at']
+    assert p['actions'][2]['effector'] == 'RArm'
+
+
+@pytest.mark.parametrize('motivo, texto', [
+    ('tiempo', 'Se acabó el tiempo. Era la taza.'),
+    ('rendicion', 'Era la taza.'),
+])
+def test_revelar_por_motivo(pb, motivo, texto):
+    assert dichos(pb.build(Plan('x', 'revelar', {'objeto': 'taza', 'acierto': False,
+                                                  'motivo': motivo}))) == [texto]
+
+
+def test_revelar_tras_correccion_pide_perdon(pb):
+    p = pb.build(Plan('x', 'revelar', {'objeto': 'taza', 'acierto': True, 'motivo': 'acierto',
+                                       'correccion': True}))
+    assert dichos(p) == ['Perdón, me equivoqué. ¡Sí, era la taza!']
+
+
+def test_revelar_objeto_sin_calibrar_solo_habla(pb):
+    p = pb.build(Plan('x', 'revelar', {'objeto': 'jarra', 'acierto': False, 'motivo': 'rendicion'}))
+    assert tipos(p) == ['say'] and dichos(p) == ['Era la jarra.']
+
+
+def test_correcciones(pb):
+    veto = pb.build(Plan('x', 'correccion', {'k': 1, 'tipo': 'color', 'texto': 'morada'}))
+    assert dichos(veto) == ['Perdón, me equivoqué. La pista es otra: Es morada.']
+    si = pb.build(Plan('x', 'correccion', {'objeto': 'taza', 'acierto': True}))
+    assert dichos(si) == ['Perdón, me equivoqué. ¡Sí lo adivinaron! Era la taza.']
+    no = pb.build(Plan('x', 'correccion', {'objeto': 'taza', 'acierto': False}))
+    assert dichos(no)[0].startswith('Perdón, me equivoqué. No era')
+
+
+def test_repetir_dice_lo_mismo_sin_el_no_es_eso(pb):
+    p = pb.build(Plan('x', 'repetir', {'tipo_original': 'pista', 'k': 2, 'tipo': 'forma_material',
+                                       'texto': 'de tela', 'tras_fallo': True}))
+    assert dichos(p) == ['Otra pista: es de tela.']
+
+
+def test_articulos_del_catalogo_real(catalogo_real):
+    esperados = {'banano': 'el', 'cuchara_de_palo': 'la', 'dado': 'el', 'esponja': 'la',
+                 'gorra': 'la', 'manzana': 'la', 'pelota': 'la', 'reloj_despertador': 'el',
+                 'taza': 'la', 'zapato': 'el', 'jarra': 'la', 'olla': 'la'}
+    assert {o.id: articulo(o) for o in catalogo_real.objects} == esperados
+
+
+def test_articulo_explicito_del_catalogo_manda():
+    from veoveo.core.catalog import CatalogObject
+    assert articulo(CatalogObject(id='mapa', nombre='mapa', articulo='el')) == 'el'
+    assert articulo(CatalogObject(id='mapa', nombre='mapa')) == 'la'   # la heurística falla aquí
+
+
+def test_todos_los_planes_de_una_ronda_se_construyen(catalogo_real, pb):
+    """Integración: cada Plan que emite la FSM tiene plantilla."""
+    clock = [0.0]
+    m = SessionFSM(catalogo_real, Judge(catalogo_real, MockJudgeLLM()),
+                   FsmConfig(n_puestos=3, condiciones=['V'], practica=True),
+                   clock=lambda: clock[0], rng=random.Random(1))
+    m.start()
+    vistos = []
+
+    def run(effs):
+        for e in effs:
+            if isinstance(e, Plan):
+                built = pb.build(e)
+                assert built['actions'], e
+                vistos.append(e.tipo)
+        return effs
+
+    efectos = run(m.barrido_listo({'izquierda': [Detection('taza', True, [1, 2, 3, 4])]}))
+    for _ in range(300):
+        if m.estado == 'retiro':
+            efectos = run(m.retiro_confirmado())
+            if m.estado == 'eleccion':
+                efectos = run(m.pistas_listas({'color': 'lila', 'forma_material': 'lisa'}))
+            elif m.estado == 'barrido':
+                efectos = run(m.barrido_listo({'centro': [Detection('taza', True, [1, 2, 3, 4])]}))
+                efectos = run(m.pistas_listas({'color': 'lila', 'forma_material': 'lisa'}))
+            continue
+        if m.estado == 'fin_sesion':
+            break
+        if m._escuchando:
+            run(m.control('repeat'))
+            efectos = run(m.asr(m.turn_id, 'no sé'))
+            continue
+        plans = [e for e in efectos if isinstance(e, Plan) and e.plan_id == m._plan_esperado]
+        efectos = run(m.plan_done(plans[-1].plan_id))
+    assert m.estado == 'fin_sesion'
+    assert {'coro', 'pista', 'turno', 'revelar', 'repetir'} <= set(vistos)

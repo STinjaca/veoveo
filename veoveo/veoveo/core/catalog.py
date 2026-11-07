@@ -22,6 +22,7 @@ class CatalogObject:
     letra: str = ''
     descripcion_vision: str = ''
     rol: str = 'juego'   # juego | reserva | practica
+    articulo: str = ''   # opcional: 'el' o 'la' para las frases; si falta, se deduce del nombre
 
     @property
     def terms(self) -> list:
