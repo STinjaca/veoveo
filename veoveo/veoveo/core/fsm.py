@@ -194,12 +194,14 @@ class SessionFSM:
 
     # ------------------------------------------------------------------ util
 
+    # [lp:tiempo-activo]
     def _active(self) -> float:
         now = self.clock()
         pausa = self._pausado_total
         if self._pausado_desde is not None:
             pausa += now - self._pausado_desde
         return now - pausa
+    # [/lp]
 
     @property
     def pausado(self) -> bool:
@@ -231,6 +233,7 @@ class SessionFSM:
             self._ultimo_plan = plan
         return plan
 
+    # [lp:pausa-salida]
     def _salida(self, efectos: list) -> list:
         """En pausa retiene todo menos los eventos y las alertas."""
         if not self.pausado:
@@ -238,6 +241,7 @@ class SessionFSM:
         inmediatos = [e for e in efectos if isinstance(e, (Evento, Alerta))]
         self._buffer.extend(e for e in efectos if not isinstance(e, (Evento, Alerta)))
         return inmediatos
+    # [/lp]
 
     def _siguiente_seat(self) -> int:
         seat = self._seat_idx % self.cfg.n_puestos + 1
@@ -319,6 +323,7 @@ class SessionFSM:
         efectos += self._elegir(visibles)
         return self._salida(efectos)
 
+    # [lp:eleccion]
     def _elegir(self, visibles: dict) -> list:
         r = self.ronda
         efectos = []
@@ -340,6 +345,7 @@ class SessionFSM:
             efectos.append(PedirPistas(obj.id, r.zona, r.box_2d))
             return efectos
         return efectos + self._preparar_pistas(None)
+    # [/lp]
 
     def pistas_listas(self, clues: Optional[dict]) -> list:
         """Pistas de visión (condición V). `None` si la visión falló: se usa la ficha."""
@@ -347,11 +353,13 @@ class SessionFSM:
             return []
         return self._salida(self._preparar_pistas(clues or {}))
 
+    # [lp:filtro-pistas]
     def _filtrada(self, texto: str) -> bool:
         """True si la pista nombra un objeto del catálogo (diseño: filtro de pistas)."""
         norm = f' {normalize(texto)} '
         return any(f' {normalize(t)} ' in norm
                    for terms in self.catalog.terms().values() for t in terms)
+    # [/lp]
 
     def _preparar_pistas(self, clues: Optional[dict]) -> list:
         r = self.ronda
@@ -381,6 +389,7 @@ class SessionFSM:
 
     # -------------------------------------------------------- planes
 
+    # [lp:plan-done]
     def plan_done(self, plan_id: str, ok: bool = True) -> list:
         if plan_id != self._plan_esperado:
             return []           # repetición, corrección o plan viejo: no avanza
@@ -400,6 +409,7 @@ class SessionFSM:
         else:
             efectos = []
         return self._salida(efectos)
+    # [/lp]
 
     def _decir_pista(self, k: int, tras_fallo: bool = False) -> list:
         r = self.ronda
@@ -443,6 +453,7 @@ class SessionFSM:
             self._deadline_unmute = None
         return []
 
+    # [lp:asr]
     def asr(self, turn_id: str, text: str, **extra) -> list:
         """Transcripción de un intento. `extra`: t_unmute, t_mute, stt_ms."""
         if self.estado != ESPERA_INTENTO or not self._escuchando or turn_id != self.turn_id:
@@ -461,7 +472,9 @@ class SessionFSM:
                                'ronda': copy.deepcopy(self.ronda), 'seat_idx': self._seat_idx}
         efectos += self._aplicar(v.resultado)
         return self._salida(efectos)
+    # [/lp]
 
+    # [lp:aplicar]
     def _aplicar(self, resultado: str, correccion: bool = False) -> list:
         """Lleva la ronda al estado que sigue a un veredicto."""
         r = self.ronda
@@ -479,6 +492,7 @@ class SessionFSM:
         if r.intentos_en_pista >= self.cfg.intentos_por_pista:
             return self._decir_pista(r.k + 1, tras_fallo=True)
         return self._pasar_a_turno(tras_fallo=True)
+    # [/lp]
 
     def _revelar(self, motivo: str, correccion: bool = False) -> list:
         r = self.ronda
@@ -502,6 +516,7 @@ class SessionFSM:
 
     # -------------------------------------------------------- tiempo
 
+    # [lp:tick]
     def tick(self) -> list:
         if self.pausado or self.ronda is None:
             return []
@@ -528,6 +543,7 @@ class SessionFSM:
             self._ultimo_juicio = None
             efectos += self._aplicar(FALLO)
         return self._salida(efectos)
+    # [/lp]
 
     # -------------------------------------------------------- control
 
@@ -558,6 +574,7 @@ class SessionFSM:
         p = self._ultimo_plan
         return self._salida([self._plan('repetir', avanza=False, tipo_original=p.tipo, **p.datos)])
 
+    # [lp:skip]
     def _cmd_skip(self, args) -> list:
         """Salta la ronda: va a Retiro sin revelar, da el objeto por usado y
         registra la ronda como saltada (diseño § Casos borde)."""
@@ -574,6 +591,7 @@ class SessionFSM:
         self._plan_esperado = None
         self.estado = RETIRO
         return efectos
+    # [/lp]
 
     def _cmd_retirado(self, args) -> list:
         """El observador confirma desde la consola que retiró el objeto."""
@@ -622,6 +640,7 @@ class SessionFSM:
             return []
         return self._corregir(args['resultado'], METODO_OPERADOR)
 
+    # [lp:corregir]
     def _corregir(self, resultado: str, metodo: str) -> list:
         """Corrige el último veredicto. Si cambia, el robot pide perdón y la ronda
         sigue desde el estado correcto. Si el objeto ya se reveló, solo se registra
@@ -643,3 +662,4 @@ class SessionFSM:
         self._tiempo_vencido = self._tiempo_restante() == 0.0
         efectos += self._aplicar(resultado, correccion=True)
         return self._salida(efectos)
+    # [/lp]

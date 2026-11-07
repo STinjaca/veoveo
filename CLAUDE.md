@@ -100,15 +100,19 @@ Todo vive en `ros2_naoqi_ws/src/veoveo/`. colcon encuentra los dos paquetes ROS 
 ```
 ros2_naoqi_ws/src/veoveo/  # raíz del repo git, aquí va este CLAUDE.md
 veoveo/                    # ament_python
-  veoveo/core/             # fsm.py, judge.py, catalog.py, plans.py (sin ROS)
+  veoveo/core/             # fsm.py, judge.py, catalog.py, plans.py, providers.py, text.py, vision.py, judge_llm.py (sin ROS)
   veoveo/nodes/            # game_manager.py, vision_node.py, behavior_renderer.py, event_logger.py, fake_renderer.py
-  config/                  # catalog.yaml, calibration.yaml, session.yaml, prompts/
+  config/                  # catalog.yaml, calibration.yaml, session.yaml, mock_vision.yaml, prompts/
+  launch/                  # juego_sin_robot.launch.py
   test/
 veoveo_interfaces/         # ament_cmake, srv/Detect.srv
 host/
   mic_client/              # roslibpy + sounddevice + whisper
   console/                 # HTML estático + roslibjs
+docker/compose.yaml        # entorno de desarrollo aislado (proyecto compose `veoveo`)
+scripts/                   # pruebas de cierre (cierre_fase4.py)
 docs/diseno.md
+docs/lp/                   # literate programming: 00-intro.md, fase-<n>.md, build_lp.py
 ```
 
 ## Cómo trabajar sin el robot
@@ -215,7 +219,7 @@ Cada fase termina con una prueba. Las marcadas con 🤖 necesitan a Orion.
 
 | # | Fase | Sin robot (ahora) | Prueba de cierre en Orion | Estado |
 |---|---|---|---|---|
-| 4 | `game_manager` + juez | FSM y juez con pytest; 8 rondas con `fake_renderer` y asr manual | — | **en curso** |
+| 4 | `game_manager` + juez | FSM y juez con pytest; 8 rondas con `fake_renderer` y asr manual (`make cierre-fase4`) | — | **terminada** (capítulo `docs/lp/fase-4.md`; merge y tag `fase-4` pendientes) |
 | 7a | `event_logger` | JSONL con todos los tipos de evento | — | pendiente |
 | 6 | Consola + rosbridge | Vistas de tallerista y operador contra `fake_renderer` | Pausar, corregir veredicto y vetar pista en plena ronda | pendiente |
 | 5 | `mic_client` + Whisper | Con cualquier micrófono: latencia STT y WER con frases de prueba | Latencia de mute a voz con el micrófono real | pendiente |

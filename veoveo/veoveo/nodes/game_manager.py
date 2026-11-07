@@ -112,6 +112,7 @@ class GameManager(Node):
 
     # ------------------------------------------------------------ efectos
 
+    # [lp:gm-run]
     def _run(self, efectos: list):
         for e in efectos:
             if isinstance(e, Plan):
@@ -131,6 +132,7 @@ class GameManager(Node):
                 self.get_logger().warning(e.mensaje)
                 self._publicar_evento(self.fsm.evento('alerta', mensaje=e.mensaje).datos)
         self._publicar_estado()
+    # [/lp]
 
     def _publicar_evento(self, datos: dict):
         self.pub_events.publish(dumps({'ts': iso_now(), **datos}))
@@ -163,6 +165,7 @@ class GameManager(Node):
         self.pub_plan.publish(dumps({'meta': {'plan_id': b['plan_id'], 'tipo': 'mirar', 'zona': zona},
                                      'actions': look_at(pose)}))
 
+    # [lp:gm-barrido]
     def _barrido_plan_done(self):
         b = self._barrido
         zona = b['pasos'][b['i']]
@@ -170,6 +173,7 @@ class GameManager(Node):
             self._detectar(zona)
         b['i'] += 1
         self._barrido_paso()
+    # [/lp]
 
     def _detectar(self, zona: str):
         b = self._barrido

@@ -69,6 +69,7 @@ def look_at(pose: Optional[dict], t: float = LOOK_T) -> list:
     return [{'type': 'look_at', 'yaw': float(pose['yaw']), 'pitch': float(pose['pitch']), 't': t}]
 
 
+# [lp:point-at]
 def point_at(punto: Optional[dict]) -> list:
     """`point_at` con el brazo del lado del objeto: LArm si y > 0 (izquierda del robot)."""
     if not punto:
@@ -76,6 +77,7 @@ def point_at(punto: Optional[dict]) -> list:
     y = float(punto['y'])
     return [{'type': 'point_at', 'x': float(punto['x']), 'y': y, 'z': float(punto['z']),
              'effector': 'LArm' if y > 0 else 'RArm', 'frame': 'TORSO'}]
+# [/lp]
 
 
 def _pose_clase(cal: dict) -> Optional[dict]:
@@ -119,6 +121,7 @@ class PlanBuilder:
         prefijo = FRASES['no_es'] if d.get('tras_fallo') else ''
         return [say(prefijo + FRASES['turno'].format(seat=d['seat']))]
 
+    # [lp:plan-revelar]
     def _revelar(self, d: dict) -> list:
         obj = self.catalog.get(d['objeto'])
         nombre = {'articulo': articulo(obj), 'nombre': obj.nombre}
@@ -134,6 +137,7 @@ class PlanBuilder:
         if d.get('acierto'):
             actions.append(leds(LED_ACIERTO))
         return actions
+    # [/lp]
 
     def _correccion(self, d: dict) -> list:
         if 'texto' in d:   # pista vetada

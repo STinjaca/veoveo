@@ -43,6 +43,7 @@ def provider_name(session: dict) -> str:
     return nombre
 
 
+# [lp:make-providers]
 def make_providers(session: dict, config_dir) -> Providers:
     nombre = provider_name(session)
     config_dir = Path(config_dir)
@@ -54,3 +55,4 @@ def make_providers(session: dict, config_dir) -> Providers:
     raise NotImplementedError(
         'modelos.provider=genai todavía no está implementado (fase 2: vision_node con '
         'Gemini). Usa modelos.provider: mock.')
+# [/lp]

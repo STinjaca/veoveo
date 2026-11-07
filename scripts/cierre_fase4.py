@@ -137,6 +137,7 @@ class Harness(Node):
         self.control('retirado')
 
 
+# [lp:guion]
 def jugar(h: Harness):
     # 0 · práctica: acierto en la pista 1
     t = h.turno(timeout=30)
@@ -180,6 +181,7 @@ def jugar(h: Harness):
     t = h.turno()
     h.intentar(t, h.respuesta()); h.retirar()
     h.evento(lambda e: e['tipo'] == 'fin_sesion', 15, 'fin_sesion')
+# [/lp]
 
 
 def verificar(events: list, session_condiciones: list, sin_registro: list) -> list:
