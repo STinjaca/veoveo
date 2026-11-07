@@ -1,0 +1,11 @@
+# Detecciones y pistas falsas para provider: mock (sin cámara ni red).
+# box_2d: [ymin, xmin, ymax, xmax] normalizado a 0-1000, como en el prompt de detección.
+zonas:
+  izquierda:
+    - {id: taza, box_2d: [400, 300, 600, 450]}
+  centro:
+    - {id: pelota, box_2d: [500, 450, 650, 560]}
+  derecha: []
+pistas:
+  taza: {color: rojo oscuro, forma_material: lisa y brillante}
+  # pelota sin entrada: se usa la ficha del catálogo
