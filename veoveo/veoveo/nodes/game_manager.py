@@ -30,7 +30,7 @@ from veoveo.core.reacciones import FiltroReacciones, Reacciones
 from veoveo.core.fsm import (AbrirTurno, Alerta, Barrer, CerrarTurno, Evento, FsmConfig,
                              PedirPistas, Plan, SessionFSM)
 from veoveo.core.judge import Judge
-from veoveo.core.plans import PlanBuilder, look_at
+from veoveo.core.plans import PlanBuilder
 from veoveo.core.providers import load_session, make_providers
 from veoveo.core.vision import Detection
 
@@ -231,9 +231,7 @@ class GameManager(Node):
             return
         zona = b['pasos'][b['i']]
         b['plan_id'] = f'barrido{self._barrido_seq}-{b["i"]}'
-        pose = (self.cal.get('zonas') or {}).get(zona)
-        self.pub_plan.publish(dumps({'meta': {'plan_id': b['plan_id'], 'tipo': 'mirar', 'zona': zona},
-                                     'actions': look_at(pose)}))
+        self.pub_plan.publish(dumps(self.plans.mirar(b['plan_id'], zona)))
 
     # [lp:gm-barrido]
     def _barrido_plan_done(self):
@@ -337,6 +335,8 @@ class GameManager(Node):
         d = self._json(msg, '/veoveo/mic_event')
         if d and d.get('evento') == 'unmute':
             self._run(self.fsm.unmute(d.get('turn_id')))
+        elif d and d.get('evento') == 'mute':
+            self._run(self.fsm.mute(d.get('turn_id')))
 
     def _on_control(self, msg: String):
         d = self._json(msg, '/veoveo/control')

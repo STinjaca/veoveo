@@ -3,13 +3,24 @@
 Convierte un `fsm.Plan` (tipo + datos) en el plan JSON del `behavior_renderer`,
 con el formato de Peña: `{"meta": {"plan_id"}, "actions": [...]}`.
 
-Acciones que usa (las de Peña, más `look_at` y `wait`, que agrega la fase 3):
+Acciones que usa. Las de Peña: `say`, `set_leds`, `point_at`, `play_animation`.
+Las nuevas, que el renderer implementa en la fase 3: `look_at`, `wait`,
+`breathing` y `eyes_spin`.
 - `{"type": "say", "text", "language": "es", "animated": false, "async": false}`
   (`async: false` para que `plan_done` llegue cuando el robot terminó de hablar).
-- `{"type": "set_leds", "color"}`
+- `{"type": "set_leds", "color"}`: ojos (FaceLeds).
 - `{"type": "look_at", "yaw", "pitch", "t"}`
 - `{"type": "point_at", "x", "y", "z", "effector", "frame"}`
 - `{"type": "wait", "s"}`
+- `{"type": "play_animation", "animation_name"}`: gesto (nombres por verificar en Orion).
+- `{"type": "breathing", "enabled"}`: respiración del modo de vida (micro-movimientos).
+- `{"type": "eyes_spin", "color", "s"}`: ojos girando mientras piensa.
+
+Expresividad (docs/diseno.md § Expresividad del robot). Dos reglas que prueba
+`test_expresividad.py`: las plantillas no dependen de la condición (V o F), y antes
+de Revelar ningún plan mira (`look_at`) ni señala (`point_at`) el objeto. La
+respiración se apaga antes de mover la cabeza o el brazo y se enciende al quedar
+esperando (turno abierto, juez pensando, Retiro).
 
 `calibration` es el contenido de `config/calibration.yaml`. Si falta la pose de
 un objeto (por ejemplo, el de reserva sin calibrar), el plan omite el `look_at`
@@ -24,6 +35,17 @@ from veoveo.core.fsm import Plan
 LOOK_T = 0.8          # s que tarda el giro de cabeza
 LED_NORMAL = 'blanco'
 LED_ACIERTO = 'verde'
+LED_ESCUCHA = 'azul'
+EYES_SPIN_S = 1.5
+ESCUCHA_PITCH = 0.12  # rad que inclina la cabeza (hacia abajo) al escuchar, sobre la pose de la clase
+
+# Gestos de la biblioteca estándar de NAO. Por verificar en Orion (fase 3): que existan
+# y que ninguno señale con el brazo hacia adelante.
+ANIMACIONES = {
+    'coro': 'animations/Stand/Gestures/Enthusiastic_4',
+    'anuncio': 'animations/Stand/Gestures/Explain_1',
+    'acierto': 'animations/Stand/Emotions/Positive/Happy_4',
+}
 
 FRASES = {
     'veo_veo': 'Veo, veo.',
@@ -63,6 +85,18 @@ def wait(s: float) -> dict:
     return {'type': 'wait', 's': float(s)}
 
 
+def breathing(enabled: bool) -> dict:
+    return {'type': 'breathing', 'enabled': bool(enabled)}
+
+
+def animation(momento: str) -> dict:
+    return {'type': 'play_animation', 'animation_name': ANIMACIONES[momento]}
+
+
+def eyes_spin(color: str = LED_NORMAL, s: float = EYES_SPIN_S) -> dict:
+    return {'type': 'eyes_spin', 'color': color, 's': float(s)}
+
+
 def look_at(pose: Optional[dict], t: float = LOOK_T) -> list:
     if not pose:
         return []
@@ -85,6 +119,14 @@ def _pose_clase(cal: dict) -> Optional[dict]:
     return cal.get('clase') or (cal.get('zonas') or {}).get('centro')
 
 
+def _pose_escucha(cal: dict) -> Optional[dict]:
+    """La pose de la clase con la cabeza un poco inclinada."""
+    clase = _pose_clase(cal)
+    if not clase:
+        return None
+    return {'yaw': clase['yaw'], 'pitch': clase['pitch'] + ESCUCHA_PITCH}
+
+
 def _texto_pista(tipo: str, texto: str) -> str:
     return FRASES[f'pista_{tipo}'].format(valor=texto)
 
@@ -99,14 +141,20 @@ class PlanBuilder:
         actions = getattr(self, f'_{plan.tipo}')(plan.datos)
         return {'meta': {'plan_id': plan.plan_id, 'tipo': plan.tipo}, 'actions': actions}
 
+    def mirar(self, plan_id: str, zona: str) -> dict:
+        """Plan de una pose del barrido (lo arma el nodo, que orquesta el barrido)."""
+        pose = (self.cal.get('zonas') or {}).get(zona)
+        return {'meta': {'plan_id': plan_id, 'tipo': 'mirar', 'zona': zona},
+                'actions': [breathing(False), *look_at(pose)]}
+
     # --- plantillas -----------------------------------------------------------
 
     def _coro(self, d: dict) -> list:
         pausa = d.get('pausa_s', 2.0)
         intro = [say(d['intro'])] if d.get('intro') else []
-        return [leds(LED_NORMAL), *look_at(_pose_clase(self.cal)), *intro,
-                say(FRASES['veo_veo']), wait(pausa),
-                say(FRASES['una_cosita']), wait(pausa)]
+        return [breathing(False), leds(LED_NORMAL), *look_at(_pose_clase(self.cal)), *intro,
+                animation('coro'), say(FRASES['veo_veo']), wait(pausa),
+                animation('coro'), say(FRASES['una_cosita']), wait(pausa)]
 
     def _pista(self, d: dict) -> list:
         texto = _texto_pista(d['tipo'], d['texto'])
@@ -118,7 +166,8 @@ class PlanBuilder:
         if d['k'] > 1:
             prefijo += FRASES['otra_pista']
             texto = texto[0].lower() + texto[1:]
-        return [leds(LED_NORMAL), *look_at(_pose_clase(self.cal)), say(prefijo + texto)]
+        return [breathing(False), leds(LED_NORMAL), *look_at(_pose_clase(self.cal)),
+                say(prefijo + texto)]
 
     def _turno(self, d: dict) -> list:
         if d.get('reaccion'):
@@ -126,7 +175,17 @@ class PlanBuilder:
         else:
             prefijo = FRASES['no_es'] if d.get('tras_fallo') else ''
         anuncio = d.get('anuncio') or FRASES['turno'].format(seat=d['seat'])
-        return [say(prefijo + anuncio)]
+        # Gesto abierto hacia la clase; nunca señala a un estudiante. Luego espera respirando.
+        return [animation('anuncio'), say(prefijo + anuncio), breathing(True)]
+
+    def _escuchando(self, d: dict) -> list:
+        """Unmute: inclina la cabeza hacia la clase y pone los ojos en color de escucha."""
+        return [breathing(False), *look_at(_pose_escucha(self.cal), t=0.5), leds(LED_ESCUCHA)]
+
+    def _pensando(self, d: dict) -> list:
+        """Mute: ojos girando mientras el juez decide; disimula su latencia."""
+        frase = [say(d['frase'])] if d.get('frase') else []
+        return [eyes_spin(), *frase, breathing(True)]
 
     # [lp:plan-revelar]
     def _revelar(self, d: dict) -> list:
@@ -141,10 +200,11 @@ class PlanBuilder:
         celebra = (d['reaccion'].rstrip() + ' ') if d.get('acierto') and d.get('reaccion') else ''
         texto = (FRASES['perdon'] if d.get('correccion') else '') + celebra + frase.format(**nombre)
         cal_obj = (self.cal.get('objetos') or {}).get(obj.id) or {}
-        actions = [say(texto), *look_at(cal_obj.get('mirar')), *point_at(cal_obj.get('punto'))]
+        actions = [breathing(False), say(texto),
+                   *look_at(cal_obj.get('mirar')), *point_at(cal_obj.get('punto'))]
         if d.get('acierto'):
-            actions.append(leds(LED_ACIERTO))
-        return actions
+            actions += [leds(LED_ACIERTO), animation('acierto')]
+        return actions + [breathing(True)]
     # [/lp]
 
     def _correccion(self, d: dict) -> list:
@@ -155,7 +215,7 @@ class PlanBuilder:
         nombre = {'articulo': articulo(obj), 'nombre': obj.nombre}
         if d.get('acierto'):
             return [say(FRASES['perdon'] + FRASES['correccion_acierto'].format(**nombre)),
-                    leds(LED_ACIERTO)]
+                    leds(LED_ACIERTO), animation('acierto')]
         return [say(FRASES['perdon'] + FRASES['correccion_fallo'].format(**nombre)),
                 leds(LED_NORMAL)]
 
