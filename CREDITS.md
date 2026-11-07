@@ -21,13 +21,28 @@ Este proyecto reutiliza código de dos proyectos de grado de Ingeniería de Sist
 - Commit de referencia: `03af86b8c180804e9d2a911ca4c02344d8739ecb`
 - Qué se reutilizará: el cliente de Vertex AI y Gemini con su configuración de credenciales.
 
+## Relación entre los repos
+
+`PersonalAgentNAO` (Murillo) es un fork de `ArquitecturaEmocionalNAO` (Peña), con trabajo significativamente distinto. El commit `af42b33` (el último de Peña) está en la historia de los dos repos.
+
+- Commits de Peña: usuario de git `juanppjaime` (los mismos 7 commits en ambos repos).
+- Commits de Murillo: usuarios de git `nicolas23589` y `nicolas.23589`, solo en `PersonalAgentNAO`.
+
+Por eso el repo de donde se copia un archivo no dice quién lo escribió. El crédito de cada archivo se decide por su autoría real, revisada con `git log --follow` y `git blame` en la copia local del repo:
+
+| Autoría real del archivo | Crédito |
+|---|---|
+| De Peña, sin cambios de Murillo | Peña |
+| De Peña, modificado por Murillo | Peña y Murillo, indicando qué aportó cada uno |
+| Nuevo de Murillo | Murillo |
+
 ## Dependencias (no se copian)
 
 - SinfonIA: `naoqi_bringup2_SinfonIA` y los paquetes `naoqi_*` se usan como dependencias del workspace ROS 2.
 
 ## Archivos copiados o adaptados
 
-Todavía no se ha copiado ningún archivo. Cada archivo copiado o adaptado se registra aquí y conserva en su cabecera los créditos originales.
+Todavía no se ha copiado ningún archivo. Cada archivo copiado o adaptado se registra aquí y conserva en su cabecera los créditos originales, más el proyecto de origen, los autores, la URL del repo, el commit, la ruta original y qué se cambió.
 
-| Archivo aquí | Autor(es) | Repo | Commit | Ruta de origen | Cambios hechos aquí |
+| Archivo aquí | Autor(es) y aporte de cada uno | Repo | Commit | Ruta de origen | Cambios hechos aquí |
 |---|---|---|---|---|---|

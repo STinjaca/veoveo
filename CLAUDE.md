@@ -20,7 +20,9 @@ El diseño completo está en `docs/diseno.md`, exportado del doc "Diseño del si
   - Raíz: `~/dev/proyectos/robotica-social`. Se monta en el contenedor como `/workspace` (`Dockerfile` y `docker-compose.yml` en la raíz).
   - Workspace ROS 2: `ros2_naoqi_ws/` (`/workspace/ros2_naoqi_ws` dentro de Docker). Ya trae `naoqi_bringup2_sinfonIA`, `naoqi_driver2`, `naoqi_speech`, `naoqi_perception`, `naoqi_manipulation`, `naoqi_interface`, `audio_common`, etc. (ver `sinfonia.repos`).
   - Este repo: `ros2_naoqi_ws/src/veoveo/`, con su propio git.
-  - Repos de Peña y Murillo: `~/dev/proyectos/robotica-social/refs/` (TODO: clonar). Son solo referencia de lectura y tienen `COLCON_IGNORE`.
+  - Repos de Peña y Murillo, clonados en `~/dev/proyectos/robotica-social/refs/`. Son solo referencia de lectura y tienen `COLCON_IGNORE`:
+    - Peña (2025): `refs/ArquitecturaEmocionalNAO`, https://github.com/juanppjaime/ArquitecturaEmocionalNAO
+    - Murillo (2026): `refs/PersonalAgentNAO`, https://github.com/nicolas23589/PersonalAgentNAO. Es un fork del de Peña, con trabajo significativamente distinto.
   - Bringup: `ros2 launch naoqi_bringup2_sinfonIA naoqi_full_bringup.launch.py` (TODO: confirmar los args de IP de Orion y el comando de compose).
   - No tocar: `double3_ros2_bringup2/` es del robot Double 3, otro proyecto. Tampoco `build/`, `install/` ni `log/`.
 
@@ -147,6 +149,11 @@ docs/diseno.md
     - Peña y Murillo publican sus repos en GitHub con fines académicos y permiten reutilizar código si se cita el proyecto y se conservan los créditos. Eso cubre copiar su código aquí.
     - Todo archivo copiado o adaptado conserva en su cabecera los créditos originales y agrega: proyecto de origen, autor, URL del repo, commit y ruta original, y qué se cambió.
     - Cada origen también se registra en `CREDITS.md`.
+    - Como el repo de Murillo es fork del de Peña, el crédito de cada archivo se decide por su **autoría real**, revisada con `git log --follow` y `git blame` en `refs/`, y no por el repo del que se copió:
+      - Archivo de Peña sin cambios: crédito a Peña.
+      - Archivo de Peña modificado por Murillo: crédito a los dos, indicando qué aportó cada uno.
+      - Archivo nuevo de Murillo: crédito a Murillo.
+      - La cabecera del archivo y `CREDITS.md` registran autor(es), repo, commit y ruta de origen.
     - SinfonIA (`naoqi_bringup2_SinfonIA` y paquetes `naoqi_*`) se usa como dependencia del workspace, no se copia.
     - Si aparece código de otro origen sin una licencia clara, para y pregúntale a Santiago.
 - **Licencia de este repo:** la misma fórmula académica: fines académicos, reutilización citando el proyecto y conservando los créditos. Va en el README, en la sección Licencia.
