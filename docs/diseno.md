@@ -111,7 +111,7 @@ Implementa la máquina de estados con un temporizador de ROS 2 de 10 Hz que revi
 **Juez de intentos.** El juez compara el intento contra *todo* el catálogo, no solo contra el objeto elegido. Así, un intento que nombra otro objeto se resuelve sin llamar al LLM:
 
 1. Normaliza el texto: minúsculas, sin tildes y sin muletillas (“es”, “el”, “la”, “un”, “una”, “creo que”).
-2. Si contiene “nos rendimos” o una variante del catálogo de comandos, pasa a Revelar.
+2. Si contiene “nos rendimos” o una variante del catálogo de comandos, pasa a Revelar. El veredicto se registra con método comando.
 3. Busca coincidencia exacta con los nombres y sinónimos de los 10 objetos. Si encuentra el objeto elegido, es acierto; si encuentra otro, es fallo.
 4. Si no hay coincidencia exacta, prueba similitud de cadenas (por ejemplo, Levenshtein normalizado). El umbral se calibra en el piloto.
 5. Si sigue sin decidir, llama a Gemini Flash con temperatura 0 y salida JSON `{"objeto": <id o null>}`, restringida a los ids del catálogo.
@@ -223,9 +223,12 @@ limites:
   espera_unmute_s: 30
   pausa_coro_s: 2
 modelos:
+  provider: mock            # mock (sin red) | genai (AI Studio en desarrollo, Vertex AI en sesión)
   vision: gemini-flash      # nombre exacto según lo disponible en Vertex AI
   juez: gemini-flash
   stt: whisper-local        # tamaño del modelo por definir en el piloto
+juez:
+  similitud_umbral: 0.8     # Levenshtein normalizado; valor inicial, se calibra en el piloto
 ```
 
 ### Prompts
@@ -257,7 +260,7 @@ Cada evento es una línea JSON con campos comunes: `ts` (marca de tiempo ISO con
 | `pista_vetada` | `k`, `texto_original` | Pistas generadas vetadas |
 | `turno` | `seat`, `turn_id`, `sin_registro` | Orden de la lista de rotación |
 | `intento` | `seat`, `texto`, `t_unmute`, `t_mute`, `stt_ms` | Intentos hasta adivinar |
-| `veredicto` | `resultado`, `metodo` (`exacto`, `similitud`, `llm`, `operador`), `ms_juez` | Intentos; fallos del juez |
+| `veredicto` | `resultado`, `metodo` (`exacto`, `similitud`, `llm`, `operador`, `comando`), `ms_juez` | Intentos; fallos del juez |
 | `transcripcion_corregida` | `antes`, `despues` | Errores de STT |
 | `revelar` | `acierto`, `motivo` (`acierto`, `9_fallos`, `rendicion`, `tiempo`), `intentos`, `pistas`, `ms_desde_pista1` | H3.1: intentos, pistas y tiempo |
 | `latencia` | `ms_mute_a_voz` | RNF1 |
@@ -283,13 +286,13 @@ En los turnos de puestos marcados como sin registro, el evento `intento` se guar
 
 - [ ] **STT:** decidido: Whisper local en el Mac, como en Peña. Falta elegir el tamaño del modelo y una implementación acelerada para Apple Silicon, según la latencia medida en la fase 5. Hay que ajustar la propuesta a CREA, que decía STT en la nube.
 - [ ] **Micrófono:** modelo concreto y cómo entrega el mute.
-- [ ] **Modelo de Gemini:** versión Flash disponible en el proyecto de Vertex AI del laboratorio y su costo por sesión.
+- [ ] **Modelo de Gemini:** versión Flash disponible en el proyecto de Vertex AI del laboratorio y su costo por sesión. Mientras no haya acceso a Vertex, se desarrolla con el proveedor mock.
 - [ ] **Equipo de la sesión:** el Mac con Docker o el portátil Ubuntu del laboratorio, que corre ROS 2 sin Docker.
-- [ ] **Repositorio:** paquete nuevo `veoveo` en el workspace que ya compila, importando el `behavior_renderer` de Peña, o fork del repositorio de Peña.
+- [ ] **Repositorio:** decidido: paquetes nuevos `veoveo` y `veoveo_interfaces` en `ros2_naoqi_ws/src/veoveo/`, con git propio. El `behavior_renderer` de Peña se copia con una nota de origen, porque hay que modificarlo; no se hace fork.
 
 ### Plan de implementación
 
-Cada fase termina con una prueba en Orion antes de pasar a la siguiente.
+Cada fase termina con una prueba en Orion antes de pasar a la siguiente. Sin acceso al robot ni a Vertex, primero se adelantan las fases que no los necesitan (juego sin micrófono, consola, micrófono y registro), con un renderer falso y el proveedor mock. De las fases 1 a 3 se deja el código escrito y probado contra mocks, y su prueba queda para la primera sesión en el laboratorio.
 
 1. **Cabeza y brazo.** `look_at` por `/nao/joint_trajectory` y `point_at` desde ROS 2. Prueba: mover la cabeza a tres poses y señalar un punto medido con cinta.
 2. **Visión.** `vision_node` con Gemini sobre frames reales de la cámara frontal. Prueba: detectar los 10 objetos en el laboratorio desde las tres poses y generar sus pistas.
