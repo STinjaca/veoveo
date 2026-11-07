@@ -513,8 +513,22 @@ class SessionFSM:
                                       + '): decidió el juez determinista; veredicto para revisión.')
         self._ultimo_juicio = {'turn_id': turn_id, 'texto': text, 'resultado': v.resultado,
                                'ronda': copy.deepcopy(self.ronda), 'seat_idx': self._seat_idx}
-        efectos += self._aplicar(FALLO if v.resultado == AMBIGUO else v.resultado)
+        if v.resultado == AMBIGUO:
+            efectos += self._repetir_puesto()
+        else:
+            efectos += self._aplicar(v.resultado)
         return self._salida(efectos)
+
+    # [lp:ambiguo]
+    def _repetir_puesto(self) -> list:
+        """Intento ambiguo: no cuenta; el mismo puesto vuelve a intentar.
+        Si el tiempo de la ronda ya se acabó, se revela (caso borde del diseño)."""
+        if self._tiempo_vencido:
+            return self._revelar(M_TIEMPO)
+        self.estado = ESPERA_INTENTO
+        self._escuchando = False
+        return [self._plan('turno', seat=self.seat, tras_fallo=False, ambiguo=True)]
+    # [/lp]
 
     def _eventos_juicio(self, juicio, sin_reg: bool) -> list:
         """Eventos juez_llm (si hubo LLM) y veredicto de un juicio."""

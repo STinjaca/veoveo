@@ -621,3 +621,49 @@ def test_corregir_no_borra_la_degradacion(catalogo_real):
     fallar(m)
     eff = m.control('fix_verdict', {'resultado': 'acierto'})
     assert events(eff, 'revelar')[0]['degradada'] is True
+
+
+# --- Intento ambiguo ------------------------------------------------------------
+
+def test_ambiguo_mismo_puesto_repite_sin_gastar_intento(catalogo_real):
+    m, _ = make(catalogo_real)
+    hasta_escucha(m)
+    seat, turno = m.seat, m.turn_id
+    eff = m.asr(m.turn_id, 'la taza o la pelota')
+    ver, = events(eff, 'veredicto')
+    assert (ver['resultado'], ver['metodo']) == ('ambiguo', 'llm')
+    p = plan(eff)
+    assert p.tipo == 'turno' and p.datos['ambiguo'] and p.datos['seat'] == seat
+    assert (m.ronda.fallos, m.ronda.intentos, m.ronda.intentos_en_pista) == (0, 0, 0)
+    eff = done(m, eff)
+    abre, = of(eff, AbrirTurno)
+    assert abre.seat == seat and abre.turn_id != turno
+    eff = m.asr(m.turn_id, 'la taza')
+    rev, = events(eff, 'revelar')
+    assert (rev['acierto'], rev['intentos'], rev['pistas']) == (True, 1, 1)
+
+
+def test_varios_ambiguos_no_avanzan_la_pista(catalogo_real):
+    m, _ = make(catalogo_real)
+    eff = hasta_escucha(m)
+    for _ in range(4):
+        eff = done(m, m.asr(m.turn_id, 'el banano o la manzana'))
+    assert m.ronda.k == 1 and m.ronda.fallos == 0 and m.seat == 1
+
+
+def test_ambiguo_con_el_tiempo_vencido_revela(catalogo_real):
+    m, clock = make(catalogo_real)
+    hasta_escucha(m)
+    m.unmute(m.turn_id)
+    clock.advance(211)
+    m.tick()
+    eff = m.asr(m.turn_id, 'la taza o la pelota')
+    assert events(eff, 'revelar')[0]['motivo'] == 'tiempo'
+
+
+def test_corregir_un_ambiguo_a_acierto(catalogo_real):
+    m, _ = make(catalogo_real)
+    hasta_escucha(m)
+    m.asr(m.turn_id, 'la taza o la pelota')
+    eff = m.control('fix_verdict', {'resultado': 'acierto'})
+    assert events(eff, 'revelar')[0]['intentos'] == 1
