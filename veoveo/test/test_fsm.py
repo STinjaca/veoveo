@@ -1,0 +1,531 @@
+import random
+
+import pytest
+
+from veoveo.core import fsm as F
+from veoveo.core.fsm import (AbrirTurno, Alerta, Barrer, CerrarTurno, Evento, FsmConfig,
+                             PedirPistas, Plan, SessionFSM)
+from veoveo.core.judge import Judge
+from veoveo.core.judge_llm import MockJudgeLLM
+from veoveo.core.vision import Detection
+
+
+class Clock:
+    def __init__(self):
+        self.t = 1000.0
+
+    def __call__(self):
+        return self.t
+
+    def advance(self, s):
+        self.t += s
+
+
+def make(catalog, clock=None, **cfg):
+    base = dict(sesion='T', n_puestos=5, sin_registro=[4], condiciones=['F', 'V'],
+                practica=False)
+    base.update(cfg)
+    clock = clock or Clock()
+    m = SessionFSM(catalog, Judge(catalog, MockJudgeLLM()), FsmConfig(**base),
+                   clock=clock, rng=random.Random(0))
+    return m, clock
+
+
+def of(effects, kind):
+    return [e for e in effects if isinstance(e, kind)]
+
+
+def plan(effects):
+    plans = of(effects, Plan)
+    assert plans, f'no hay plan en {effects}'
+    return plans[-1]
+
+
+def events(effects, tipo=None):
+    evs = [e.datos for e in of(effects, Evento)]
+    return [e for e in evs if tipo is None or e['tipo'] == tipo]
+
+
+def ve(*ids, zona='izquierda'):
+    return {zona: [Detection(i, True, [1, 2, 3, 4]) for i in ids]}
+
+
+def done(m, effects):
+    return m.plan_done(plan(effects).plan_id)
+
+
+def hasta_escucha(m, visibles=('taza',), clues=None):
+    """start/retiro → barrido → elección → coro → pista 1 → turno abierto."""
+    eff = m.start() if m.estado == F.INICIO else m.retiro_confirmado()
+    assert of(eff, Barrer)
+    eff = m.barrido_listo(ve(*visibles))
+    if of(eff, PedirPistas):
+        eff = m.pistas_listas(clues)
+    assert m.estado == F.CORO
+    eff = done(m, eff)
+    assert m.estado == F.PISTA and m.ronda.k == 1
+    eff = done(m, eff)                          # pista dicha → anuncia puesto
+    assert m.estado == F.ESPERA_INTENTO
+    eff = done(m, eff)                          # puesto anunciado → abre turno
+    assert of(eff, AbrirTurno)
+    return eff
+
+
+def fallar(m, texto='no sé qué es'):
+    """Un intento fallido desde un turno abierto. Devuelve los efectos del juicio."""
+    return m.asr(m.turn_id, texto)
+
+
+def siguiente_turno(m, eff):
+    """Desde los efectos de un fallo, ejecuta planes hasta tener el turno abierto."""
+    while not m._escuchando:
+        eff = done(m, eff)
+    return eff
+
+
+# --- Recorrido completo ------------------------------------------------------
+
+def test_recorre_todos_los_estados_y_termina_la_sesion(catalogo_real):
+    m, _ = make(catalogo_real)
+    vistos = []
+    eff = hasta_escucha(m)
+    eff = m.asr(m.turn_id, 'es la taza')
+    vistos.append(m.estado)
+    assert m.estado == F.REVELAR
+    done(m, eff)
+    assert m.estado == F.RETIRO and 'taza' in m.usados
+    # Ronda 2 (V) con otro objeto.
+    hasta_escucha(m, visibles=('taza', 'gorra'), clues={'color': 'oscura', 'forma_material': 'suave'})
+    assert m.ronda.numero == 2 and m.ronda.condicion == 'V' and m.ronda.objeto == 'gorra'
+    eff = m.asr(m.turn_id, 'una gorra')
+    done(m, eff)
+    eff = m.retiro_confirmado()
+    assert m.estado == F.FIN_SESION
+    assert events(eff, 'fin_sesion')
+
+
+def test_acierto_al_primer_intento(catalogo_real):
+    m, clock = make(catalogo_real)
+    hasta_escucha(m)
+    clock.advance(12)
+    eff = m.asr(m.turn_id, 'creo que es la taza', stt_ms=300)
+    intento, = events(eff, 'intento')
+    assert intento['texto'] == 'creo que es la taza' and intento['stt_ms'] == 300
+    ver, = events(eff, 'veredicto')
+    assert (ver['resultado'], ver['metodo']) == ('acierto', 'exacto')
+    rev, = events(eff, 'revelar')
+    assert rev == {**rev, 'acierto': True, 'motivo': 'acierto', 'intentos': 1, 'pistas': 1,
+                   'ms_desde_pista1': 12000}
+    p = plan(eff)
+    assert p.tipo == 'revelar' and p.datos['acierto'] and p.datos['objeto'] == 'taza'
+
+
+def test_eventos_llevan_campos_comunes(catalogo_real):
+    m, _ = make(catalogo_real)
+    eff = hasta_escucha(m)
+    t, = events(eff, 'turno')
+    assert {k: t[k] for k in ('sesion', 'ronda', 'condicion', 'estado')} == {
+        'sesion': 'T', 'ronda': 1, 'condicion': 'F', 'estado': F.ESPERA_INTENTO}
+
+
+# --- 3 pistas × 3 intentos y 9 fallos ----------------------------------------
+
+def test_tres_pistas_por_tres_intentos_y_nueve_fallos(catalogo_real):
+    m, _ = make(catalogo_real)
+    eff = hasta_escucha(m)
+    seats, ks = [], []
+    for n in range(1, 10):
+        seats.append(m.seat)
+        ks.append(m.ronda.k)
+        eff = fallar(m)
+        if n < 9:
+            if n % 3 == 0:
+                p = plan(eff)
+                assert m.estado == F.PISTA and p.tipo == 'pista' and p.datos['k'] == n // 3 + 1
+                assert p.datos['tras_fallo']
+            else:
+                assert m.estado == F.ESPERA_INTENTO and plan(eff).tipo == 'turno'
+            eff = siguiente_turno(m, eff)
+    assert ks == [1, 1, 1, 2, 2, 2, 3, 3, 3]
+    assert seats == [1, 2, 3, 4, 5, 1, 2, 3, 4]       # rotación cíclica de 5 puestos
+    rev, = events(eff, 'revelar')
+    assert (rev['motivo'], rev['acierto'], rev['intentos'], rev['pistas']) == ('9_fallos', False, 9, 3)
+    assert m.estado == F.REVELAR
+
+
+def test_textos_de_las_pistas_de_ficha(catalogo_real):
+    m, _ = make(catalogo_real)
+    hasta_escucha(m)
+    assert [(p.tipo, p.texto, p.fuente) for p in m.ronda.pistas] == [
+        ('color', 'morada', 'ficha'), ('forma_material', 'con oreja, de plástico', 'ficha'),
+        ('letra', 'T', 'ficha')]
+
+
+def test_la_rotacion_sigue_entre_rondas(catalogo_real):
+    m, _ = make(catalogo_real)
+    hasta_escucha(m)
+    eff = fallar(m)
+    siguiente_turno(m, eff)
+    done(m, m.asr(m.turn_id, 'la taza'))
+    hasta_escucha(m, visibles=('gorra',), clues={})
+    assert m.seat == 3
+
+
+# --- 30 s sin unmute ---------------------------------------------------------
+
+def test_30s_sin_unmute_es_fallo(catalogo_real):
+    m, clock = make(catalogo_real)
+    hasta_escucha(m)
+    turno = m.turn_id
+    clock.advance(29.9)
+    assert m.tick() == []
+    clock.advance(0.1)
+    eff = m.tick()
+    assert CerrarTurno(turno) in eff
+    intento, = events(eff, 'intento')
+    assert intento['sin_unmute'] and intento['texto'] is None
+    ver, = events(eff, 'veredicto')
+    assert (ver['resultado'], ver['metodo']) == ('fallo', 'timeout')
+    assert m.ronda.fallos == 1 and m.estado == F.ESPERA_INTENTO and plan(eff).tipo == 'turno'
+
+
+def test_unmute_cancela_la_espera_de_30s(catalogo_real):
+    m, clock = make(catalogo_real)
+    hasta_escucha(m)
+    clock.advance(10)
+    m.unmute(m.turn_id)
+    clock.advance(60)
+    assert m.tick() == []
+    eff = m.asr(m.turn_id, 'la taza')
+    assert events(eff, 'revelar')[0]['motivo'] == 'acierto'
+
+
+def test_la_espera_de_30s_empieza_al_abrir_el_turno(catalogo_real):
+    m, clock = make(catalogo_real)
+    eff = m.start()
+    eff = m.barrido_listo(ve('taza'))
+    eff = done(m, eff)           # coro
+    eff = done(m, eff)           # pista 1 → plan de turno
+    clock.advance(100)           # el anuncio tarda; no hay turno abierto
+    assert m.tick() == []
+    eff = done(m, eff)
+    assert of(eff, AbrirTurno)
+    clock.advance(29)
+    assert m.tick() == []
+
+
+# --- 3,5 min desde la Pista 1 ------------------------------------------------
+
+def test_tiempo_de_ronda_revela(catalogo_real):
+    m, clock = make(catalogo_real)
+    hasta_escucha(m)
+    m.unmute(m.turn_id)                         # para que no venzan los 30 s
+    eff = fallar(m)
+    eff = siguiente_turno(m, eff)
+    m.unmute(m.turn_id)
+    clock.advance(209)
+    assert m.tick() == []
+    # Hay un intento en curso (unmute): se espera la transcripción y se juzga.
+    clock.advance(1)
+    assert m.tick() == []
+    eff = fallar(m)
+    rev, = events(eff, 'revelar')
+    assert (rev['motivo'], rev['acierto'], rev['ms_desde_pista1']) == ('tiempo', False, 210000)
+
+
+def test_tiempo_vencido_esperando_unmute_revela_de_inmediato(catalogo_real):
+    m, clock = make(catalogo_real, espera_unmute_s=1000)
+    hasta_escucha(m)
+    clock.advance(210)
+    eff = m.tick()
+    assert events(eff, 'revelar')[0]['motivo'] == 'tiempo'
+    assert of(eff, CerrarTurno)
+
+
+def test_tiempo_vencido_durante_un_plan_revela_al_terminarlo(catalogo_real):
+    m, clock = make(catalogo_real, espera_unmute_s=1000)
+    hasta_escucha(m)
+    clock.advance(205)
+    eff = fallar(m)                              # plan de turno en curso
+    clock.advance(10)
+    assert m.tick() == []
+    eff = done(m, eff)
+    assert events(eff, 'revelar')[0]['motivo'] == 'tiempo'
+
+
+def test_el_reloj_arranca_en_la_pista_1(catalogo_real):
+    m, clock = make(catalogo_real, espera_unmute_s=1000)
+    eff = m.start()
+    eff = m.barrido_listo(ve('taza'))
+    clock.advance(500)                           # el coro no cuenta
+    eff = done(m, eff)
+    assert m.estado == F.PISTA
+    eff = done(m, eff)
+    eff = done(m, eff)
+    clock.advance(209)
+    assert m.tick() == []
+    clock.advance(1)
+    assert events(m.tick(), 'revelar')
+
+
+def test_la_pausa_detiene_los_relojes(catalogo_real):
+    m, clock = make(catalogo_real)
+    hasta_escucha(m)
+    clock.advance(20)
+    m.control('pause')
+    clock.advance(1000)
+    assert m.tick() == []
+    assert m.snapshot()['pausado']
+    m.control('resume')
+    clock.advance(9.9)
+    assert m.tick() == []                        # 29,9 s activos de espera
+    clock.advance(0.1)
+    assert events(m.tick(), 'veredicto')[0]['metodo'] == 'timeout'
+    # 3,5 min: 30 s activos ya pasaron; quedan 180.
+    assert m.snapshot()['tiempo_restante_s'] == pytest.approx(180, abs=0.1)
+
+
+def test_en_pausa_los_planes_se_retienen_hasta_reanudar(catalogo_real):
+    m, _ = make(catalogo_real)
+    eff = m.start()
+    eff = m.barrido_listo(ve('taza'))
+    m.control('pause')
+    eff = done(m, eff)                           # termina el coro en pausa
+    assert of(eff, Plan) == []
+    assert m.estado == F.PISTA
+    eff = m.control('resume')
+    assert plan(eff).tipo == 'pista'
+
+
+# --- Rendición y otros objetos -------------------------------------------------
+
+def test_rendicion_revela(catalogo_real):
+    m, _ = make(catalogo_real)
+    hasta_escucha(m)
+    eff = m.asr(m.turn_id, '¡Nos rendimos!')
+    ver, = events(eff, 'veredicto')
+    assert (ver['resultado'], ver['metodo']) == ('rendicion', 'comando')
+    rev, = events(eff, 'revelar')
+    assert (rev['motivo'], rev['acierto'], rev['intentos']) == ('rendicion', False, 1)
+    assert plan(eff).datos['acierto'] is False
+
+
+def test_nombrar_otro_objeto_es_fallo(catalogo_real):
+    m, _ = make(catalogo_real)
+    hasta_escucha(m)
+    eff = m.asr(m.turn_id, 'la cachucha')
+    ver, = events(eff, 'veredicto')
+    assert (ver['resultado'], ver['objeto']) == ('fallo', 'gorra')
+    assert m.ronda.fallos == 1
+
+
+# --- Corrección de veredicto y de transcripción -------------------------------
+
+def test_corregir_fallo_a_acierto_revela_con_disculpa(catalogo_real):
+    m, _ = make(catalogo_real)
+    hasta_escucha(m)
+    eff = fallar(m, 'la tasa grandota')
+    assert m.estado == F.ESPERA_INTENTO and m.ronda.fallos == 1
+    plan_en_vuelo = plan(eff).plan_id            # anuncio del siguiente puesto
+    eff = m.control('fix_verdict', {'resultado': 'acierto', 'quien': 'operador'})
+    ver = events(eff, 'veredicto')[-1]
+    assert (ver['resultado'], ver['metodo']) == ('acierto', 'operador')
+    rev, = events(eff, 'revelar')
+    assert (rev['motivo'], rev['intentos'], rev['acierto']) == ('acierto', 1, True)
+    p = plan(eff)
+    assert p.tipo == 'revelar' and p.datos['correccion']
+    assert m.ronda.fallos == 0
+    # El plan de turno que quedó en vuelo ya no avanza el estado.
+    assert m.plan_done(plan_en_vuelo) == [] and m.estado == F.REVELAR
+
+
+def test_corregir_transcripcion_rejuzga(catalogo_real):
+    m, _ = make(catalogo_real)
+    hasta_escucha(m)
+    fallar(m, 'la tapa')
+    eff = m.control('fix_transcript', {'texto': 'la taza'})
+    corr, = events(eff, 'transcripcion_corregida')
+    assert (corr['antes'], corr['despues']) == ('la tapa', 'la taza')
+    assert events(eff, 'revelar')[0]['motivo'] == 'acierto'
+
+
+def test_corregir_sin_cambio_solo_registra(catalogo_real):
+    m, _ = make(catalogo_real)
+    hasta_escucha(m)
+    fallar(m)
+    eff = m.control('fix_verdict', {'resultado': 'fallo'})
+    assert events(eff, 'veredicto') and of(eff, Plan) == []
+    assert m.ronda.fallos == 1
+
+
+def test_corregir_acierto_a_fallo_tras_revelar_solo_registra(catalogo_real):
+    m, _ = make(catalogo_real)
+    hasta_escucha(m)
+    m.asr(m.turn_id, 'la taza')
+    eff = m.control('fix_verdict', {'resultado': 'fallo'})
+    assert m.estado == F.REVELAR and m.ronda.acierto is False
+    p = plan(eff)
+    assert p.tipo == 'correccion' and p.datos['acierto'] is False
+
+
+def test_corregir_el_paso_de_pista(catalogo_real):
+    """El tercer fallo pasó a la pista 2; la corrección vuelve atrás y revela."""
+    m, _ = make(catalogo_real)
+    eff = hasta_escucha(m)
+    for _ in range(2):
+        eff = siguiente_turno(m, fallar(m))
+    fallar(m)
+    assert m.estado == F.PISTA and m.ronda.k == 2
+    eff = m.control('fix_verdict', {'resultado': 'acierto'})
+    rev, = events(eff, 'revelar')
+    assert (rev['pistas'], rev['intentos']) == (1, 3)
+
+
+# --- Elección -----------------------------------------------------------------
+
+def test_sin_objetos_visibles_usa_la_reserva_y_alerta(catalogo_real):
+    m, _ = make(catalogo_real)
+    m.start()
+    eff = m.barrido_listo({'izquierda': [], 'centro': [], 'derecha': []})
+    assert of(eff, Alerta)
+    assert m.ronda.objeto == 'jarra'
+    assert len(events(eff, 'barrido_zona')) == 3
+
+
+def test_no_repite_objetos_usados_ni_elige_reserva_o_practica(catalogo_real):
+    m, _ = make(catalogo_real)
+    m.start()
+    m.barrido_listo(ve('taza', 'jarra', 'olla'))
+    assert m.ronda.objeto == 'taza'
+    m.usados.add('taza')
+    m.estado, m.ronda = F.RETIRO, m.ronda
+    m.retiro_confirmado()
+    eff = m.barrido_listo(ve('taza', 'jarra', 'olla'))
+    assert m.ronda.objeto == 'jarra' and of(eff, Alerta)
+
+
+def test_eleccion_registra_zona_y_visibles(catalogo_real):
+    m, _ = make(catalogo_real)
+    m.start()
+    eff = m.barrido_listo({'izquierda': [Detection('gorra', True, [1, 1, 2, 2])],
+                           'centro': [Detection('taza', False)],
+                           'derecha': [Detection('dado', True, [5, 5, 6, 6])]},
+                          ms_vision={'izquierda': 800})
+    el, = events(eff, 'eleccion')
+    assert el['visibles'] == ['dado', 'gorra'] and el['objeto'] in ('dado', 'gorra')
+    assert el['zona'] == ('izquierda' if el['objeto'] == 'gorra' else 'derecha')
+    assert events(eff, 'barrido_zona')[0]['ms_vision'] == 800
+
+
+def test_ronda_de_practica_primero(catalogo_real):
+    m, _ = make(catalogo_real, practica=True)
+    m.start()
+    m.barrido_listo(ve('taza'))
+    assert (m.ronda.numero, m.ronda.condicion, m.ronda.objeto) == (0, 'P', 'olla')
+    assert m.estado == F.CORO                         # sin visión de pistas
+
+
+# --- Condición Visión ---------------------------------------------------------
+
+def test_vision_usa_pistas_generadas_y_filtra_las_que_nombran_objetos(catalogo_real):
+    m, _ = make(catalogo_real, condiciones=['V'])
+    m.start()
+    eff = m.barrido_listo(ve('taza'))
+    pide, = of(eff, PedirPistas)
+    assert (pide.objeto, pide.zona) == ('taza', 'izquierda')
+    eff = m.pistas_listas({'color': 'lila', 'forma_material': 'como un pocillo'})
+    gen = events(eff, 'pista_generada')
+    assert [(g['k'], g['fuente'], g['filtrada']) for g in gen] == [
+        (1, 'vision', False), (2, 'ficha', True), (3, 'ficha', False)]
+    assert gen[1]['texto'] == 'como un pocillo'
+    assert [p.texto for p in m.ronda.pistas] == ['lila', 'con oreja, de plástico', 'T']
+
+
+def test_vision_caida_usa_la_ficha(catalogo_real):
+    m, _ = make(catalogo_real, condiciones=['V'])
+    m.start()
+    m.barrido_listo(ve('taza'))
+    m.pistas_listas(None)
+    assert [p.fuente for p in m.ronda.pistas] == ['ficha'] * 3
+
+
+def test_vetar_pista_dicha_la_cambia_por_la_ficha(catalogo_real):
+    m, _ = make(catalogo_real, condiciones=['V'])
+    hasta_escucha(m, clues={'color': 'azul', 'forma_material': 'brillante'})
+    eff = m.control('veto_clue', {'k': 1})
+    vet, = events(eff, 'pista_vetada')
+    assert vet['texto_original'] == 'azul'
+    p = plan(eff)
+    assert p.tipo == 'correccion' and p.datos['texto'] == 'morada'
+    assert m.ronda.pistas[0].fuente == 'ficha'
+    assert m.plan_done(p.plan_id) == []              # no avanza
+
+
+# --- Turnos, puestos sin registro y control -----------------------------------
+
+def test_puesto_sin_registro_no_guarda_texto(catalogo_real):
+    m, _ = make(catalogo_real, n_puestos=5, sin_registro=[1])
+    eff = hasta_escucha(m)
+    assert of(eff, AbrirTurno)[0].sin_registro
+    eff = m.asr(m.turn_id, 'la taza')
+    intento, = events(eff, 'intento')
+    assert intento['texto'] is None and intento['sin_registro']
+    assert events(eff, 'veredicto')[0]['resultado'] == 'acierto'
+
+
+def test_no_record_marca_un_puesto(catalogo_real):
+    m, _ = make(catalogo_real, sin_registro=[])
+    m.control('no_record', {'seat': 2})
+    hasta_escucha(m)
+    eff = siguiente_turno(m, fallar(m))
+    assert of(eff, AbrirTurno)[0].seat == 2 and of(eff, AbrirTurno)[0].sin_registro
+
+
+def test_asr_de_otro_turno_y_plan_done_viejo_se_ignoran(catalogo_real):
+    m, _ = make(catalogo_real)
+    hasta_escucha(m)
+    assert m.asr('otro-turno', 'la taza') == []
+    assert m.plan_done('r1-p1') == []
+    assert m.estado == F.ESPERA_INTENTO
+
+
+def test_repetir_no_avanza(catalogo_real):
+    m, _ = make(catalogo_real)
+    hasta_escucha(m)
+    eff = m.control('repeat')
+    p = plan(eff)
+    assert p.tipo == 'repetir' and p.datos['tipo_original'] == 'turno'
+    assert m.plan_done(p.plan_id) == [] and m.estado == F.ESPERA_INTENTO
+
+
+def test_saltar_ronda_va_a_retiro(catalogo_real):
+    m, _ = make(catalogo_real)
+    hasta_escucha(m)
+    eff = m.control('skip')
+    assert of(eff, CerrarTurno) and m.estado == F.RETIRO and 'taza' in m.usados
+    assert events(eff, 'control')[0]['cmd'] == 'skip'
+    m.retiro_confirmado()
+    assert m.estado == F.BARRIDO and m.ronda.numero == 2
+
+
+def test_terminar_sesion(catalogo_real):
+    m, _ = make(catalogo_real)
+    hasta_escucha(m)
+    eff = m.control('end')
+    assert m.estado == F.FIN_SESION and of(eff, CerrarTurno)
+
+
+def test_comando_desconocido_alerta(catalogo_real):
+    m, _ = make(catalogo_real)
+    assert of(m.control('bailar'), Alerta)
+
+
+def test_config_desde_session_yaml():
+    import os
+    import yaml
+    path = os.path.join(os.path.dirname(__file__), '..', 'config', 'session.yaml')
+    with open(path, encoding='utf-8') as f:
+        cfg = FsmConfig.from_session(yaml.safe_load(f))
+    assert (cfg.intentos_por_pista, cfg.pistas, cfg.max_fallos) == (3, 3, 9)
+    assert (cfg.ronda_s, cfg.espera_unmute_s) == (210, 30)
+    assert cfg.condiciones == list('VFFVFVVF') and cfg.n_puestos == 25
