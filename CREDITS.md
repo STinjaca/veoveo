@@ -1,23 +1,26 @@
 # Créditos
 
-Este proyecto reutiliza código de dos proyectos de grado de Ingeniería de Sistemas y Computación de la Universidad de los Andes. Ambos se publican con la misma licencia académica:
+Este proyecto reutiliza código de dos proyectos de grado de Ingeniería de Sistemas y Computación de la Universidad de los Andes. Los años de las citas son los de publicación del trabajo de grado en el repositorio institucional. Los dos repositorios de código se publican con la misma licencia académica:
 
 > Este repositorio se publica con fines académicos.
 > Si deseas reutilizar código o extender el sistema, por favor cita el proyecto y conserva los créditos correspondientes.
 
 ## Proyectos de origen
 
-### Peña (2025): modelo afectivo para NAO V6
+### Peña (2026): modelo afectivo para NAO V6
+
+Peña Jaime, J. P. (2026). *Implementación de un modelo afectivo para el robot NAO V6 en interacciones sociales* [Trabajo de grado de pregrado, Universidad de los Andes]. https://hdl.handle.net/1992/78289
 
 - Autor: **Juan Pablo Peña Jaime**
 - Repo: https://github.com/juanppjaime/ArquitecturaEmocionalNAO
 - Commit de referencia: `af42b33522d8eec01772cc737c2591c1560c061d`
 - Qué se reutilizará: `behavior_renderer`, `context_node` y la función `transcribe` de `speech_2_text_node`.
 
-### Murillo (2025): integraciones con tool-calling
+### Murillo (2026): asistente personal con tool-calling
 
-- Autor: **Nicolas Migul Murillo Cristancho** (nombre tal como aparece en el README de su repo)
-- Fecha: "Agosto - Diciembre (2025)", según el README de su repo.
+Murillo Cristancho, N. M. (2026). *Asistente Personal basado en robot NAO usando Interacción Humano-Robot* [Trabajo de grado de pregrado, Universidad de los Andes]. https://hdl.handle.net/1992/79467
+
+- Autor: **Nicolas Migul Murillo Cristancho** (nombre tal como aparece en el README de su repo; la cita formal usa las iniciales N. M.)
 - Repo: https://github.com/nicolas23589/PersonalAgentNAO
 - Commit de referencia: `03af86b8c180804e9d2a911ca4c02344d8739ecb`
 - Qué se reutilizará: el cliente de Vertex AI y Gemini con su configuración de credenciales.

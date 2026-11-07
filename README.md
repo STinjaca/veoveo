@@ -65,7 +65,10 @@ Los dos archivos reales están en `.gitignore`. Sin red ni credenciales, `modelo
 
 ## Créditos
 
-Este proyecto reutiliza y adapta código de proyectos de grado anteriores. Ver [`CREDITS.md`](CREDITS.md).
+Este proyecto reutiliza y adapta código de dos trabajos de grado anteriores (detalle por archivo en [`CREDITS.md`](CREDITS.md)):
+
+- Peña Jaime, J. P. (2026). *Implementación de un modelo afectivo para el robot NAO V6 en interacciones sociales* [Trabajo de grado de pregrado, Universidad de los Andes]. https://hdl.handle.net/1992/78289 · Código: https://github.com/juanppjaime/ArquitecturaEmocionalNAO
+- Murillo Cristancho, N. M. (2026). *Asistente Personal basado en robot NAO usando Interacción Humano-Robot* [Trabajo de grado de pregrado, Universidad de los Andes]. https://hdl.handle.net/1992/79467 · Código: https://github.com/nicolas23589/PersonalAgentNAO (fork del repositorio de Peña)
 
 ## Licencia
 
