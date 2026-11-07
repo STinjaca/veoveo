@@ -550,6 +550,7 @@ class SessionFSM:
         else:
             efectos += self._aplicar(v.resultado, reaccion=reaccion)
         return self._salida(efectos)
+    # [/lp]
 
     # [lp:ambiguo]
     def _repetir_puesto(self, reaccion: Optional[str] = None) -> list:
@@ -573,7 +574,6 @@ class SessionFSM:
                                     objeto=None if sin_reg else v.objeto, ms_juez=v.ms_juez,
                                     degradado=v.degradado, revision=v.revision))
         return efectos
-    # [/lp]
 
     # [lp:aplicar]
     def _aplicar(self, resultado: str, correccion: bool = False,

@@ -61,6 +61,8 @@ Conviene leerlo de adentro hacia afuera: primero el juez, que es una función pu
 
 ### El juez
 
+> Desde la fase 4b el juez es LLM-first: el modelo de lenguaje grande decide y el juez determinista de esta sección corre en paralelo, como medida de acuerdo y como respaldo. El código de comandos, coincidencia exacta y similitud se movió a `core/determinista.py`; el capítulo de la fase 4b cuenta el flujo nuevo.
+
 Antes de comparar, el intento y los términos del catálogo pasan por la misma normalización. Las muletillas se quitan como secuencias de palabras, no como subcadenas, para no romper palabras como "elefante":
 
 <<<veoveo/veoveo/core/text.py#normalize>>>
@@ -71,21 +73,19 @@ El veredicto lleva lo que necesita el evento `veredicto` y la corrección poster
 
 Primero se buscan los comandos de rendición. Si aparecen, no se llama a nada más:
 
-<<<veoveo/veoveo/core/judge.py#comandos>>>
+<<<veoveo/veoveo/core/determinista.py#comandos>>>
 
 La coincidencia exacta se busca contra **todo** el catálogo, como secuencia de palabras. Si se nombran varios objetos, gana el que termina más tarde en la frase:
 
-<<<veoveo/veoveo/core/judge.py#exacto>>>
+<<<veoveo/veoveo/core/determinista.py#exacto>>>
 
 La similitud compara ventanas del intento del mismo largo que cada término, para que "es la tasa grande" encuentre "taza" sin que las demás palabras bajen el puntaje:
 
 <<<veoveo/veoveo/core/text.py#levenshtein>>>
 
-<<<veoveo/veoveo/core/judge.py#similitud>>>
+<<<veoveo/veoveo/core/determinista.py#similitud>>>
 
-El LLM es el último recurso. Cualquier error suyo cuenta como fallo, y el juego sigue:
-
-<<<veoveo/veoveo/core/judge.py#llm>>>
+En la fase 4, el LLM era el último recurso y cualquier error suyo contaba como fallo. La fase 4b invirtió el orden (ver su capítulo).
 
 ### El catálogo
 
