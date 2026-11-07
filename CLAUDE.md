@@ -131,6 +131,7 @@ En esta máquina corren otros proyectos ROS 2 (por ejemplo `double3_ros2`). El d
 - Solo se monta este repo, en `/workspace/veoveo_ws/src/veoveo`. `build/`, `install/` y `log/` viven en los volúmenes nombrados, así que los builds son incrementales y no ensucian el workspace compartido.
 - Red: bridge propia del proyecto, sin `network_mode`, igual que el compose de `robotica-social`, que tampoco lo define.
 - Dominio DDS propio: `ROS_DOMAIN_ID=${VEOVEO_ROS_DOMAIN_ID:-17}`. `robotica-social` usa 0 y `double3_ros2` usa 42. Se cambia en `.env` (ver `.env.example`).
+- Hora local: `TZ=America/Bogota` en el compose, así que los `ts` de los eventos salen con offset `-05:00`.
 - Sin puertos publicados. rosbridge se publica solo con `make ros-bridge` (9090 por defecto, `BRIDGE_PORT=…` para otro), que falla con un mensaje claro si el puerto está ocupado.
 - Siempre por el Makefile, que usa `docker compose -p veoveo run --rm`:
   - `make test`: pytest en el host (rápido, sin ROS).

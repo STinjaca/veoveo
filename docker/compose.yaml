@@ -24,6 +24,8 @@ services:
       # Dominio DDS propio: robotica-social usa 0 y double3_ros2 usa 42.
       ROS_DOMAIN_ID: ${VEOVEO_ROS_DOMAIN_ID:-17}
       NAO_IP: ${NAO_IP:-}
+      # Hora local de las sesiones: los ts de los eventos salen con offset -05:00.
+      TZ: America/Bogota
     # Sin puertos publicados. rosbridge (9090) se publica solo con `make ros-bridge`.
     stdin_open: true
     tty: true

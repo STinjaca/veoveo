@@ -198,7 +198,9 @@ def verificar(events: list, session_condiciones: list, sin_registro: list) -> li
         faltan = [c for c in COMUNES if c not in e]
         check(not faltan, f'evento sin campos comunes {faltan}: {e}')
         try:
-            datetime.datetime.fromisoformat(e['ts'])
+            ts = datetime.datetime.fromisoformat(e['ts'])
+            check(e['ts'].endswith('-05:00') and ts.utcoffset() == datetime.timedelta(hours=-5),
+                  f'ts sin hora de Bogotá (-05:00): {e["ts"]}')
         except (KeyError, ValueError):
             fallos.append(f'ts no ISO: {e.get("ts")}')
 
