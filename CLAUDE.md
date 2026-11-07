@@ -116,6 +116,8 @@ docs/diseno.md
 - `fake_renderer`: se suscribe a `/veoveo/plan`, imprime las acciones y publica `plan_done` después de un tiempo estimado por número de palabras.
 - Los intentos se mandan a mano: `ros2 topic pub --once /veoveo/asr std_msgs/String "{data: '{...}'}"`.
 - `vision_node` en modo `mock`: lee detecciones desde un YAML para elegir objetos sin cámara ni nube.
+- Todo junto: `ros2 launch veoveo juego_sin_robot.launch.py` (args `speed`, `seed`, `autostart`). Los avisos de unmute van a `/veoveo/mic_event` y la confirmación del retiro es `{cmd: retirado}` en `/veoveo/control`.
+- Prueba de cierre de la fase 4, reproducible: `make cierre-fase4` (`scripts/cierre_fase4.py`).
 
 ## Entorno de desarrollo aislado
 

@@ -52,6 +52,7 @@ class GameManager(Node):
         self.declare_parameter('session_file', 'session.yaml')
         self.declare_parameter('seed', -1)
         self.declare_parameter('autostart', True)
+        self.declare_parameter('autostart_delay_s', 1.0)
         self.declare_parameter('detect_timeout_s', 10.0)
 
         cfg_dir = self.get_parameter('config_dir').value or str(
@@ -90,8 +91,9 @@ class GameManager(Node):
         self._ultimo_state_t = 0.0
         self.create_timer(0.1, self._on_tick)
         if self.get_parameter('autostart').value:
-            # Un segundo para que renderer, mic y logger alcancen a suscribirse.
-            self._start_timer = self.create_timer(1.0, self._autostart)
+            # Margen para que renderer, mic y logger alcancen a suscribirse.
+            self._start_timer = self.create_timer(
+                float(self.get_parameter('autostart_delay_s').value), self._autostart)
 
     def _load_calibration(self, path: Path) -> dict:
         if not path.is_file():

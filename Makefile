@@ -8,7 +8,7 @@ ROS_ENV = source /opt/ros/jazzy/setup.bash && if [ -f install/setup.bash ]; then
 RUN = $(COMPOSE) run --rm ros bash -lc
 BRIDGE_PORT ?= 9090
 
-.PHONY: test ros-build ros-test ros-shell ros-clean ros-bridge lp lp-check lp-deps
+.PHONY: test ros-build ros-test ros-shell ros-clean ros-bridge cierre-fase4 lp lp-check lp-deps
 
 ## Tests de la lógica sin ROS, en el host (rápido)
 test:
@@ -29,6 +29,10 @@ ros-shell:
 ## Borra solo los recursos del proyecto veoveo (contenedores, red y volúmenes veoveo_*)
 ros-clean:
 	$(COMPOSE) down --volumes --remove-orphans
+
+## Prueba de cierre de la fase 4: sesión completa sin robot (deja logs/cierre-fase4.jsonl)
+cierre-fase4:
+	$(RUN) '$(ROS_ENV) && colcon build && source install/setup.bash && cd src/veoveo && python3 scripts/cierre_fase4.py --out logs/cierre-fase4.jsonl'
 
 ## rosbridge en el puerto $(BRIDGE_PORT) (para la consola). Falla si el puerto está ocupado.
 ros-bridge:

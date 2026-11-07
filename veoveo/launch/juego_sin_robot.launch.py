@@ -22,6 +22,7 @@ def generate_launch_description():
                               description='fake_renderer: 1.0 tiempo real, 0.0 inmediato'),
         DeclareLaunchArgument('seed', default_value='-1', description='-1 = elección al azar'),
         DeclareLaunchArgument('autostart', default_value='true'),
+        DeclareLaunchArgument('autostart_delay_s', default_value='1.0'),
         Node(package='veoveo', executable='vision_node', name='vision_node', output='screen',
              parameters=[common]),
         Node(package='veoveo', executable='fake_renderer', name='fake_renderer', output='screen',
@@ -30,5 +31,7 @@ def generate_launch_description():
              parameters=[{**common,
                           'seed': ParameterValue(LaunchConfiguration('seed'), value_type=int),
                           'autostart': ParameterValue(LaunchConfiguration('autostart'),
-                                                      value_type=bool)}]),
+                                                      value_type=bool),
+                          'autostart_delay_s': ParameterValue(
+                              LaunchConfiguration('autostart_delay_s'), value_type=float)}]),
     ])
