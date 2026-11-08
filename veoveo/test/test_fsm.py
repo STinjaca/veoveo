@@ -878,3 +878,43 @@ def test_eventos_llevan_el_bloque(catalogo_real):
     eff = m.start()
     eff = m.barrido_listo(ve('taza'))
     assert {e['bloque'] for e in events(eff)} == {1}
+
+
+# --- Juicio fuera del callback (asr_recibida → Juzgar → juicio_listo) ------------
+
+def test_juicio_diferido_y_la_ronda_sigue_viva_mientras_tanto(catalogo_real):
+    m, clock = make(catalogo_real)
+    hasta_escucha(m)
+    turno = m.turn_id
+    eff = m.asr_recibida(turno, 'la taza')
+    pide, = of(eff, F.Juzgar)
+    assert (pide.turn_id, pide.texto, pide.objeto) == (turno, 'la taza', 'taza')
+    assert m.estado == F.JUICIO and events(eff, 'intento')
+    clock.advance(1)
+    assert m.tick() == []                                 # el tick sigue funcionando
+    assert of(m.control('pause'), Alerta) == []
+    m.control('resume')
+    eff = m.juicio_listo(turno, m.judge.judge('la taza', 'taza'))
+    assert events(eff, 'revelar')[0]['acierto'] is True
+
+
+def test_juicio_que_llega_tarde_se_ignora(catalogo_real):
+    m, _ = make(catalogo_real)
+    hasta_escucha(m)
+    turno = m.turn_id
+    m.asr_recibida(turno, 'la taza')
+    m.control('skip')
+    assert m.juicio_listo(turno, m.judge.judge('la taza', 'taza')) == []
+    assert m.estado == F.RETIRO
+
+
+def test_en_pausa_el_juicio_sale_y_el_plan_espera(catalogo_real):
+    m, _ = make(catalogo_real)
+    hasta_escucha(m)
+    turno = m.turn_id
+    m.control('pause')
+    eff = m.asr_recibida(turno, 'no sé')
+    assert of(eff, F.Juzgar)                              # el juicio no espera a reanudar
+    eff = m.juicio_listo(turno, m.judge.judge('no sé', 'taza'))
+    assert of(eff, Plan) == [] and events(eff, 'veredicto')
+    assert plan(m.control('resume')).tipo == 'turno'

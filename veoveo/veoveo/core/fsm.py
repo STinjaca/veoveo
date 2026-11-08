@@ -76,6 +76,14 @@ class PedirPistas:
 
 
 @dataclass
+class Juzgar:
+    """Juzgar un intento. El nodo lo hace fuera del callback y responde con juicio_listo."""
+    turn_id: str
+    texto: str
+    objeto: str
+
+
+@dataclass
 class GenerarPista2:
     """Condición L: pista 2 con ClueLLM, al agotar los intentos de la pista 1."""
     token: int
@@ -211,6 +219,7 @@ class SessionFSM:
         self.filtro_pistas = FiltroPistas(catalog)
         self._pista2_token = 0
         self._esperando_pista2: Optional[int] = None   # token de la pista 2 pendiente
+        self._juicio_pendiente: Optional[tuple] = None  # (turn_id, texto, sin_registro)
         self._reaccion_pista2: Optional[str] = None
 
         self.estado = INICIO
@@ -303,8 +312,11 @@ class SessionFSM:
         """En pausa retiene todo menos los eventos y las alertas."""
         if not self.pausado:
             return efectos
-        inmediatos = [e for e in efectos if isinstance(e, (Evento, Alerta))]
-        self._buffer.extend(e for e in efectos if not isinstance(e, (Evento, Alerta)))
+        # Eventos, alertas y trabajo de fondo (juicio, pista 2) salen ya; los planes,
+        # los turnos y la visión esperan a reanudar.
+        pasan = (Evento, Alerta, Juzgar, GenerarPista2)
+        inmediatos = [e for e in efectos if isinstance(e, pasan)]
+        self._buffer.extend(e for e in efectos if not isinstance(e, pasan))
         return inmediatos
     # [/lp]
 
@@ -361,6 +373,7 @@ class SessionFSM:
         self._tiempo_vencido = False
         self._ultimo_juicio = None
         self._esperando_pista2 = None
+        self._juicio_pendiente = None
         self.seat = None
         self.estado = BARRIDO
         return [Barrer()]
@@ -574,8 +587,10 @@ class SessionFSM:
     # [/lp]
 
     # [lp:asr]
-    def asr(self, turn_id: str, text: str, **extra) -> list:
-        """Transcripción de un intento. `extra`: t_unmute, t_mute, stt_ms."""
+    def asr_recibida(self, turn_id: str, text: str, **extra) -> list:
+        """Llegó la transcripción de un intento (`extra`: t_unmute, t_mute, stt_ms).
+        Registra el intento, pasa a Juicio y pide `Juzgar`: el nodo llama al juez fuera
+        de la máquina de estados y devuelve el resultado con `juicio_listo`."""
         if self.estado != ESPERA_INTENTO or not self._escuchando or turn_id != self.turn_id:
             return []
         self._escuchando = False
@@ -585,9 +600,19 @@ class SessionFSM:
         efectos = [self._evento('intento', seat=self.seat, turn_id=turn_id,
                                 texto=None if sin_reg else text, sin_registro=sin_reg, **campos)]
         self.estado = JUICIO
-        juicio = self.judge.judge(text, self.ronda.objeto)
+        self._juicio_pendiente = (turn_id, text, sin_reg)
+        return self._salida(efectos + [Juzgar(turn_id, text, self.ronda.objeto)])
+
+    def juicio_listo(self, turn_id: str, juicio) -> list:
+        """Resultado del juez para el intento pendiente. Si la ronda ya cambió (salto,
+        fin de sesión), se ignora."""
+        pendiente = self._juicio_pendiente
+        if self.estado != JUICIO or not pendiente or pendiente[0] != turn_id:
+            return []
+        self._juicio_pendiente = None
+        _, text, sin_reg = pendiente
         v = juicio.veredicto
-        efectos += self._eventos_juicio(juicio, sin_reg)
+        efectos = self._eventos_juicio(juicio, sin_reg)
         if v.degradado:
             efectos += self._degradar('llm', 'El juez LLM no respondió (' + (v.error or '')
                                       + '): decidió el juez determinista; veredicto para revisión.')
@@ -604,6 +629,15 @@ class SessionFSM:
         else:
             efectos += self._aplicar(v.resultado, reaccion=reaccion)
         return self._salida(efectos)
+
+    def asr(self, turn_id: str, text: str, **extra) -> list:
+        """Versión síncrona (tests y herramientas): recibe, juzga aquí mismo y aplica."""
+        efectos = self.asr_recibida(turn_id, text, **extra)
+        pide = [e for e in efectos if isinstance(e, Juzgar)]
+        if not pide:
+            return efectos
+        resto = [e for e in efectos if not isinstance(e, Juzgar)]
+        return resto + self.juicio_listo(turn_id, self.judge.judge(text, pide[0].objeto))
     # [/lp]
 
     # [lp:ambiguo]

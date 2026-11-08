@@ -11,14 +11,19 @@ planes y llamadas de servicio; el resultado entra a la FSM con `barrido_listo`.
 """
 
 import datetime
+import functools
 import json
+import queue
 import random
+import threading
 import time
 from pathlib import Path
 
 import rclpy
 import yaml
 from ament_index_python.packages import get_package_share_directory
+from rclpy.callback_groups import MutuallyExclusiveCallbackGroup
+from rclpy.executors import MultiThreadedExecutor
 from rclpy.node import Node
 from rclpy.qos import DurabilityPolicy, QoSProfile, ReliabilityPolicy
 from std_msgs.msg import String
@@ -29,7 +34,7 @@ from veoveo.core.clue_llm import GeneradorPista2
 from veoveo.core.frases import load_frases
 from veoveo.core.reacciones import FiltroReacciones, Reacciones
 from veoveo.core.fsm import (AbrirTurno, Alerta, Barrer, CerrarTurno, Evento, FsmConfig,
-                             GenerarPista2, PedirPistas, Plan, SessionFSM)
+                             GenerarPista2, Juzgar, PedirPistas, Plan, SessionFSM)
 from veoveo.core.judge import Judge
 from veoveo.core.latencia import MedidorLatencia
 from veoveo.core.plans import PlanBuilder
@@ -46,6 +51,16 @@ def iso_now() -> str:
 
 def dumps(obj) -> String:
     return String(data=json.dumps(obj, ensure_ascii=False))
+
+
+def con_lock(metodo):
+    """Toda entrada a la máquina de estados va bajo el lock del nodo: los callbacks
+    corren en varios hilos (MultiThreadedExecutor)."""
+    @functools.wraps(metodo)
+    def envoltura(self, *args, **kwargs):
+        with self._lock:
+            return metodo(self, *args, **kwargs)
+    return envoltura
 
 
 class GameManager(Node):
@@ -112,6 +127,16 @@ class GameManager(Node):
         self.create_subscription(String, '/veoveo/plan_progress', self._on_plan_progress, 10)
         self.latencia = MedidorLatencia(time.monotonic)
         self.cli_detect = self.create_client(Detect, '/veoveo/detect')
+
+        # [lp:gm-hilos]
+        # El juicio y la pista 2 llaman a la red: corren en un callback group propio,
+        # como una cola de trabajos, mientras el tick y los demás mensajes siguen en
+        # otros hilos del MultiThreadedExecutor. La máquina de estados se toca bajo lock.
+        self._lock = threading.RLock()
+        self._cg_lento = MutuallyExclusiveCallbackGroup()
+        self._trabajos = queue.Queue()
+        self.create_timer(0.02, self._on_trabajos, callback_group=self._cg_lento)
+        # [/lp]
 
         self._barrido = None
         self._barrido_seq = 0
@@ -182,6 +207,7 @@ class GameManager(Node):
             self._run(self._preflight())
         self._run(self.fsm.start())
 
+    @con_lock
     def _autostart(self):
         self._start_timer.cancel()
         self._iniciar_sesion()
@@ -210,7 +236,9 @@ class GameManager(Node):
             elif isinstance(e, PedirPistas):
                 self._pedir_pistas(e)
             elif isinstance(e, GenerarPista2):
-                self._generar_pista2(e)
+                self._trabajos.put(e)
+            elif isinstance(e, Juzgar):
+                self._trabajos.put(e)
             elif isinstance(e, Alerta):
                 self.get_logger().warning(e.mensaje)
                 self._publicar_evento(self.fsm.evento('alerta', mensaje=e.mensaje).datos)
@@ -268,6 +296,7 @@ class GameManager(Node):
         fut = self.cli_detect.call_async(req)
         fut.add_done_callback(lambda f, z=zona, seq=self._barrido_seq: self._on_detect(f, z, seq))
 
+    @con_lock
     def _on_detect(self, fut, zona: str, seq: int):
         b = self._barrido
         if b is None or seq != self._barrido_seq or zona not in b['pendientes']:
@@ -303,10 +332,29 @@ class GameManager(Node):
         self.cli_detect.call_async(req).add_done_callback(
             lambda f: self._on_pistas(f, round((time.monotonic() - t0) * 1000)))
 
-    def _generar_pista2(self, e: GenerarPista2):
-        r = self.pista2.generar(e.objeto, e.rasgos, e.pista1, e.intentos_fallidos)
-        self._run(self.fsm.pista2_lista(e.token, r.texto, r.info))
+    # [lp:gm-trabajos]
+    def _on_trabajos(self):
+        """Trabajo lento, fuera del lock: llamar al juez o a ClueLLM (cada uno con su
+        tiempo límite). Solo el resultado entra a la máquina de estados, bajo lock."""
+        while True:
+            try:
+                e = self._trabajos.get_nowait()
+            except queue.Empty:
+                return
+            if isinstance(e, Juzgar):
+                juicio = self.fsm.judge.judge(e.texto, e.objeto)
+                with self._lock:
+                    efectos = self.fsm.juicio_listo(e.turn_id, juicio)
+                    if efectos:
+                        self.latencia.juzgado(e.turn_id)
+                    self._run(efectos)
+            elif isinstance(e, GenerarPista2):
+                r = self.pista2.generar(e.objeto, e.rasgos, e.pista1, e.intentos_fallidos)
+                with self._lock:
+                    self._run(self.fsm.pista2_lista(e.token, r.texto, r.info))
+    # [/lp]
 
+    @con_lock
     def _on_pistas(self, fut, ms=None):
         clues = error = None
         try:
@@ -333,6 +381,7 @@ class GameManager(Node):
             self.get_logger().warning(f'{topic}: JSON inválido ({e}): {msg.data[:200]}')
             return None
 
+    @con_lock
     def _on_plan_done(self, msg: String):
         d = self._json(msg, '/veoveo/plan_done')
         if not d:
@@ -343,16 +392,15 @@ class GameManager(Node):
             return
         self._run(self.fsm.plan_done(pid, bool(d.get('ok', True))))
 
+    @con_lock
     def _on_asr(self, msg: String):
         d = self._json(msg, '/veoveo/asr')
         if d:
-            efectos = self.fsm.asr(d.get('turn_id'), str(d.get('text', '')),
-                                   t_unmute=d.get('t_unmute'), t_mute=d.get('t_mute'),
-                                   stt_ms=d.get('stt_ms'))
-            if efectos:
-                self.latencia.juzgado(d.get('turn_id'))
-            self._run(efectos)
+            self._run(self.fsm.asr_recibida(d.get('turn_id'), str(d.get('text', '')),
+                                            t_unmute=d.get('t_unmute'), t_mute=d.get('t_mute'),
+                                            stt_ms=d.get('stt_ms')))
 
+    @con_lock
     def _on_mic_event(self, msg: String):
         d = self._json(msg, '/veoveo/mic_event')
         if d and d.get('evento') == 'unmute':
@@ -361,6 +409,7 @@ class GameManager(Node):
             self.latencia.mute(d.get('turn_id'))
             self._run(self.fsm.mute(d.get('turn_id')))
 
+    @con_lock
     def _on_plan_progress(self, msg: String):
         d = self._json(msg, '/veoveo/plan_progress')
         if d and d.get('evento') == 'habla_inicio':
@@ -368,6 +417,7 @@ class GameManager(Node):
             if ev:
                 self._publicar_evento(self.fsm.evento('latencia', **ev).datos)
 
+    @con_lock
     def _on_control(self, msg: String):
         d = self._json(msg, '/veoveo/control')
         if d and d.get('cmd'):
@@ -375,6 +425,7 @@ class GameManager(Node):
                 self._run(self._preflight())
             self._run(self.fsm.control(str(d['cmd']), d.get('args') or {}))
 
+    @con_lock
     def _on_tick(self):
         efectos = self.fsm.tick()
         b = self._barrido
@@ -397,8 +448,10 @@ class GameManager(Node):
 def main(args=None):
     rclpy.init(args=args)
     node = GameManager()
+    executor = MultiThreadedExecutor(num_threads=4)
+    executor.add_node(node)
     try:
-        rclpy.spin(node)
+        executor.spin()
     except KeyboardInterrupt:
         pass
     finally:
