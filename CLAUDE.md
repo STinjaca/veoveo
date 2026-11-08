@@ -1,6 +1,6 @@
 # Veo veo con NAO V6
 
-Juego "Veo veo" para un salón de clase con el robot NAO V6 (Orion), en el grupo Imagine (Uniandes). Hay un estudio que compara dos condiciones, una por bloque de rondas: **Guion (G)**, con las pistas de la ficha y frases fijas, y **LLM (L)**, con la pista 1 generada a partir de la imagen, la pista 2 generada a partir de los intentos fallidos y las reacciones del juez. Por eso el protocolo del juego es **fijo y determinista**: no hay un agente LLM libre.
+Juego "Veo veo" para un salón de clase con el robot NAO V6 (Orion), en el grupo Imagine (Uniandes). Hay un estudio que compara dos condiciones entre cursos (cada curso juega una sola): **Guion inteligente (G)**, con reglas sobre el catálogo (pista 2 por regla y reacción con lo que el intento comparte con el objeto), y **LLM (L)**, con la pista 1 generada a partir de la imagen, la pista 2 generada a partir de los intentos fallidos y las reacciones del juez. Por eso el protocolo del juego es **fijo y determinista**: no hay un agente LLM libre.
 
 > ⚠️ **ESTE REPO ES PÚBLICO.** Todo lo que se commitea lo puede leer cualquiera, y queda para siempre en el historial aunque después se borre. Antes de cada commit revisa `git diff --staged` contra la lista "Nunca al repo" de la sección Git. Si algo sensible llega a un commit, **no basta con borrarlo**: hay que avisar a Santiago, rotar la credencial y reescribir el historial.
 
@@ -104,7 +104,7 @@ Todo vive en `ros2_naoqi_ws/src/veoveo/`. colcon encuentra los dos paquetes ROS 
 ```
 ros2_naoqi_ws/src/veoveo/  # raíz del repo git, aquí va este CLAUDE.md
 veoveo/                    # ament_python
-  veoveo/core/             # fsm.py, judge.py, catalog.py, plans.py, providers.py, text.py, vision.py, judge_llm.py (sin ROS)
+  veoveo/core/             # fsm.py, judge.py, determinista.py, judge_llm.py, guion.py, clue_llm.py, catalog.py, plans.py, reacciones.py, frases.py, prompts.py, latencia.py, event_log.py, providers.py, text.py, vision.py (sin ROS)
   veoveo/nodes/            # game_manager.py, vision_node.py, behavior_renderer.py, event_logger.py, fake_renderer.py
   config/                  # catalog.yaml, calibration.yaml, session.yaml, mock_vision.yaml, prompts/
   launch/                  # juego_sin_robot.launch.py
@@ -230,7 +230,7 @@ Cada fase termina con una prueba. Las marcadas con 🤖 necesitan a Orion.
 |---|---|---|---|---|
 | 4 | `game_manager` + juez | FSM y juez con pytest; 8 rondas con `fake_renderer` y asr manual (`make cierre-fase4`) | — | **cerrada** (tag `fase-4`; capítulo `docs/lp/fase-4.md`) |
 | 4b | Juez LLM-first, resiliencia y expresividad | Juez con mock del LLM, fallas inyectadas, reglas de expresividad con pytest; cierres con ambigüedad, LLM caído y visión caída | — | **cerrada** (tag `fase-4b`; capítulo `docs/lp/fase-4b.md`) |
-| 4c | LLM frente a guion | Bloques G/L, pistas del LLM (ClueLLM), frases de guion, prompts versionados, latencia y juicio sin bloquear; cierre G → L | — | **terminada** (capítulo `docs/lp/fase-4c.md`; merge y tag `fase-4c` pendientes) |
+| 4c | Guion inteligente frente a LLM | Condición y curso por sesión, catálogo con forma/material/uso y colores compartidos, guion inteligente (plantilla y pista 2 por regla), pistas del LLM (ClueLLM), prompts versionados, latencia y juicio sin bloquear; cierre con una sesión G y una L | — | **terminada** (rama `fase/4c-guion-vs-llm`; capítulo `docs/lp/fase-4c.md`; merge y tag `fase-4c` pendientes) |
 | 7a | `event_logger` | JSONL con todos los tipos de evento (`make cierre-fase7a`) | — | **cerrada** (tag `fase-7a`; capítulo `docs/lp/fase-7a.md`; `latencia` la emite el `game_manager`, pendiente de la fase 5) |
 | 6 | Consola + rosbridge | Vistas de tallerista y operador contra `fake_renderer` | Pausar, corregir veredicto y vetar pista en plena ronda | pendiente |
 | 5 | `mic_client` + Whisper | Con cualquier micrófono: latencia STT y WER con frases de prueba. Requisitos de las fases 4 y 4b: `/veoveo/mic_event` unmute y mute (antes de transcribir), `turn_id` del turno abierto y respetar `{turn_id, cerrar: true}` (`docs/lp/fase-4b.md` § Requisitos para el `mic_client`) | Latencia de mute a voz con el micrófono real | pendiente |
