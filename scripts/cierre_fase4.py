@@ -1,30 +1,38 @@
 #!/usr/bin/env python3
-"""Prueba de cierre del juego sin robot: una sesión completa G → L, sin intervención.
+"""Prueba de cierre del juego sin robot: una sesión G y una sesión L completas.
 
 Corre dentro del contenedor aislado (`make cierre-fase4`), con el paquete ya
-compilado. Lanza `juego_sin_robot.launch.py` (event_logger, game_manager,
-vision_node mock y fake_renderer inmediato) con la config instalada (session.yaml
-real: práctica en guion, bloques [G, L] de 4 rondas, 30 s sin unmute), juega la
-sesión, guarda /veoveo/events en JSONL y verifica los eventos esperados.
+compilado. Para cada condición escribe un session.yaml temporal (el instalado, con
+`condicion`, `curso` y `sesion` propios), lanza `juego_sin_robot.launch.py`
+(event_logger, game_manager, vision_node mock y fake_renderer inmediato), juega la
+práctica y las 8 rondas, guarda /veoveo/events en JSONL y verifica los eventos.
 
 Cada intento manda unmute, mute y la transcripción, como hará el mic_client. Las
 fallas de red se simulan con parámetros de los nodos mock (servicio set_parameters):
 `mock_llm_falla` y `mock_clue_falla` en el game_manager y `mock_falla` en el vision_node.
 
-Guion (ronda: condición → caso):
-    0: P → acierto en la pista 1 (práctica, en guion)
-    1: G → intento ambiguo (el mismo puesto repite) y acierto en la pista 1
-    2: G → con el LLM caído: acierto en la pista 3 (6 fallos antes); decide el
-          juez determinista
-    3: G → 9 fallos
-    4: G → 30 s sin unmute (timeout) y, con el LLM lento, acierto: el estado se
-          sigue publicando mientras el juez espera (el juicio no bloquea el nodo)
-    5: L → pista 1 de la visión filtrada (nombra un objeto); 3 fallos, pista 2 del
-          LLM con los intentos fallidos y acierto en la pista 2
-    6: L → ClueLLM caído: la pista 2 sale de la ficha; rendición
-    7: L → visión caída: elección por calibración, pistas de ficha; saltar ronda
-    8: L → pausa y reanudación, veto de la pista 1, fallo con corrección de
-          transcripción que no lo cambia, fallo y corrección de veredicto a acierto
+Sesión G (guion inteligente):
+    0: práctica → acierto en la pista 1
+    1: ambiguo (el mismo puesto repite); fallo con un objeto del mismo color
+       (plantilla), fallo sin objeto (frase fija) y acierto
+    2: juez LLM caído → acierto en la pista 3; decide el juez determinista
+    3: 9 fallos; los tres primeros nombran objetos y la pista 2 sale de la regla
+    4: 30 s sin unmute y, con el juez lento, acierto sin bloquear el nodo
+    5: 3 fallos y acierto en la pista 2
+    6: rendición
+    7: visión caída → elección por calibración; saltar ronda
+    8: pausa, corrección de transcripción y corrección de veredicto a acierto
+Sesión L (LLM):
+    0: práctica → pista 1 del LLM y acierto
+    1: pista 1 filtrada (nombra un objeto); 3 fallos, pista 2 del LLM con los
+       intentos fallidos y acierto en la pista 2
+    2: ClueLLM caído → pista 2 de la regla, degradada; rendición
+    3: pista 2 del LLM filtrada (letra inicial) → regla; acierto en la pista 2
+    4: visión caída → calibración y pista 1 de la ficha; saltar ronda
+    5: pausa, veto de la pista 1, corrección de transcripción y de veredicto
+    6: 9 fallos
+    7: juez LLM caído → acierto en la pista 3
+    8: ambiguo y acierto
 
 Sale con código 0 si todas las verificaciones pasan.
 """
@@ -48,12 +56,15 @@ from rclpy.qos import DurabilityPolicy, QoSProfile, ReliabilityPolicy
 from std_msgs.msg import String
 
 from veoveo.core.catalog import load_catalog
+from veoveo.core.guion import GuionInteligente
+from veoveo.core.text import lema
 
 QOS_STATE = QoSProfile(depth=1, reliability=ReliabilityPolicy.RELIABLE,
                        durability=DurabilityPolicy.TRANSIENT_LOCAL)
 FALLO = 'no sé qué es'          # el juez no lo reconoce y el LLM mock devuelve null
 AMBIGUO = 'el banano o la manzana'   # nombra dos objetos: el LLM mock lo marca ambiguo
-COMUNES = ('ts', 'sesion', 'ronda', 'condicion', 'estado', 'tipo')
+COMUNES = ('ts', 'sesion', 'curso', 'ronda', 'condicion', 'estado', 'tipo')
+CONDICIONES = ('G', 'L')
 
 
 class Harness(Node):
@@ -111,6 +122,23 @@ class Harness(Node):
         self._turnos_usados = len(self.turns)
         return self.turns[-1]
 
+    def iniciar(self, timeout: float = 30.0):
+        """Inicia la sesión con {cmd: start}, como el operador, cuando el game_manager
+        escucha /veoveo/control y el arnés y el event_logger están suscritos a
+        /veoveo/events (así no se pierde ningún evento del arranque)."""
+        self.spin_until(lambda: (self.pub_ctrl.get_subscription_count() >= 1
+                                 and self.count_subscribers('/veoveo/events') >= 2
+                                 and self.count_publishers('/veoveo/events') >= 1
+                                 and self.state.get('estado') == 'inicio'),
+                        timeout, 'el game_manager listo para iniciar')
+        self.spin_for(0.5)
+        self.control('start')
+
+    def ronda_lista(self, timeout: float = 15.0):
+        """Espera el primer turno de la ronda sin consumirlo (para leer el objeto)."""
+        n = self._turnos_usados
+        self.spin_until(lambda: len(self.turns) > n, timeout, 'el primer turno de la ronda')
+
     def estado(self, estado: str, timeout: float = 15.0):
         self.spin_until(lambda: self.state.get('estado') == estado, timeout, f'estado {estado}')
 
@@ -166,6 +194,13 @@ class Harness(Node):
     def respuesta(self) -> str:
         return f'creo que es {self.catalog.get(self.state["objeto"]).nombre}'
 
+    def otros(self, n: int) -> list:
+        """`n` objetos de juego distintos del elegido; el primero comparte su color."""
+        elegido = self.catalog.get(self.state['objeto'])
+        resto = [o for o in self.catalog.juego if o.id != elegido.id]
+        resto.sort(key=lambda o: lema(o.color) != lema(elegido.color))   # estable
+        return [f'es {o.nombre}' for o in resto[:n]]
+
     def fallar_y_seguir(self, n: int):
         for _ in range(n):
             self.intentar(self.turno(), FALLO)
@@ -182,27 +217,31 @@ class Harness(Node):
 
 
 # [lp:guion]
-def jugar(h: Harness):
+def jugar_g(h: Harness):
     gm, vn = '/game_manager', '/vision_node'
-    # 0 · práctica (guion): acierto en la pista 1
+    # 0 · práctica: acierto en la pista 1
     t = h.turno(timeout=30)
     h.intentar(t, h.respuesta()); h.retirar()
-    # 1 · G: intento ambiguo (mismo puesto repite) y acierto en la pista 1
+    # 1 · ambiguo; fallo con un objeto del mismo color (plantilla), fallo sin objeto y acierto
     t = h.turno()
     h.intentar(t, AMBIGUO)
     t2 = h.turno()
     assert t2['seat'] == t['seat'], 'tras un ambiguo debe repetir el mismo puesto'
-    h.intentar(t2, h.respuesta())
+    h.intentar(t2, h.otros(1)[0])
+    h.intentar(h.turno(), FALLO)
+    h.intentar(h.turno(), h.respuesta())
     h.retirar(antes=lambda: h.param(gm, 'mock_llm_falla', 'error'))
-    # 2 · G: LLM caído; acierto en la pista 3
+    # 2 · juez LLM caído; acierto en la pista 3
     h.fallar_y_seguir(6)
-    t = h.turno()
-    h.intentar(t, h.respuesta())
+    h.intentar(h.turno(), h.respuesta())
     h.retirar(antes=lambda: h.param(gm, 'mock_llm_falla', 'no'))
-    # 3 · G: 9 fallos
-    h.fallar_y_seguir(9)
+    # 3 · 9 fallos; los tres primeros nombran objetos (pista 2 por regla)
+    h.ronda_lista()
+    for texto in h.otros(3):
+        h.intentar(h.turno(), texto)
+    h.fallar_y_seguir(6)
     h.retirar()
-    # 4 · G: 30 s sin unmute y, con el LLM lento, acierto sin bloquear el nodo
+    # 4 · 30 s sin unmute y, con el juez lento, acierto sin bloquear el nodo
     h.turno()
     print('   ronda 4: esperando el timeout de 30 s sin unmute...', flush=True)
     t = h.turno(timeout=40)
@@ -214,53 +253,118 @@ def jugar(h: Harness):
     h.lento = {'s': time.monotonic() - t0,
                'estados': sum(1 for x in h.state_t[n0:] if x - t0 < 1.9)}
     h.param(gm, 'mock_llm_falla', 'no')
-    h.retirar(antes=lambda: h.param(vn, 'mock_falla', 'pista_con_nombre'))
-    # 5 · L: pista 1 filtrada; 3 fallos, pista 2 del LLM y acierto en la pista 2
+    h.retirar()
+    # 5 · 3 fallos y acierto en la pista 2
     h.fallar_y_seguir(3)
-    t = h.turno()
-    h.intentar(t, h.respuesta())
-    h.retirar(antes=lambda: (h.param(vn, 'mock_falla', 'no'),
-                             h.param(gm, 'mock_clue_falla', 'error')))
-    # 6 · L: ClueLLM caído; 3 fallos, pista 2 de la ficha y rendición
-    h.fallar_y_seguir(3)
-    t = h.turno()
-    h.intentar(t, '¡Nos rendimos!')
-    h.retirar(antes=lambda: (h.param(gm, 'mock_clue_falla', 'no'),
-                             h.param(vn, 'mock_falla', 'error')))
-    # 7 · L: visión caída; elección por calibración y saltar ronda
+    h.intentar(h.turno(), h.respuesta())
+    h.retirar()
+    # 6 · rendición
+    h.intentar(h.turno(), '¡Nos rendimos!')
+    h.retirar(antes=lambda: h.param(vn, 'mock_falla', 'error'))
+    # 7 · visión caída; elección por calibración y saltar ronda
     h.turno()
     h.control('skip')
     h.retirar(antes=lambda: h.param(vn, 'mock_falla', 'no'))
-    # 8 · L: pausa, veto, corrección de transcripción y corrección de veredicto
+    # 8 · pausa, corrección de transcripción y de veredicto
+    corregir(h, vetar=False)
+    h.evento(lambda e: e['tipo'] == 'fin_sesion', 15, 'fin_sesion')
+
+
+def jugar_l(h: Harness):
+    gm, vn = '/game_manager', '/vision_node'
+    # 0 · práctica: pista 1 del LLM y acierto
+    t = h.turno(timeout=30)
+    h.intentar(t, h.respuesta())
+    h.retirar(antes=lambda: h.param(vn, 'mock_falla', 'pista_con_nombre'))
+    # 1 · pista 1 filtrada; 3 fallos con objetos, pista 2 del LLM y acierto
+    h.ronda_lista()
+    for texto in h.otros(3):
+        h.intentar(h.turno(), texto)
+    h.intentar(h.turno(), h.respuesta())
+    h.retirar(antes=lambda: (h.param(vn, 'mock_falla', 'no'),
+                             h.param(gm, 'mock_clue_falla', 'error')))
+    # 2 · ClueLLM caído; pista 2 de la regla y rendición
+    h.fallar_y_seguir(3)
+    h.intentar(h.turno(), '¡Nos rendimos!')
+    h.retirar(antes=lambda: h.param(gm, 'mock_clue_falla', 'pista_con_letra'))
+    # 3 · pista 2 del LLM filtrada (letra inicial) → regla; acierto en la pista 2
+    h.fallar_y_seguir(3)
+    h.intentar(h.turno(), h.respuesta())
+    h.retirar(antes=lambda: (h.param(gm, 'mock_clue_falla', 'no'),
+                             h.param(vn, 'mock_falla', 'error')))
+    # 4 · visión caída; calibración y saltar ronda
+    h.turno()
+    h.control('skip')
+    h.retirar(antes=lambda: h.param(vn, 'mock_falla', 'no'))
+    # 5 · pausa, veto de la pista 1, corrección de transcripción y de veredicto
+    corregir(h, vetar=True)
+    # 6 · 9 fallos
+    h.fallar_y_seguir(9)
+    h.retirar(antes=lambda: h.param(gm, 'mock_llm_falla', 'error'))
+    # 7 · juez LLM caído; acierto en la pista 3
+    h.fallar_y_seguir(6)
+    h.intentar(h.turno(), h.respuesta())
+    h.retirar(antes=lambda: h.param(gm, 'mock_llm_falla', 'no'))
+    # 8 · ambiguo y acierto
     t = h.turno()
-    h.control('pause')
-    h.spin_for(1.0)
-    h.control('resume')
-    h.control('veto_clue', k=1)
-    h.intentar(t, FALLO)
-    h.evento(lambda e: e['tipo'] == 'veredicto' and e['ronda'] == 8, 10,
-             'el veredicto de la ronda 8')
-    h.control('fix_transcript', texto='no sé, ¿un trapo?')    # sigue siendo fallo
-    t = h.turno()
-    h.intentar(t, 'la tapa')
-    h.evento(lambda e: e['tipo'] == 'intento' and e.get('turn_id') == t['turn_id'], 10,
-             'el segundo intento de la ronda 8')
-    h.evento(lambda e: e['tipo'] == 'veredicto' and e['ronda'] == 8
-             and sum(1 for x in h.events if x['tipo'] == 'veredicto' and x['ronda'] == 8) >= 3,
-             10, 'el segundo veredicto de la ronda 8')
-    h.control('fix_verdict', resultado='acierto')
+    h.intentar(t, AMBIGUO)
+    h.intentar(h.turno(), h.respuesta())
     h.retirar()
     h.evento(lambda e: e['tipo'] == 'fin_sesion', 15, 'fin_sesion')
 # [/lp]
 
 
-def verificar(events: list, session: dict, sin_registro: list) -> list:
+def corregir(h: Harness, vetar: bool):
+    """Pausa y reanuda, veta la pista 1 (en L), falla, corrige la transcripción (sigue
+    siendo fallo), falla de nuevo y el operador corrige el veredicto a acierto."""
+    t = h.turno()
+    ronda = h.state.get('ronda')
+    h.control('pause')
+    h.spin_for(1.0)
+    h.control('resume')
+    if vetar:
+        h.control('veto_clue', k=1)
+    h.intentar(t, FALLO)
+    h.evento(lambda e: e['tipo'] == 'veredicto' and e['ronda'] == ronda, 10,
+             f'el veredicto de la ronda {ronda}')
+    h.control('fix_transcript', texto='no sé, ¿un trapo?')    # sigue siendo fallo
+    t = h.turno()
+    h.intentar(t, 'la tapa')
+    h.evento(lambda e: e['tipo'] == 'intento' and e.get('turn_id') == t['turn_id'], 10,
+             f'el segundo intento de la ronda {ronda}')
+    h.evento(lambda e: e['tipo'] == 'veredicto' and e['ronda'] == ronda
+             and sum(1 for x in h.events if x['tipo'] == 'veredicto' and x['ronda'] == ronda) >= 3,
+             10, f'el segundo veredicto de la ronda {ronda}')
+    h.control('fix_verdict', resultado='acierto')
+    h.retirar()
+
+
+JUGAR = {'G': jugar_g, 'L': jugar_l}
+
+# Revelar por ronda: (motivo, acierto, pistas, intentos). El ambiguo no cuenta.
+REVELAR = {
+    'G': {0: ('acierto', True, 1, 1), 1: ('acierto', True, 1, 3), 2: ('acierto', True, 3, 7),
+          3: ('9_fallos', False, 3, 9), 4: ('acierto', True, 1, 2), 5: ('acierto', True, 2, 4),
+          6: ('rendicion', False, 1, 1), 8: ('acierto', True, 1, 2)},
+    'L': {0: ('acierto', True, 1, 1), 1: ('acierto', True, 2, 4), 2: ('rendicion', False, 2, 4),
+          3: ('acierto', True, 2, 4), 5: ('acierto', True, 1, 2), 6: ('9_fallos', False, 3, 9),
+          7: ('acierto', True, 3, 7), 8: ('acierto', True, 1, 1)},
+}
+SALTADA = {'G': 7, 'L': 4}
+DEGRADADAS = {'G': [2, 4, 7], 'L': [2, 4, 7]}
+JUEZ_CAIDO = {'G': 2, 'L': 7}
+CORREGIDA = {'G': 8, 'L': 5}
+
+
+def verificar(events: list, session: dict, catalog=None) -> list:
     """Devuelve la lista de fallos (vacía si todo está bien)."""
     fallos = []
+    cond = session['condicion']
+    sin_registro = session.get('sin_registro', [])
 
-    def check(cond, msg):
-        if not cond:
-            fallos.append(msg)
+    def check(c, msg):
+        if not c:
+            fallos.append(f'[{cond}] {msg}')
 
     por_ronda = defaultdict(list)
     for e in events:
@@ -278,138 +382,165 @@ def verificar(events: list, session: dict, sin_registro: list) -> list:
         return [e for e in por_ronda[r] if e['tipo'] == tipo
                 and all(e.get(k) == v for k, v in campos.items())]
 
-    # Práctica y bloques según session.yaml.
-    bloques = list(session.get('bloques', ['G', 'L']))
-    n = int(session.get('rondas_por_bloque', 4))
-    esperadas = [('P', 0)] + [(c, b) for b, c in enumerate(bloques, 1) for _ in range(n)]
-    for r, (cond, bloque) in enumerate(esperadas):
-        evs = por_ronda[r]
-        check(evs and all(e['condicion'] == cond and e['bloque'] == bloque for e in evs),
-              f'ronda {r}: condición/bloque != {cond}/{bloque}')
+    # Una sola condición y un curso en toda la sesión; la práctica marcada.
+    check({(e.get('condicion'), e.get('curso')) for e in events} == {(cond, session['curso'])},
+          'condición o curso distintos de session.yaml')
+    check(all(e.get('practica') is True for e in por_ronda[0])
+          and not any('practica' in e for r in range(1, 9) for e in por_ronda[r]),
+          'práctica mal marcada')
+    for r in range(9):
         check(len(de(r, 'barrido_zona')) == 3, f'ronda {r}: barrido_zona != 3')
         check(len(de(r, 'eleccion')) == 1, f'ronda {r}: eleccion != 1')
         check(len(de(r, 'control', cmd='retirado')) == 1, f'ronda {r}: control retirado != 1')
-    guion = [r for r, (c, _) in enumerate(esperadas) if c in ('P', 'G')]
-    llm = [r for r, (c, _) in enumerate(esperadas) if c == 'L']
 
     pre = [e for e in events if e['tipo'] == 'preflight']
     check(len(pre) == 1 and pre[0]['resultado'] == 'omitido' and pre[0]['provider'] == 'mock',
           f'preflight != 1 omitido: {pre}')
 
     # Cada intento juzgado (incluida la re-evaluación de una transcripción) pasa por el juez LLM.
-    for r in range(len(esperadas)):
+    for r in range(9):
         juzgados = [e for e in de(r, 'veredicto') if e['metodo'] not in ('comando', 'timeout', 'operador')]
         check(len(de(r, 'juez_llm')) == len(juzgados), f'ronda {r}: juez_llm != intentos juzgados')
 
-    # Revelar: (motivo, acierto, pistas, intentos)
-    esperado = {0: ('acierto', True, 1, 1), 1: ('acierto', True, 1, 1),   # el ambiguo no cuenta
-                2: ('acierto', True, 3, 7), 3: ('9_fallos', False, 3, 9),
-                4: ('acierto', True, 1, 2), 5: ('acierto', True, 2, 4),
-                6: ('rendicion', False, 2, 4), 8: ('acierto', True, 1, 2)}
-    for r, exp in esperado.items():
+    for r, exp in REVELAR[cond].items():
         rev = de(r, 'revelar')
         got = (rev[0]['motivo'], rev[0]['acierto'], rev[0]['pistas'], rev[0]['intentos']) if len(rev) == 1 else rev
         check(got == exp, f'ronda {r}: revelar {got} != {exp}')
-    check(len(de(7, 'ronda_saltada')) == 1 and not de(7, 'revelar'), 'ronda 7: no quedó como saltada')
+    sal = SALTADA[cond]
+    check(len(de(sal, 'ronda_saltada')) == 1 and not de(sal, 'revelar'), f'ronda {sal}: no quedó como saltada')
 
-    # Guion: pistas de la ficha y frases fijas; LLM: pista 1 y 2 generadas, reacciones del LLM.
-    for r in guion:
-        check([(e['k'], e['fuente']) for e in de(r, 'pista_generada')] ==
-              [(1, 'ficha'), (2, 'ficha'), (3, 'ficha')], f'ronda {r}: pistas de guion no son de la ficha')
-        check(all(e['fuente'] == 'guion' for e in de(r, 'reaccion')), f'ronda {r}: reacción que no es del guion')
-    for r in llm:
-        check(not any(e['fuente'] == 'guion' for e in de(r, 'reaccion')), f'ronda {r}: frase de guion en L')
-    check(any(e['fuente'] == 'llm' and e['momento'] in ('fallo', 'acierto') for e in de(5, 'reaccion')),
-          'ronda 5: sin reacción del LLM')
+    # Pistas: la 1 y la 3 de la ficha (G) o la 1 del LLM (L); la 2 por regla o del LLM.
+    pistas = {r: {e['k']: e for e in de(r, 'pista_generada')} for r in range(9)}
+    reacciones = [e for e in events if e['tipo'] == 'reaccion']
+    for r in range(9):
+        if 3 in pistas[r]:
+            check(pistas[r][3]['fuente'] == 'ficha', f'ronda {r}: pista 3 no es de la ficha')
+    if cond == 'G':
+        for r in range(9):
+            check(pistas[r].get(1, {}).get('fuente') == 'ficha', f'ronda {r}: pista 1 no es de la ficha')
+            check(pistas[r].get(2, {}).get('fuente', 'regla') == 'regla', f'ronda {r}: pista 2 no es regla')
+        check({e['fuente'] for e in reacciones} <= {'guion', 'regla'}, 'reacción que no es del guion')
+        f1 = [e for e in de(1, 'reaccion') if e['momento'] == 'fallo']
+        check([(e['fuente'], e.get('atributo')) for e in f1] == [('regla', 'color'), ('guion', None)],
+              f'ronda 1: reacciones a los fallos {f1}')
+        # Ronda 3: la pista 2 es la que calcula el guion con lo que se dijo.
+        dichos = [e['objeto'] for e in de(3, 'veredicto', resultado='fallo') if e['objeto']][:3]
+        elegido = de(3, 'eleccion')[0]['objeto']
+        esperada = GuionInteligente(catalog).pista2(elegido, dichos)
+        p2 = pistas[3].get(2, {})
+        check((p2.get('texto'), p2.get('atributo'), p2.get('descartados')) ==
+              (esperada.valor, esperada.tipo, esperada.descartados),
+              f'ronda 3: pista 2 {p2} != regla {esperada} (dichos {dichos})')
+        check(len(dichos) >= 2, f'ronda 3: pocos objetos dichos con registro: {dichos}')
+    else:
+        check(not {e['fuente'] for e in reacciones} & {'guion', 'regla'}, 'frase de guion en L')
+        check(any(e['fuente'] == 'llm' and e['momento'] in ('fallo', 'acierto') for e in reacciones),
+              'sin reacciones del LLM')
+        check(pistas[0].get(1, {}).get('fuente') == 'llm', f'práctica: pista 1 {pistas[0].get(1)}')
+        # Ronda 1: pista 1 filtrada y pista 2 del LLM con los intentos fallidos.
+        p1, p2 = pistas[1].get(1, {}), pistas[1].get(2, {})
+        check(p1.get('fuente') == 'ficha' and p1.get('filtrada'), f'ronda 1: pista 1 {p1}')
+        fallidos = [e['texto'] for e in de(1, 'intento') if e['texto'] is not None][:3]
+        check(p2.get('fuente') == 'llm' and p2.get('intentos_previos') == fallidos
+              and p2.get('ms') is not None, f'ronda 1: pista 2 {p2} (fallidos {fallidos})')
+        check([e['k'] for e in de(1, 'pista_dicha')] == [1, 2], 'ronda 1: pistas dichas != 1, 2')
+        # Ronda 2: ClueLLM caído → regla, degradada, con alerta.
+        p2 = pistas[2].get(2, {})
+        check(p2.get('fuente') == 'regla' and p2.get('degradado') and p2.get('error'), f'ronda 2: pista 2 {p2}')
+        check(any('pista 2' in e['mensaje'] for e in de(2, 'alerta')), 'ronda 2: sin alerta de pista 2')
+        # Ronda 3: pista 2 filtrada → regla, sin degradar.
+        p2 = pistas[3].get(2, {})
+        check(p2.get('fuente') == 'regla' and p2.get('filtrada') and not p2.get('degradado')
+              and p2.get('texto', '').startswith('Empieza con la letra'), f'ronda 3: pista 2 {p2}')
+        check(len(de(5, 'pista_vetada', k=1)) == 1, 'ronda 5: falta pista_vetada')
+        check(pistas[4].get(1, {}).get('fuente') == 'ficha', 'ronda 4: pista 1 sin visión no es de la ficha')
 
-    # Ronda 1: ambiguo → el mismo puesto repite sin gastar intento.
-    check(len(de(1, 'veredicto', resultado='ambiguo', metodo='llm')) == 1, 'ronda 1: sin ambiguo')
-    seats1 = [e['seat'] for e in de(1, 'turno')]
-    check(len(seats1) == 2 and seats1[0] == seats1[1], f'ronda 1: el puesto no repitió {seats1}')
+    # Juez LLM caído → determinista, degradado, revisión y alerta.
+    jc = JUEZ_CAIDO[cond]
+    jl = de(jc, 'juez_llm')
+    check(jl and all(e['degradado'] and e['error'] for e in jl), f'ronda {jc}: juez_llm no degradado')
+    check(all(e['degradado'] and e['revision'] for e in de(jc, 'veredicto')), f'ronda {jc}: veredictos sin degradar')
+    check(len([e for e in de(jc, 'alerta') if 'juez LLM' in e['mensaje']]) == 1, f'ronda {jc}: alerta LLM != 1')
+    check(not any(e['degradado'] for e in de(jc + 1, 'juez_llm')), f'ronda {jc + 1}: el LLM no se recuperó')
 
-    # Ronda 2: LLM caído → determinista, degradado, revisión y alerta (G sigue con su guion).
-    jl2 = de(2, 'juez_llm')
-    check(jl2 and all(e['degradado'] and e['error'] for e in jl2), 'ronda 2: juez_llm no degradado')
-    check(all(e['degradado'] and e['revision'] for e in de(2, 'veredicto')), 'ronda 2: veredictos sin degradar')
-    check(len([e for e in de(2, 'alerta') if 'juez LLM' in e['mensaje']]) == 1, 'ronda 2: alerta LLM != 1')
-    check(not any(e['degradado'] for e in de(3, 'juez_llm')), 'ronda 3: el LLM no se recuperó')
+    # Ambiguo: el mismo puesto repite sin gastar intento.
+    amb = 1 if cond == 'G' else 8
+    check(len(de(amb, 'veredicto', resultado='ambiguo', metodo='llm')) == 1, f'ronda {amb}: sin ambiguo')
+    seats = [e['seat'] for e in de(amb, 'turno')]
+    check(len(seats) >= 2 and seats[0] == seats[1], f'ronda {amb}: el puesto no repitió {seats}')
 
-    # Ronda 4: timeout y juicio lento sin bloquear el nodo.
-    check(len(de(4, 'veredicto', resultado='fallo', metodo='timeout')) == 1, 'ronda 4: sin veredicto timeout')
-    lento = [e for e in de(4, 'juez_llm') if e['degradado']]
-    check(len(lento) == 1 and 'sin respuesta' in (lento[0]['error'] or ''), f'ronda 4: juicio lento {lento}')
+    if cond == 'G':
+        check(len(de(4, 'veredicto', resultado='fallo', metodo='timeout')) == 1, 'ronda 4: sin veredicto timeout')
+        lento = [e for e in de(4, 'juez_llm') if e['degradado']]
+        check(len(lento) == 1 and 'sin respuesta' in (lento[0]['error'] or ''), f'ronda 4: juicio lento {lento}')
 
-    # Ronda 5: pista 1 filtrada (ficha) y pista 2 del LLM con los intentos fallidos.
-    p5 = {e['k']: e for e in de(5, 'pista_generada')}
-    check(p5.get(1, {}).get('fuente') == 'ficha' and p5.get(1, {}).get('filtrada'), f'ronda 5: pista 1 {p5.get(1)}')
-    fallidos5 = [e['texto'] for e in de(5, 'intento') if e['texto'] is not None][:3]
-    check(p5.get(2, {}).get('fuente') == 'llm' and p5[2]['intentos_previos'] == fallidos5
-          and p5[2]['ms'] is not None, f'ronda 5: pista 2 {p5.get(2)} (fallidos {fallidos5})')
-    check([e['k'] for e in de(5, 'pista_dicha')] == [1, 2], 'ronda 5: pistas dichas != 1, 2')
+    # Visión caída → calibración.
+    sal_ev = de(sal, 'eleccion')
+    check(all(e['degradado'] for e in de(sal, 'barrido_zona')), f'ronda {sal}: barrido no degradado')
+    check(sal_ev and sal_ev[0]['metodo'] == 'calibracion' and sal_ev[0]['degradado'], f'ronda {sal}: elección {sal_ev}')
+    check(any('visión' in e['mensaje'] for e in de(sal, 'alerta')), f'ronda {sal}: sin alerta de visión')
+    check(not any(e['degradado'] for e in de(sal + 1, 'barrido_zona')), f'ronda {sal + 1}: la visión no se recuperó')
 
-    # Ronda 6: ClueLLM caído → pista 2 de la ficha, degradada, con alerta.
-    p6 = {e['k']: e for e in de(6, 'pista_generada')}
-    check(p6.get(2, {}).get('fuente') == 'ficha' and p6[2]['degradado'] and p6[2]['error'],
-          f'ronda 6: pista 2 {p6.get(2)}')
-    check(any('pista 2' in e['mensaje'] for e in de(6, 'alerta')), 'ronda 6: sin alerta de pista 2')
+    # Pausa y correcciones.
+    c = CORREGIDA[cond]
+    check(len(de(c, 'control', cmd='pause')) == 1 and len(de(c, 'control', cmd='resume')) == 1,
+          f'ronda {c}: faltan pause/resume')
+    corr = de(c, 'transcripcion_corregida')
+    check(len(corr) == 1 and corr[0]['despues'] == 'no sé, ¿un trapo?', f'ronda {c}: falta transcripcion_corregida')
+    check(len(de(c, 'veredicto', resultado='acierto', metodo='operador')) == 1, f'ronda {c}: falta corrección del operador')
 
-    # Ronda 7: visión caída → calibración y pistas de ficha.
-    check(len(de(7, 'barrido_zona')) == 3 and all(e['degradado'] for e in de(7, 'barrido_zona')),
-          'ronda 7: barrido no degradado')
-    el7 = de(7, 'eleccion')
-    check(el7 and el7[0]['metodo'] == 'calibracion' and el7[0]['degradado'], f'ronda 7: elección {el7}')
-    check([e['fuente'] for e in de(7, 'pista_generada')] == ['ficha'] * 3, 'ronda 7: pistas no de ficha')
-    check(any('visión' in e['mensaje'] for e in de(7, 'alerta')), 'ronda 7: sin alerta de visión')
-    check(not any(e['degradado'] for e in de(8, 'barrido_zona')), 'ronda 8: la visión no se recuperó')
-
-    # Ronda 8: pausa, veto, corrección de transcripción y de veredicto.
-    check(len(de(8, 'control', cmd='pause')) == 1 and len(de(8, 'control', cmd='resume')) == 1,
-          'ronda 8: faltan pause/resume')
-    check(len(de(8, 'pista_vetada', k=1)) == 1, 'ronda 8: falta pista_vetada')
-    corr = de(8, 'transcripcion_corregida')
-    check(len(corr) == 1 and corr[0]['despues'] == 'no sé, ¿un trapo?', 'ronda 8: falta transcripcion_corregida')
-    check(len(de(8, 'veredicto', resultado='acierto', metodo='operador')) == 1, 'ronda 8: falta corrección del operador')
-
-    # Rondas marcadas: solo las que tuvieron fallas inyectadas.
     marcadas = sorted(e['ronda'] for e in events if e['tipo'] in ('revelar', 'ronda_saltada')
                       and e.get('degradada'))
-    check(marcadas == [2, 4, 6, 7], f'rondas degradadas {marcadas} != [2, 4, 6, 7]')
+    check(marcadas == DEGRADADAS[cond], f'rondas degradadas {marcadas} != {DEGRADADAS[cond]}')
 
-    # Latencia: una por cada intento que llegó con mute.
+    # Latencia y "pensando": una por cada intento que llegó con mute.
     con_mute = [e for e in events if e['tipo'] == 'intento' and not e.get('sin_unmute')]
     lat = [e for e in events if e['tipo'] == 'latencia']
     check(len(lat) == len(con_mute), f'latencia {len(lat)} != intentos con mute {len(con_mute)}')
     check({e['turn_id'] for e in lat} == {e['turn_id'] for e in con_mute}, 'latencia de turnos equivocados')
     check(all(0 <= e['ms_mute_a_voz'] <= e['ms_mute_a_respuesta'] for e in lat), 'latencias incoherentes')
+    pensando = sum(1 for e in reacciones if e['momento'] == 'pensando')
+    check(pensando == len(con_mute), f'frases de "pensando" {pensando} != intentos con mute {len(con_mute)}')
 
-    objetos = [de(r, 'eleccion')[0]['objeto'] for r in range(1, len(esperadas)) if de(r, 'eleccion')]
+    objetos = [de(r, 'eleccion')[0]['objeto'] for r in range(1, 9) if de(r, 'eleccion')]
     check(len(set(objetos)) == len(objetos), f'objetos repetidos entre rondas: {objetos}')
     alertas = [e for e in events if e['tipo'] == 'alerta']
     check(not [a for a in alertas if 'reserva' in a['mensaje']], 'se usó la reserva')
     cal = [a for a in alertas if 'calibrado' in a['mensaje']]
     check(len(cal) == 1 and cal[0]['ronda'] == 0, f'alerta de calibración != 1 al iniciar: {cal}')
     check(len([e for e in events if e['tipo'] == 'fin_sesion']) == 1, 'fin_sesion != 1')
-    pensando = sum(1 for e in events if e['tipo'] == 'reaccion' and e['momento'] == 'pensando')
-    check(pensando == len(con_mute), f'frases de "pensando" {pensando} != intentos con mute {len(con_mute)}')
 
+    # Privacidad: los puestos sin registro no dejan lo que dijeron.
     for e in events:
         if e['tipo'] == 'intento' and e.get('seat') in sin_registro:
             check(e.get('texto') is None and e.get('sin_registro'), f'puesto {e["seat"]} guardó texto')
+        if e['tipo'] == 'reaccion' and e.get('sin_registro'):
+            check(e.get('texto') is None, f'reacción de un puesto sin registro con texto: {e}')
     check(any(e['tipo'] == 'intento' and e.get('seat') in sin_registro for e in events),
           'ningún intento de un puesto sin registro (no se probó)')
     return fallos
 
 
-def correr_sesion(out: Path, seed: int, logs_dir: str, al_retirar=None):
-    """Lanza el juego sin robot, juega el guion y devuelve (eventos, fallos, segundos, session).
+def session_de_prueba(cfg: Path, condicion: str, destino: Path) -> dict:
+    """session.yaml instalado, con la condición, el curso y el nombre de sesión de la prueba."""
+    import yaml
+    with open(cfg / 'session.yaml', encoding='utf-8') as f:
+        session = yaml.safe_load(f)
+    session.update(condicion=condicion, curso=f'C{condicion}', sesion=f'cierre-{condicion}')
+    destino.write_text(yaml.safe_dump(session, allow_unicode=True), encoding='utf-8')
+    return session
+
+
+def correr_sesion(out: Path, seed: int, logs_dir: str, condicion: str, al_retirar=None):
+    """Lanza el juego sin robot, juega la sesión de `condicion` y devuelve
+    (eventos, fallos, segundos, session).
 
     `logs_dir` es el directorio del event_logger: debe ser uno nuevo por corrida,
     para no mezclar pruebas con los logs de sesiones reales."""
     cfg = Path(get_package_share_directory('veoveo')) / 'config'
     catalog = load_catalog(cfg / 'catalog.yaml')
-    import yaml
-    with open(cfg / 'session.yaml', encoding='utf-8') as f:
-        session = yaml.safe_load(f)
+    session_file = Path(logs_dir) / f'session-{condicion}.yaml'
+    session = session_de_prueba(cfg, condicion, session_file)
 
     if not rclpy.ok():
         rclpy.init()
@@ -418,21 +549,24 @@ def correr_sesion(out: Path, seed: int, logs_dir: str, al_retirar=None):
     launch_log = open(out.with_suffix('.launch.log'), 'w')
     proc = subprocess.Popen(
         ['ros2', 'launch', 'veoveo', 'juego_sin_robot.launch.py', 'speed:=0.0',
-         f'seed:={seed}', 'autostart:=true', 'autostart_delay_s:=3.0', f'logs_dir:={logs_dir}'],
+         f'seed:={seed}', f'logs_dir:={logs_dir}',
+         f'session_file:={session_file}'],
         stdout=launch_log, stderr=subprocess.STDOUT, start_new_session=True)
     t0 = time.monotonic()
     fallos = []
     try:
-        jugar(h)
-        lento = getattr(h, 'lento', None)
-        # El juez lento tarda ~llm_timeout_s (2 s); mientras tanto el estado debe seguir
-        # publicándose (cada 1 s): si el juicio bloqueara el nodo, no llegaría ninguno.
-        if not lento or lento['s'] < 1.8 or lento['estados'] < 1:
-            fallos.append(f'ronda 4: el juicio lento bloqueó el nodo o no tardó: {lento}')
-        else:
-            print(f"   juicio lento: {lento['s']:.1f} s, {lento['estados']} estados publicados mientras tanto")
+        h.iniciar()
+        JUGAR[condicion](h)
+        if condicion == 'G':
+            lento = getattr(h, 'lento', None)
+            # El juez lento tarda ~llm_timeout_s (2 s); mientras tanto el estado debe seguir
+            # publicándose (cada 1 s): si el juicio bloqueara el nodo, no llegaría ninguno.
+            if not lento or lento['s'] < 1.8 or lento['estados'] < 1:
+                fallos.append(f'[G] ronda 4: el juicio lento bloqueó el nodo o no tardó: {lento}')
+            else:
+                print(f"   juicio lento: {lento['s']:.1f} s, {lento['estados']} estados publicados mientras tanto")
     except AssertionError as e:
-        fallos.append(f'el guion se detuvo: {e}')
+        fallos.append(f'[{condicion}] el guion se detuvo: {e}')
     finally:
         h.spin_for(0.5)
         os.killpg(proc.pid, signal.SIGINT)
@@ -445,7 +579,7 @@ def correr_sesion(out: Path, seed: int, logs_dir: str, al_retirar=None):
 
     with open(out, encoding='utf-8') as f:     # se verifica lo que quedó en el JSONL
         events = [json.loads(line) for line in f if line.strip()]
-    fallos += verificar(events, session, session.get('sin_registro', []))
+    fallos += verificar(events, session, catalog)
     return events, fallos, time.monotonic() - t0, session
 
 
@@ -460,22 +594,26 @@ def resumen(events: list, out) -> str:
 
 
 def main() -> int:
-    ap = argparse.ArgumentParser(description='Prueba de cierre de la fase 4')
-    ap.add_argument('--out', default='logs/cierre-fase4.jsonl')
+    ap = argparse.ArgumentParser(description='Prueba de cierre: sesiones G y L sin robot')
+    ap.add_argument('--out-dir', default='logs')
     ap.add_argument('--seed', type=int, default=4)
+    ap.add_argument('--condiciones', nargs='+', default=list(CONDICIONES), choices=CONDICIONES)
     args = ap.parse_args()
-    out = Path(args.out)
-    out.parent.mkdir(parents=True, exist_ok=True)
-    logs_dir = tempfile.mkdtemp(prefix='veoveo-cierre4-')
-
-    events, fallos, dur, _ = correr_sesion(out, args.seed, logs_dir)
-    print(f'\n{resumen(events, out)}\n({dur:.1f} s)')
+    fallos = []
+    for cond in args.condiciones:
+        out = Path(args.out_dir) / f'cierre-fase4-{cond}.jsonl'
+        out.parent.mkdir(parents=True, exist_ok=True)
+        logs_dir = tempfile.mkdtemp(prefix=f'veoveo-cierre4-{cond}-')
+        print(f'== Sesión {cond}', flush=True)
+        events, f_, dur, _ = correr_sesion(out, args.seed, logs_dir, cond)
+        print(f'{resumen(events, out)}\n({dur:.1f} s)', flush=True)
+        fallos += f_
     if fallos:
         print('\nFALLÓ:')
         for f_ in fallos:
             print(f'  - {f_}')
         return 1
-    print('\nOK: prueba de cierre de la fase 4 superada.')
+    print('\nOK: prueba de cierre superada (sesiones ' + ' y '.join(args.condiciones) + ').')
     rclpy.shutdown()
     return 0
 

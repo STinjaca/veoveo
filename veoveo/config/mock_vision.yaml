@@ -22,5 +22,5 @@ pistas:
   taza: {rasgos: [roja, de plástico, con oreja, pequeña], pista: "Es pequeña y brillante."}
   gorra: {rasgos: [café, de tela, con visera], pista: "Se usa sobre algo redondeado."}
   dado: {rasgos: [blanco, de espuma, con puntos], pista: "Tiene muchos puntitos negros."}
-  pelota: {rasgos: [roja, de caucho, redonda], pista: "Es como una bola roja."}   # nombra un sinónimo: se filtra
+  pelota: {rasgos: [roja, de caucho, redonda], pista: "Rebota mucho."}
   olla: {rasgos: [plateada, de metal, con dos asas], pista: "Brilla y tiene dos asas."}
