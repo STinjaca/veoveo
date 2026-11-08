@@ -10,8 +10,7 @@ event_logger escribiendo en un directorio nuevo, y verifica el archivo
 - Trae exactamente los mismos eventos, en el mismo orden, que recibió el
   arnés de la prueba (no se pierde ni se duplica nada).
 - Pasa todas las verificaciones de la fase 4 (ahora sobre el archivo del logger).
-- Están todos los tipos de evento del diseño que el juego emite hoy. `latencia`
-  todavía no lo emite nadie (fase 5): se informa como pendiente.
+- Están todos los tipos de evento de la tabla del diseño.
 - Flush por línea: tras retirar cada objeto, la ronda ya está en el archivo,
   con la sesión todavía en curso.
 """
@@ -28,7 +27,7 @@ from cierre_fase4 import correr_sesion, resumen, verificar  # noqa: E402
 
 from veoveo.core.event_log import TIPOS, TIPOS_EXTRA  # noqa: E402
 
-PENDIENTES = {'latencia'}      # no los emite nadie todavía
+PENDIENTES = set()             # tipos del diseño que ningún nodo emite
 
 
 def leer_jsonl(path: Path) -> tuple:
@@ -81,7 +80,7 @@ def main() -> int:
     if logger != arnes:
         fallos.append(f'el archivo del logger ({len(logger)} eventos) no coincide con lo publicado '
                       f'({len(arnes)} eventos)')
-    fallos += [f'logger: {f}' for f in verificar(logger, session.get('condiciones', []),
+    fallos += [f'logger: {f}' for f in verificar(logger, session,
                                                   session.get('sin_registro', []))]
 
     tipos = {e['tipo'] for e in logger}
@@ -96,7 +95,6 @@ def main() -> int:
 
     print(f'\n{resumen(logger, archivo)}\n({dur:.1f} s)')
     print(f'Tipos en el archivo: {len(tipos)} → {", ".join(sorted(tipos))}')
-    print(f'Pendientes (nadie los emite aún): {", ".join(sorted(PENDIENTES))}')
     print(f'Flush verificado al retirar las rondas: {flush_ok}')
     if fallos:
         print('\nFALLÓ:')
