@@ -19,8 +19,8 @@ zonas:
 # Descripción y pista 1 que "generaría" la visión (condición LLM): hasta 5 rasgos y una
 # pista de máximo 8 palabras. Sin entrada: rasgos de la ficha y una pista simple.
 pistas:
-  taza: {rasgos: [morada, de plástico, con oreja, pequeña], pista: "Es de un color oscuro y brillante."}
-  gorra: {rasgos: [negra, de tela, con visera], pista: "Se usa sobre algo redondeado."}
+  taza: {rasgos: [roja, de plástico, con oreja, pequeña], pista: "Es pequeña y brillante."}
+  gorra: {rasgos: [café, de tela, con visera], pista: "Se usa sobre algo redondeado."}
   dado: {rasgos: [blanco, de espuma, con puntos], pista: "Tiene muchos puntitos negros."}
-  pelota: {rasgos: [azul, de caucho, redonda], pista: "Es como una bola azul."}   # nombra un sinónimo: se filtra
+  pelota: {rasgos: [roja, de caucho, redonda], pista: "Es como una bola roja."}   # nombra un sinónimo: se filtra
   olla: {rasgos: [plateada, de metal, con dos asas], pista: "Brilla y tiene dos asas."}

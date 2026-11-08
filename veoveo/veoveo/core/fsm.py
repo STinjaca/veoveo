@@ -176,7 +176,7 @@ class FsmConfig:
 @dataclass
 class Pista:
     k: int
-    tipo: str            # color | forma_material | letra
+    tipo: str            # color | forma | material | uso | letra
     texto: str           # lo que dice el robot
     fuente: str          # llm | ficha
     texto_generado: Optional[str] = None   # lo que generó el LLM, aunque se haya filtrado
@@ -477,7 +477,8 @@ class SessionFSM:
         r = self.ronda
         obj = self.catalog.get(r.objeto)
         p1 = Pista(1, 'color', obj.color, 'ficha')
-        p2 = Pista(2, 'forma_material', obj.forma_material, 'ficha')
+        tipo2, valor2 = next((a, v) for a, v in obj.atributos().items() if a != 'color')
+        p2 = Pista(2, tipo2, valor2, 'ficha')
         p3 = Pista(3, 'letra', obj.letra, 'ficha')
         r.pistas = [p1, p2, p3]
         efectos = []

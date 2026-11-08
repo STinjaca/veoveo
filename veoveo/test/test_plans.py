@@ -55,8 +55,10 @@ def test_coro(pb):
 
 @pytest.mark.parametrize('datos, texto', [
     ({'k': 1, 'tipo': 'color', 'texto': 'morada'}, 'Es morada.'),
-    ({'k': 2, 'tipo': 'forma_material', 'texto': 'redonda, de caucho'},
-     'Otra pista: es redonda, de caucho.'),
+    ({'k': 2, 'tipo': 'forma', 'texto': 'redonda'}, 'Otra pista: es redonda.'),
+    ({'k': 2, 'tipo': 'material', 'texto': 'de caucho'}, 'Otra pista: es de caucho.'),
+    ({'k': 2, 'tipo': 'uso', 'texto': 'para jugar'}, 'Otra pista: es para jugar.'),
+    ({'k': 2, 'tipo': 'uso', 'texto': 'se come'}, 'Otra pista: se come.'),
     ({'k': 3, 'tipo': 'letra', 'texto': 'T', 'tras_fallo': True},
      'No es eso. Otra pista: empieza con la letra T.'),
 ])
@@ -125,7 +127,7 @@ def test_correcciones(pb):
 
 
 def test_repetir_dice_lo_mismo_sin_el_no_es_eso(pb):
-    p = pb.build(Plan('x', 'repetir', {'tipo_original': 'pista', 'k': 2, 'tipo': 'forma_material',
+    p = pb.build(Plan('x', 'repetir', {'tipo_original': 'pista', 'k': 2, 'tipo': 'material',
                                        'texto': 'de tela', 'tras_fallo': True}))
     assert dichos(p) == ['Otra pista: es de tela.']
 
@@ -191,7 +193,7 @@ def test_textos_de_la_maquina_de_estados_mandan(pb):
     turno = pb.build(Plan('x', 'turno', {'seat': 3, 'tras_fallo': True, 'reaccion': '¡Casi!',
                                          'anuncio': 'Puesto 3, tu turno.'}))
     assert dichos(turno) == ['¡Casi! Puesto 3, tu turno.']
-    pista = pb.build(Plan('x', 'pista', {'k': 2, 'tipo': 'forma_material', 'texto': 'de tela',
+    pista = pb.build(Plan('x', 'pista', {'k': 2, 'tipo': 'material', 'texto': 'de tela',
                                          'tras_fallo': True, 'reaccion': '¡Ánimo!'}))
     assert dichos(pista) == ['¡Ánimo! Otra pista: es de tela.']
     rev = pb.build(Plan('x', 'revelar', {'objeto': 'taza', 'acierto': True, 'motivo': 'acierto',

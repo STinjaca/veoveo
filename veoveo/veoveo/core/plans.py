@@ -51,7 +51,9 @@ FRASES = {
     'veo_veo': 'Veo, veo.',
     'una_cosita': 'Una cosita.',
     'pista_color': 'Es {valor}.',
-    'pista_forma_material': 'Es {valor}.',
+    'pista_forma': 'Es {valor}.',
+    'pista_material': 'Es {valor}.',
+    'pista_uso': 'Es {valor}.',        # "para jugar"; si el uso es "se come", va tal cual
     'pista_letra': 'Empieza con la letra {valor}.',
     'otra_pista': 'Otra pista: ',
     'no_es': 'No es eso. ',
@@ -128,6 +130,8 @@ def _pose_escucha(cal: dict) -> Optional[dict]:
 
 
 def _texto_pista(tipo: str, texto: str) -> str:
+    if tipo == 'uso' and texto.lower().startswith('se '):
+        return texto[0].upper() + texto[1:] + '.'
     return FRASES[f'pista_{tipo}'].format(valor=texto)
 
 

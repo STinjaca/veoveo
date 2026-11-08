@@ -14,7 +14,7 @@ from veoveo.core.frases import BancoFrases, Guion, guion_por_defecto
 from veoveo.core.text import normalize, strip_accents
 
 MAX_PALABRAS = 12
-# Palabras de forma_material que no describen nada por sí solas.
+# Palabras de forma, material y uso que no describen nada por sí solas.
 VACIAS = {'de', 'del', 'con', 'y', 'o', 'a', 'en', 'la', 'el', 'las', 'los', 'un', 'una', 'sin'}
 
 FUENTE_LLM = 'llm'
@@ -85,7 +85,7 @@ class FiltroReacciones:
                 frases.add(t)
                 if ' ' not in t:          # una palabra: también su género y número
                     palabras |= _variantes(t)
-            for w in _sin_muletillas(o.forma_material).split():
+            for w in _sin_muletillas(f'{o.forma} {o.material}').split():
                 if w not in VACIAS and len(w) > 2:
                     palabras |= _variantes(w)
         self.frases = sorted(f for f in frases if f)

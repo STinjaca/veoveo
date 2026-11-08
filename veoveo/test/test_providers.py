@@ -27,7 +27,7 @@ def test_mock_vision_describe_el_objeto_y_cae_a_la_ficha(catalog):
     d = vp.clues('taza', 'izquierda', None, None, catalog)
     assert (d['rasgos'], d['pista'], d['modelo']) == (['roja', 'lisa'], 'Es brillante.', 'mock')
     p = vp.clues('pelota', 'centro', None, None, catalog)
-    assert p['rasgos'][0] == 'amarilla' and p['pista']
+    assert p['rasgos'][0] == 'roja' and p['pista']
 
 
 def test_mock_vision_fallas_inyectables(catalog):

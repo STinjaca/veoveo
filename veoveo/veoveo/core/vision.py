@@ -71,7 +71,7 @@ class MockVisionProvider(VisionProvider):
             raise ConnectionError('falla simulada de la visión')
         obj = catalog.get(target_id)
         p = self._pistas.get(target_id) or {}
-        rasgos = list(p.get('rasgos') or [obj.color, *obj.forma_material.split(', ')])
+        rasgos = list(p.get('rasgos') or [v for a, v in obj.atributos().items() if a != 'uso'])
         pista = p.get('pista') or f'Tiene algo {rasgos[0]}.'
         if self.falla == 'pista_con_nombre':
             otro = next(o for o in catalog.objects if o.id != target_id)

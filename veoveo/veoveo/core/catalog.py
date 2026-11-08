@@ -4,12 +4,13 @@ from dataclasses import dataclass, field
 
 import yaml
 
-from veoveo.core.text import normalize
+from veoveo.core.text import lema, normalize
 
 ROL_JUEGO = 'juego'
 ROL_RESERVA = 'reserva'
 ROL_PRACTICA = 'practica'
 ROLES = (ROL_JUEGO, ROL_RESERVA, ROL_PRACTICA)
+ATRIBUTOS = ('color', 'forma', 'material', 'uso')
 
 
 @dataclass
@@ -18,7 +19,9 @@ class CatalogObject:
     nombre: str
     sinonimos: list = field(default_factory=list)
     color: str = ''
-    forma_material: str = ''
+    forma: str = ''      # concordada con el nombre ("redonda"); vacía si no aplica
+    material: str = ''   # "de metal"; vacío si no aplica (las frutas)
+    uso: str = ''        # "se come", "para jugar"
     letra: str = ''
     descripcion_vision: str = ''
     rol: str = 'juego'   # juego | reserva | practica
@@ -31,6 +34,10 @@ class CatalogObject:
     @property
     def es_juego(self) -> bool:
         return self.rol == ROL_JUEGO
+
+    def atributos(self) -> dict:
+        """{atributo: valor} de la ficha, sin los vacíos (color, forma, material, uso)."""
+        return {a: getattr(self, a) for a in ATRIBUTOS if getattr(self, a)}
 
 
 class CatalogError(ValueError):
@@ -58,6 +65,9 @@ class Catalog:
             if letra in letras:
                 raise CatalogError(f'inicial {letra!r} repetida en {letras[letra]} y en {obj.id}')
             letras[letra] = obj.id
+            # La pista 2 del guion necesita al menos un atributo además del color.
+            if not (obj.forma or obj.material or obj.uso):
+                raise CatalogError(f'{obj.id}: sin forma, material ni uso')
             # 2. Ningún nombre o sinónimo, normalizado, repetido entre objetos.
             for term in obj.terms:
                 key = normalize(term)
@@ -67,19 +77,22 @@ class Catalog:
                     raise CatalogError(
                         f'término {term!r} aparece en {owner[key]} y en {obj.id}')
                 owner[key] = obj.id
-        colores = {}   # color normalizado -> id, solo objetos de juego
+        colores = {}   # lema del color -> ids de juego
         for obj in self.objects:
             color = normalize(obj.color)
             # 3. Ningún color coincide con un nombre o sinónimo de cualquier objeto.
             if color in owner:
                 raise CatalogError(
                     f'{obj.id}: el color {obj.color!r} es nombre o sinónimo de {owner[color]}')
-            # 4. Ningún color repetido entre los objetos de juego.
             if obj.es_juego:
-                if color in colores:
-                    raise CatalogError(
-                        f'color {obj.color!r} repetido en {colores[color]} y en {obj.id}')
-                colores[color] = obj.id
+                colores.setdefault(lema(obj.color), []).append(obj.id)
+        # 4. Cada color lo comparten 2 o 3 objetos de juego: el color solo no basta para
+        #    adivinar (la reserva y la práctica no cuentan).
+        for color, ids in colores.items():
+            if not 2 <= len(ids) <= 3:
+                raise CatalogError(
+                    f'el color {color!r} lo tienen {len(ids)} objetos de juego ({", ".join(ids)});'
+                    ' cada color debe repetirse en 2 o 3')
     # [/lp]
 
     def get(self, obj_id: str) -> CatalogObject:

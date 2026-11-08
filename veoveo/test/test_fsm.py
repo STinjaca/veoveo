@@ -165,7 +165,7 @@ def test_textos_de_las_pistas_de_ficha(catalogo_real):
     m, _ = make(catalogo_real)
     hasta_escucha(m)
     assert [(p.tipo, p.texto, p.fuente) for p in m.ronda.pistas] == [
-        ('color', 'morada', 'ficha'), ('forma_material', 'con oreja, de plástico', 'ficha'),
+        ('color', 'roja', 'ficha'), ('material', 'de plástico', 'ficha'),
         ('letra', 'T', 'ficha')]
 
 
@@ -445,7 +445,7 @@ def test_guion_las_tres_pistas_de_la_ficha_sin_pedir_vision(catalogo_real):
     assert of(eff, PedirPistas) == []
     gen = events(eff, 'pista_generada')
     assert [(g['k'], g['fuente'], g['texto'], g['intentos_previos']) for g in gen] == [
-        (1, 'ficha', 'morada', []), (2, 'ficha', 'con oreja, de plástico', []), (3, 'ficha', 'T', [])]
+        (1, 'ficha', 'roja', []), (2, 'ficha', 'de plástico', []), (3, 'ficha', 'T', [])]
 
 
 def test_llm_pista1_de_la_descripcion_y_rasgos_en_memoria(catalogo_real):
@@ -470,7 +470,7 @@ def test_llm_pista1_que_nombra_un_objeto_o_letra_se_filtra(catalogo_real):
         eff = m.pistas_listas({'rasgos': ['x'], 'pista': pista})
         g1 = events(eff, 'pista_generada')[0]
         assert (g1['fuente'], g1['filtrada'], g1['texto']) == ('ficha', True, pista)
-        assert m.ronda.pistas[0].texto == 'morada'
+        assert m.ronda.pistas[0].texto == 'roja'
 
 
 def test_llm_pista2_con_intentos_fallidos(catalogo_real):
@@ -504,7 +504,7 @@ def test_llm_pista2_caida_usa_la_ficha_degradada(catalogo_real):
     eff = m.pista2_lista(pide.token, None, {'ms': 2000, 'error': 'sin respuesta en 2 s'})
     g2, = events(eff, 'pista_generada')
     assert (g2['fuente'], g2['degradado'], g2['error']) == ('ficha', True, 'sin respuesta en 2 s')
-    assert of(eff, Alerta) and plan(eff).datos['texto'] == 'con oreja, de plástico'
+    assert of(eff, Alerta) and plan(eff).datos['texto'] == 'de plástico'
 
 
 def test_llm_pista2_vieja_se_ignora(catalogo_real):
@@ -534,7 +534,7 @@ def test_vetar_pista_dicha_la_cambia_por_la_ficha(catalogo_real):
     vet, = events(eff, 'pista_vetada')
     assert vet['texto_original'] == 'Es azul como el cielo.'
     p = plan(eff)
-    assert p.tipo == 'correccion' and p.datos['texto'] == 'morada'
+    assert p.tipo == 'correccion' and p.datos['texto'] == 'roja'
     assert m.ronda.pistas[0].fuente == 'ficha'
     assert m.plan_done(p.plan_id) == []              # no avanza
 
@@ -810,12 +810,12 @@ def test_llm_reaccion_del_juez_va_al_plan(catalogo_real):
 
 def test_llm_reaccion_que_da_pistas_se_reemplaza(catalogo_real):
     m, _ = make(catalogo_real, condicion='L')
-    m.judge = Judge(catalogo_real, LLMFijo(None, 'Casi, es morada'))
+    m.judge = Judge(catalogo_real, LLMFijo(None, 'Casi, es roja'))
     hasta_escucha(m, clues={'rasgos': ['x'], 'pista': 'Brilla mucho.'})
     eff = fallar(m)
     reac = [e for e in events(eff, 'reaccion') if e['momento'] == 'fallo'][0]
     assert (reac['fuente'], reac['filtrada'], reac['texto']) == ('banco', True, 'frase de fallo')
-    assert 'morada' in reac['motivo_filtro']
+    assert 'roja' in reac['motivo_filtro']
 
 
 def test_llm_caido_reaccion_del_banco_degradada(catalogo_real):

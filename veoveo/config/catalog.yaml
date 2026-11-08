@@ -1,85 +1,105 @@
 # Kit de objetos del Veo veo.
-# - color y forma_material ya van concordados en género con el sustantivo ("Es amarillo").
+# - color, forma y material ya van concordados en género con el sustantivo ("Es amarillo").
+# - forma, material y uso son opcionales (al menos uno). Se repiten a propósito entre
+#   objetos: el guion inteligente reacciona con lo que el intento comparte con el
+#   elegido, y la pista 2 del guion es el atributo que descarta más intentos fallidos.
 # - rol: juego (10 objetos), reserva (si el barrido no ve ninguno) y practica (ronda que no cuenta).
 # - descripcion_vision va al prompt de detección: corta, solo el objeto, nunca personas.
 # Reglas que valida catalog.py al cargar: iniciales únicas, nombres y sinónimos únicos,
-# ningún color igual a un nombre o sinónimo, y colores únicos entre los objetos de juego.
+# ningún color igual a un nombre o sinónimo, y cada color compartido por 2 o 3 objetos
+# de juego (el color solo no basta para adivinar).
 objects:
   - id: banano
     nombre: banano
     sinonimos: [plátano, banana]
     color: amarillo
-    forma_material: curvo
+    forma: curvo
+    uso: se come
     letra: B
     descripcion_vision: "banano amarillo"
   - id: cuchara_de_palo
     nombre: cuchara de palo
     sinonimos: [cuchara, cucharón]
     color: café
-    forma_material: larga, de madera
+    forma: larga
+    material: de madera
+    uso: para cocinar
     letra: C
     descripcion_vision: "cuchara larga de madera café"
   - id: dado
     nombre: dado
     sinonimos: [dado grande]
     color: blanco
-    forma_material: cuadrado, de espuma
+    forma: cuadrado
+    material: de espuma
+    uso: para jugar
     letra: D
     descripcion_vision: "dado grande blanco de espuma"
   - id: esponja
     nombre: esponja
     sinonimos: []
-    color: verde
-    forma_material: rectangular, blanda
+    color: amarilla
+    forma: rectangular
+    material: de espuma
+    uso: para lavar
     letra: E
-    descripcion_vision: "esponja verde rectangular"
+    descripcion_vision: "esponja amarilla rectangular"
   - id: gorra
     nombre: gorra
     sinonimos: [cachucha, gorro]
-    color: negra
-    forma_material: de tela
+    color: café
+    material: de tela
+    uso: para vestir
     letra: G
-    descripcion_vision: "gorra negra de tela"
+    descripcion_vision: "gorra café de tela"
   - id: manzana
     nombre: manzana
     sinonimos: []
     color: roja
-    forma_material: redonda
+    forma: redonda
+    uso: se come
     letra: M
     descripcion_vision: "manzana roja"
   - id: pelota
     nombre: pelota
     sinonimos: [bola, balón]
-    color: azul
-    forma_material: redonda, de caucho
+    color: roja
+    forma: redonda
+    material: de caucho
+    uso: para jugar
     letra: P
-    descripcion_vision: "pelota azul de caucho"
+    descripcion_vision: "pelota roja de caucho"
   - id: reloj_despertador
     nombre: reloj despertador
     sinonimos: [reloj, despertador]
-    color: plateado
-    forma_material: redondo, de metal
+    color: blanco
+    forma: redondo
+    material: de metal
+    uso: para despertar
     letra: R
-    descripcion_vision: "reloj despertador plateado de metal"
+    descripcion_vision: "reloj despertador blanco de metal"
   - id: taza
     nombre: taza
     sinonimos: [pocillo]
-    color: morada
-    forma_material: con oreja, de plástico
+    color: roja
+    material: de plástico
+    uso: para tomar
     letra: T
-    descripcion_vision: "taza morada de plástico con asa"
+    descripcion_vision: "taza roja de plástico con asa"
   - id: zapato
     nombre: zapato
     sinonimos: [tenis, zapatilla]
-    color: gris
-    forma_material: de tela
+    color: café
+    material: de tela
+    uso: para vestir
     letra: Z
-    descripcion_vision: "zapato deportivo gris de tela"
+    descripcion_vision: "zapato deportivo café de tela"
   - id: jarra
     nombre: jarra
     sinonimos: [jarro]
     color: naranja
-    forma_material: de plástico, con pico
+    material: de plástico
+    uso: para servir
     letra: J
     descripcion_vision: "jarra naranja de plástico con pico"
     rol: reserva
@@ -87,7 +107,9 @@ objects:
     nombre: olla
     sinonimos: []
     color: plateada
-    forma_material: redonda, de metal
+    forma: redonda
+    material: de metal
+    uso: para cocinar
     letra: O
     descripcion_vision: "olla plateada de metal"
     rol: practica
