@@ -2,6 +2,7 @@ import os
 
 import pytest
 
+from veoveo.core.clue_llm import MockClueLLM
 from veoveo.core.judge_llm import MockJudgeLLM
 from veoveo.core.providers import ProviderError, load_session, make_providers, provider_name
 from veoveo.core.vision import MockVisionProvider
@@ -16,6 +17,7 @@ def test_session_yaml_real_usa_mock():
     assert isinstance(p.vision, MockVisionProvider)
     assert isinstance(p.judge_llm, MockJudgeLLM)
     assert p.judge_llm.version_prompt == 'juez-v1'
+    assert isinstance(p.clue_llm, MockClueLLM)
 
 
 def copiar_config(dst, *nombres):

@@ -25,10 +25,11 @@ from std_msgs.msg import String
 from veoveo_interfaces.srv import Detect
 
 from veoveo.core.catalog import load_catalog
+from veoveo.core.clue_llm import GeneradorPista2
 from veoveo.core.frases import load_banco
 from veoveo.core.reacciones import FiltroReacciones, Reacciones
 from veoveo.core.fsm import (AbrirTurno, Alerta, Barrer, CerrarTurno, Evento, FsmConfig,
-                             PedirPistas, Plan, SessionFSM)
+                             GenerarPista2, PedirPistas, Plan, SessionFSM)
 from veoveo.core.judge import Judge
 from veoveo.core.plans import PlanBuilder
 from veoveo.core.providers import load_session, make_providers
@@ -58,6 +59,7 @@ class GameManager(Node):
         self.declare_parameter('detect_timeout_s', 10.0)
         # Solo con modelos.provider: mock: inyecta fallas del LLM en pruebas ('' | 'error' | 'lento').
         self.declare_parameter('mock_llm_falla', '')
+        self.declare_parameter('mock_clue_falla', '')   # ClueLLM simulado: '' | 'error' | 'lento'
         self.declare_parameter('semilla_frases', -1)   # -1 = al azar; queda en el registro
 
         cfg_dir = self.get_parameter('config_dir').value or str(
@@ -77,6 +79,7 @@ class GameManager(Node):
         zonas_objetos = {i: o.get('zona') for i, o in (calibration.get('objetos') or {}).items()}
 
         self.providers = providers
+        self.pista2 = GeneradorPista2(providers.clue_llm, timeout_s=llm_timeout)
         judge = Judge(catalog, providers.judge_llm, umbral_similitud=umbral,
                       llm_timeout_s=llm_timeout)
         semilla_frases = self.get_parameter('semilla_frases').value
@@ -87,6 +90,7 @@ class GameManager(Node):
                               clock=time.monotonic, rng=rng, zonas_objetos=zonas_objetos,
                               reacciones=reacciones)
         self._aplicar_falla_mock(self.get_parameter('mock_llm_falla').value)
+        self._aplicar_falla_mock(self.get_parameter('mock_clue_falla').value, 'clue_llm')
         self.add_on_set_parameters_callback(self._on_set_parameters)
         self.catalog = catalog
         self.cal = calibration
@@ -130,20 +134,21 @@ class GameManager(Node):
                 f'{path.name} no está calibrado (calibrado: false): poses y puntos de ejemplo.')
         return cal
 
-    def _aplicar_falla_mock(self, falla: str):
+    def _aplicar_falla_mock(self, falla: str, cual: str = 'judge_llm'):
         if self.providers.nombre != 'mock':
             return False
-        self.providers.judge_llm.falla = falla or ''
+        getattr(self.providers, cual).falla = falla or ''
         if falla:
-            self.get_logger().warning(f'mock_llm_falla={falla!r}: el LLM simulado está fallando')
+            self.get_logger().warning(f'{cual}: falla simulada {falla!r}')
         return True
 
     def _on_set_parameters(self, params):
         from rcl_interfaces.msg import SetParametersResult
         for p in params:
-            if p.name == 'mock_llm_falla' and not self._aplicar_falla_mock(p.value):
+            cual = {'mock_llm_falla': 'judge_llm', 'mock_clue_falla': 'clue_llm'}.get(p.name)
+            if cual and not self._aplicar_falla_mock(p.value, cual):
                 return SetParametersResult(successful=False,
-                                           reason='mock_llm_falla solo aplica con provider mock')
+                                           reason=f'{p.name} solo aplica con provider mock')
         return SetParametersResult(successful=True)
 
     # [lp:preflight]
@@ -199,6 +204,8 @@ class GameManager(Node):
                 self._iniciar_barrido(e)
             elif isinstance(e, PedirPistas):
                 self._pedir_pistas(e)
+            elif isinstance(e, GenerarPista2):
+                self._generar_pista2(e)
             elif isinstance(e, Alerta):
                 self.get_logger().warning(e.mensaje)
                 self._publicar_evento(self.fsm.evento('alerta', mensaje=e.mensaje).datos)
@@ -287,9 +294,15 @@ class GameManager(Node):
             self._run(self.fsm.pistas_listas(None, error='servicio /veoveo/detect no disponible'))
             return
         req = Detect.Request(zone=e.zona or '', catalog_ids=self.catalog.ids, target_id=e.objeto)
-        self.cli_detect.call_async(req).add_done_callback(self._on_pistas)
+        t0 = time.monotonic()
+        self.cli_detect.call_async(req).add_done_callback(
+            lambda f: self._on_pistas(f, round((time.monotonic() - t0) * 1000)))
 
-    def _on_pistas(self, fut):
+    def _generar_pista2(self, e: GenerarPista2):
+        r = self.pista2.generar(e.objeto, e.rasgos, e.pista1, e.intentos_fallidos)
+        self._run(self.fsm.pista2_lista(e.token, r.texto, r.info))
+
+    def _on_pistas(self, fut, ms=None):
         clues = error = None
         try:
             resp = fut.result()
@@ -301,7 +314,7 @@ class GameManager(Node):
             error = str(e)
         if error:
             self.get_logger().warning(f'Pistas de visión fallaron: {error}')
-        self._run(self.fsm.pistas_listas(clues, error=error))
+        self._run(self.fsm.pistas_listas(clues, error=error, ms=ms))
 
     # ------------------------------------------------------------ entradas
 

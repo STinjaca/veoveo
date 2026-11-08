@@ -11,7 +11,7 @@ import random
 import yaml
 
 from veoveo.core.fsm import (ELECCION, ESPERA_INTENTO, FIN_SESION, RETIRO, BARRIDO, Barrer,
-                             FsmConfig, PedirPistas, Plan, SessionFSM)
+                             FsmConfig, GenerarPista2, PedirPistas, Plan, SessionFSM)
 from veoveo.core.judge import Judge
 from veoveo.core.judge_llm import MockJudgeLLM
 from veoveo.core.plans import PlanBuilder
@@ -54,9 +54,11 @@ def jugar(catalog, condicion, seed=3, rondas=2):
                 for i, zona in enumerate(e.secuencia):
                     planes.append((m.ronda.numero, None, pb.mirar(f'b{i}', zona)))
             elif isinstance(e, PedirPistas):
-                # Pistas de visión siempre distintas de la ficha, para que V y F digan
+                # Pistas del LLM siempre distintas de la ficha, para que G y L digan
                 # cosas diferentes y la comparación de expresividad tenga sentido.
-                run(m.pistas_listas({'color': 'de un tono muy claro', 'forma_material': 'lisa'}))
+                run(m.pistas_listas({'rasgos': ['de un tono muy claro', 'lisa'], 'pista': 'Es de un tono muy claro.'}, ms=5))
+            elif isinstance(e, GenerarPista2):
+                run(m.pista2_lista(e.token, 'Piensen en algo que no han dicho.', {'ms': 5}))
         return efectos
 
     run(m.start())

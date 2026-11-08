@@ -2,7 +2,7 @@ import random
 
 import pytest
 
-from veoveo.core.fsm import FsmConfig, Plan, SessionFSM
+from veoveo.core.fsm import FsmConfig, GenerarPista2, Plan, SessionFSM
 from veoveo.core.judge import Judge
 from veoveo.core.judge_llm import MockJudgeLLM
 from veoveo.core.plans import PlanBuilder, articulo
@@ -158,6 +158,8 @@ def test_todos_los_planes_de_una_ronda_se_construyen(catalogo_real, pb):
                 built = pb.build(e)
                 assert built['actions'], e
                 vistos.append(e.tipo)
+            elif isinstance(e, GenerarPista2):
+                return run(m.pista2_lista(e.token, 'Piensen en otra cosa.', {'ms': 3}))
         return effs
 
     efectos = run(m.barrido_listo({'izquierda': [Detection('taza', True, [1, 2, 3, 4])]}))
@@ -165,10 +167,10 @@ def test_todos_los_planes_de_una_ronda_se_construyen(catalogo_real, pb):
         if m.estado == 'retiro':
             efectos = run(m.retiro_confirmado())
             if m.estado == 'eleccion':
-                efectos = run(m.pistas_listas({'color': 'lila', 'forma_material': 'lisa'}))
+                efectos = run(m.pistas_listas({'rasgos': ['de un tono muy claro', 'lisa'], 'pista': 'Es de un tono muy claro.'}))
             elif m.estado == 'barrido':
                 efectos = run(m.barrido_listo({'centro': [Detection('taza', True, [1, 2, 3, 4])]}))
-                efectos = run(m.pistas_listas({'color': 'lila', 'forma_material': 'lisa'}))
+                efectos = run(m.pistas_listas({'rasgos': ['de un tono muy claro', 'lisa'], 'pista': 'Es de un tono muy claro.'}))
             continue
         if m.estado == 'fin_sesion':
             break

@@ -13,6 +13,7 @@ from pathlib import Path
 import yaml
 
 from veoveo.core.catalog import Catalog, load_catalog
+from veoveo.core.clue_llm import ClueLLM, MockClueLLM
 from veoveo.core.frases import BancoFrases, load_banco
 from veoveo.core.judge_llm import JudgeLLM, MockJudgeLLM, load_prompt
 from veoveo.core.vision import MockVisionProvider, VisionProvider
@@ -30,6 +31,7 @@ class Providers:
     nombre: str
     vision: VisionProvider
     judge_llm: JudgeLLM
+    clue_llm: ClueLLM
 
 
 def load_session(path) -> dict:
@@ -62,7 +64,7 @@ def make_providers(session: dict, config_dir, catalog: Catalog = None,
         prompt = load_prompt(config_dir / 'prompts' / 'juez.yaml')
         llm = MockJudgeLLM(catalog, banco, version_prompt=prompt.version,
                            umbral_similitud=float(juez.get('similitud_umbral', 0.8)))
-        return Providers(nombre, MockVisionProvider(mock_path), llm)
+        return Providers(nombre, MockVisionProvider(mock_path), llm, MockClueLLM())
     raise NotImplementedError(
         'modelos.provider=genai todavía no está implementado (fase 2: vision_node con '
         'Gemini). Usa modelos.provider: mock.')

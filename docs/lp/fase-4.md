@@ -80,7 +80,7 @@ En Elección se une lo visto en las tres zonas, se excluyen los usados y se sort
 
 Las pistas de visión que nombran un objeto del catálogo se descartan y se usa la ficha:
 
-<<<veoveo/veoveo/core/fsm.py#filtro-pistas>>>
+<<<veoveo/veoveo/core/reacciones.py#filtro-pistas>>>
 
 La ronda avanza con los `plan_done`. Solo cuenta el plan que la máquina de estados está esperando:
 

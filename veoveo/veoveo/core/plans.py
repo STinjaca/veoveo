@@ -157,7 +157,8 @@ class PlanBuilder:
                 animation('coro'), say(FRASES['una_cosita']), wait(pausa)]
 
     def _pista(self, d: dict) -> list:
-        texto = _texto_pista(d['tipo'], d['texto'])
+        # La pista del LLM ya es una frase; la de la ficha se arma con la plantilla.
+        texto = d['texto'] if d.get('fuente') == 'llm' else _texto_pista(d['tipo'], d['texto'])
         prefijo = ''
         if d.get('reaccion'):
             prefijo += d['reaccion'].rstrip() + ' '
