@@ -39,11 +39,13 @@ def normalize(text: str, muletillas=DEFAULT_MULETILLAS) -> str:
 # [/lp]
 
 
+# [lp:lema]
 def lema(valor: str) -> str:
     """Forma neutra de un atributo para comparar entre objetos: "roja" = "rojo",
     "redonda" = "redondo". Normaliza y cambia la -a final de cada palabra por -o."""
     return ' '.join(w[:-1] + 'o' if w.endswith('a') else w
                     for w in normalize(valor, muletillas=()).split())
+# [/lp]
 
 
 # [lp:levenshtein]

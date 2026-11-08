@@ -14,7 +14,7 @@ Los requisitos funcionales (RF) y no funcionales (RNF) son los de `docs/diseno.m
 |---|---|
 | RF7 | Juicio de cada intento: comandos deterministas, luego el LLM; el juez determinista en paralelo |
 | RNF1 | La reacción sale en la misma llamada del juez; el robot "piensa" mientras tanto |
-| RNF3 | LLM caído: decide el determinista y, en la condición LLM, la reacción sale del banco. Visión caída: elección por calibración y pistas de ficha. Todo queda degradado, marcado y alertado |
+| RNF3 | LLM caído: decide el determinista y, en la condición LLM, la reacción sale del banco. Visión caída: elección por calibración y pista 1 de la ficha. Todo queda degradado, marcado y alertado |
 
 El contrato está en el diseño; aquí no se repite:
 
@@ -42,7 +42,7 @@ El contrato está en el diseño; aquí no se repite:
 | Corregir un veredicto no borra la marca de ronda degradada | La copia de la ronda es anterior al juicio degradado |
 | El filtro de reacciones incluye género y número de colores, nombres y formas, y letras en "la letra T", "con la T" o una mayúscula suelta (menos Y, O, A y E) | El LLM no repite el catálogo literal; "o" y "e" son conjunciones en español |
 | El banco tiene su propia semilla (`semilla_frases`), registrada en `preflight` y en cada `reaccion` del banco; el mock del LLM usa otra | Sesión reproducible sin que el mock altere la secuencia de frases del juego |
-| `config/frases.yaml` tiene una sección `guion` (una frase fija por momento) y una `banco` (varias); qué condición usa cada una se describe en el capítulo de la fase 4c | Las frases de las dos condiciones viven en un solo archivo y pasan por el mismo filtro |
+| `config/frases.yaml` tiene una sección `guion` (una frase fija por momento) y una `banco` (varias); cómo arma sus frases cada condición se describe en el capítulo de la fase 4c | Las frases de las dos condiciones viven en un solo archivo y pasan por el mismo filtro |
 | Cada frase del robot es un evento `reaccion` con `momento`, también el coro, el anuncio y la espera | El registro permite reconstruir todo lo que dijo el robot |
 | Acciones nuevas y abstractas en los planes: `breathing`, `eyes_spin` y gestos con `play_animation` | `plans.py` no depende de SinfonIA; el renderer las traduce en la fase 3 |
 | La vida autónoma se implementa como respiración (`breathing`), no con `set_autonomous_state` | En SinfonIA, apagar la vida autónoma tarda más de 2 s y vuelve a Stand, y encenderla activa el modo `interactive`, que gira la cabeza hacia la gente |
@@ -166,21 +166,18 @@ Para la segunda, ningún plan anterior a Revelar puede señalar ni mirar la pose
 
 <<<veoveo/test/test_expresividad.py#regla-mirada>>>
 
-El test de la primera regla detecta una expresividad que dependa de la condición: con un gesto que solo acompaña a las pistas del LLM, falla. Por eso la sesión en L usa pistas del LLM distintas de la ficha.
+El test de la primera regla detecta una expresividad que dependa de la condición: con un gesto que solo acompaña a las pistas del LLM, falla. Por eso la sesión en L usa pistas del LLM distintas de la ficha, y en G un fallo nombra un objeto del mismo color, para que salga la plantilla del guion inteligente.
 
-Las **pruebas de cierre** (`make cierre-fase4` y `make cierre-fase7a`) juegan:
+Las **pruebas de cierre** (`make cierre-fase4` y `make cierre-fase7a`) juegan una sesión G y una L. En las dos:
 
-- **Intentos:** cada uno con `unmute`, `mute` y `asr`.
-- **Ronda 1:** un intento ambiguo.
-- **Ronda 2:** el LLM caído.
-- **Ronda 4:** la visión caída.
+- Cada intento llega con `unmute`, `mute` y `asr`.
+- Hay un intento ambiguo, una ronda con el juez LLM caído y una con la visión caída.
 
-Verifican además el preflight omitido, un `juez_llm` por intento juzgado y que solo las rondas 2 y 4 queden degradadas. Pasan con distintas semillas, y alterar el JSONL en los casos nuevos las hace fallar.
+Verifican además el preflight omitido, un `juez_llm` por intento juzgado y que solo queden degradadas las rondas con fallas inyectadas. Pasan con distintas semillas, y alterar el JSONL en estos casos las hace fallar.
 
 **Lo que no cubre:**
 
 - El proveedor `genai` (fase 2): no hay pruebas contra Gemini real ni de su latencia.
-- La medición de `latencia`: el `game_manager` no la emite, porque falta que el renderer reporte el inicio del habla.
 - La interfaz real de SinfonIA: los nombres de las animaciones y el giro de ojos se verifican en Orion (fase 3).
 
 ## Estado
@@ -190,7 +187,7 @@ Verifican además el preflight omitido, un `juez_llm` por intento juzgado y que 
 **Falta:**
 
 - Proveedor `genai` y validar el prompt del juez con Gemini (fase 2).
-- Renderer: `breathing`, `eyes_spin`, gestos y el aviso de inicio de habla para `latencia` (fase 3).
+- Renderer: `breathing`, `eyes_spin`, gestos y `/veoveo/plan_progress` (fase 3).
 - `mic_client` (fase 5), con los requisitos de abajo.
 
 **Riesgos abiertos:**

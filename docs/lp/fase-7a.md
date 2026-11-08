@@ -62,17 +62,17 @@ El nodo es una sola función. Un error de disco (lleno, sin permisos) se reporta
 - El archivo se puede leer con el escritor todavía abierto (flush por línea).
 - Puestos sin registro, eventos incompletos o de tipo desconocido, mensajes que no son JSON y nombres de sesión peligrosos (`../../etc/passwd`).
 
-La **prueba de cierre** es `make cierre-fase7a` (`scripts/cierre_fase7a.py`). Juega la misma sesión que la prueba de la fase 4, con el `event_logger` escribiendo en un directorio nuevo, y verifica el archivo que dejó el logger:
+La **prueba de cierre** es `make cierre-fase7a` (`scripts/cierre_fase7a.py`). Juega las mismas dos sesiones, G y L, que `make cierre-fase4`, con el `event_logger` escribiendo en un directorio nuevo, y verifica el archivo que dejó el logger para cada sesión:
 
 - Cada línea es un objeto JSON y no hubo mensajes inválidos.
 - Trae los mismos eventos, en el mismo orden, que recibió el arnés de la prueba: no se pierde ni se duplica nada.
-- Pasan todas las verificaciones de la prueba de la fase 4, sobre el archivo del logger.
-- Están todos los tipos de la tabla del diseño.
+- Pasan todas las verificaciones de `scripts/cierre_fase4.py`, sobre el archivo del logger.
+- Entre las dos sesiones están todos los tipos de la tabla del diseño.
 - Flush: después de retirar cada objeto, con la sesión todavía en curso, la ronda ya está en el archivo:
 
 <<<scripts/cierre_fase7a.py#flush-check>>>
 
-Esta comprobación detecta un logger sin flush: con `flush` y `fsync` desactivados, la prueba falla en 7 de las 9 rondas (en las otras 2 el buffer se llenó justo antes).
+Esta comprobación detecta un logger sin flush: con `flush` y `fsync` desactivados, la prueba falla en la mayoría de las rondas; en las demás, el buffer se llenó justo antes de retirar.
 
 **Lo que no cubre:**
 

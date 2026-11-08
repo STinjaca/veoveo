@@ -14,7 +14,7 @@ Los requisitos funcionales (RF) y no funcionales (RNF) son los de `docs/diseno.m
 | RF6 | Hasta tres intentos por pista, con la lista de rotación de puestos |
 | RF7 | Juicio de cada intento dentro de la ronda (el juez, en el capítulo de la fase 4b) |
 | RF8 | Revelar por acierto, rendición, 9 fallos o 3,5 minutos |
-| RF9 | Ronda de práctica y rondas de la sesión (los bloques: capítulo de la fase 4c) |
+| RF9 | Ronda de práctica y 8 rondas de la sesión (la condición: capítulo de la fase 4c) |
 | RF10, RF11 | Lado del gestor de los comandos de la consola (la consola es la fase 6) |
 | RF12 | Eventos con los campos comunes en `/veoveo/events` |
 | RNF2 | La visión solo se pide en Barrido y Elección |
@@ -132,19 +132,19 @@ El barrido avanza con los `plan_done` de sus propios planes `look_at`; la detecc
 
 | Archivo | Qué cubre |
 |---|---|
-| `test_fsm.py` | Todos los estados, 3 × 3 y 9 fallos, rotación de puestos, `start`, 30 s sin unmute, 3,5 min (con intento en curso, durante un plan, desde la Pista 1), pausa, rendición, correcciones, elección, reserva, práctica, Visión, veto, sin registro, repetir, saltar y terminar |
+| `test_fsm.py` | Todos los estados, 3 × 3 y 9 fallos, rotación de puestos, `start`, 30 s sin unmute, 3,5 min (con intento en curso, durante un plan, desde la Pista 1), pausa, rendición, correcciones, elección, reserva, práctica, veto, sin registro, repetir, saltar y terminar |
 | `test_plans.py` | Cada plantilla, brazo según `y`, objeto sin calibrar, artículos y una sesión completa de la máquina de estados a planes |
-| `test_catalog.py` | Las cuatro reglas (casos que fallan) y el catálogo real |
+| `test_catalog.py` | Las cuatro reglas (casos que fallan), la comparación de colores sin género y el catálogo real |
 | `test_factory.py`, `test_providers.py` | Fábrica de proveedores y mocks |
 | `test_calibration.py` | Calibración de ejemplo marcada y coherente con `mock_vision.yaml` |
 
 Los tests de la máquina de estados se comprobaron rompiendo el código a propósito (sin pausa, error de uno en los intentos, unmute que no cancela la espera): cada cambio hace fallar al menos un test.
 
-La **prueba de cierre** es `make cierre-fase4`. Lanza el juego en el contenedor con la configuración real (30 s y 3,5 min), juega la práctica y las 8 rondas con este guion, guarda `/veoveo/events` en `logs/cierre-fase4.jsonl` y verifica lo que quedó en el archivo:
+La **prueba de cierre** es `make cierre-fase4`. Lanza el juego en el contenedor con la configuración real (30 s y 3,5 min) y juega dos sesiones completas, una por condición, cada una con la práctica y las 8 rondas. Inicia cada sesión con `{cmd: start}`, como el operador, cuando el `game_manager` y el `event_logger` ya están conectados. Guarda `/veoveo/events` en `logs/cierre-fase4-G.jsonl` y `logs/cierre-fase4-L.jsonl` y verifica lo que quedó en cada archivo. Este es el guion de las dos sesiones:
 
 <<<scripts/cierre_fase4.py#guion>>>
 
-La verificación revisa los campos comunes y el `ts` de cada evento, la condición de cada ronda, tres `barrido_zona` y una `eleccion` por ronda, el `revelar` esperado de cada ronda (motivo, acierto, pistas e intentos), el `timeout`, la ronda saltada, el veto, la corrección del operador, la pausa, que no se repitan objetos ni se use la reserva, la alerta de calibración al iniciar, el offset `-05:00` de los `ts` y que los puestos sin registro no guarden texto. Las verificaciones de ambigüedad y de rondas degradadas se describen en el capítulo de la fase 4b. La prueba pasa con distintas semillas, y falla si se altera el archivo JSONL (*JSON Lines*, un evento por línea): por ejemplo, si se quita el `timeout`, se cambia un conteo o se quita un campo común.
+La verificación revisa los campos comunes y el `ts` de cada evento, la condición y el curso de la sesión, tres `barrido_zona` y una `eleccion` por ronda, el `revelar` esperado de cada ronda (motivo, acierto, pistas e intentos), el `timeout`, la ronda saltada, el veto, la corrección del operador, la pausa, que no se repitan objetos ni se use la reserva, la alerta de calibración al iniciar, el offset `-05:00` de los `ts` y que los puestos sin registro no guarden texto. Las verificaciones de ambigüedad y de rondas degradadas se describen en el capítulo de la fase 4b, y las de cada condición en el de la fase 4c. La prueba pasa con distintas semillas, y falla si se altera el archivo JSONL (*JSON Lines*, un evento por línea): por ejemplo, si se quita el `timeout`, se cambia un conteo o se quita un campo común.
 
 **Lo que no cubre:**
 
