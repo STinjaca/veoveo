@@ -1,7 +1,7 @@
 """Las dos reglas de expresividad (docs/diseno.md § Expresividad del robot), verificadas
 sobre todos los planes de sesiones completas, barrido incluido:
 
-1. La expresividad es la misma en las condiciones Guion (G) y LLM (L): para la misma
+1. La expresividad es la misma en guion inteligente (G) y LLM (L): para la misma
    ronda simulada, los planes son idénticos si se ignora el texto de `say`.
 2. Antes de Revelar, ningún plan mira (look_at) ni señala (point_at) el objeto.
 """
@@ -17,13 +17,23 @@ from veoveo.core.judge import Judge
 from veoveo.core.judge_llm import MockJudgeLLM
 from veoveo.core.plans import PlanBuilder
 from veoveo.core.reacciones import FiltroReacciones, Reacciones
+from veoveo.core.text import lema
 from veoveo.core.vision import MockVisionProvider
 
 from conftest import banco_test, guion_test
 
 CONFIG = os.path.join(os.path.dirname(__file__), '..', 'config')
-# Guion de cada ronda: ambiguo, fallo, fallo, fallo (pasa a la pista 2), acierto.
-GUION = ['la taza o la pelota', 'no sé', 'tal vez algo', 'ni idea', None]
+# Guion de cada ronda: ambiguo, tres fallos (pasa a la pista 2) y acierto. El primer
+# fallo nombra otro objeto del mismo color que el elegido (siempre hay uno), para que en
+# G salga la plantilla del guion inteligente; el segundo, la práctica.
+MISMO_COLOR = object()
+GUION = ['la taza o la pelota', MISMO_COLOR, 'la olla', 'ni idea', None]
+
+
+def mismo_color(catalog, objeto_id):
+    elegido = catalog.get(objeto_id)
+    return next(o.nombre for o in catalog.juego
+                if o.id != objeto_id and lema(o.color) == lema(elegido.color))
 
 
 def cargar(nombre):
@@ -74,6 +84,8 @@ def jugar(catalog, condicion, seed=3, rondas=2):
             run(m.retiro_confirmado())
         elif m.estado == ESPERA_INTENTO and m._escuchando:
             texto = guion.pop(0) if guion else None
+            if texto is MISMO_COLOR:
+                texto = mismo_color(catalog, m.ronda.objeto)
             texto = texto or catalog.get(m.ronda.objeto).nombre
             run(m.unmute(m.turn_id))
             run(m.mute(m.turn_id))
@@ -120,6 +132,7 @@ def test_misma_expresividad_en_guion_y_llm(catalogo_real):
     assert [o for _, o, _ in l_] == [o for _, o, _ in g]      # mismas rondas y objetos
     dichos = lambda planes: [a.get('text') for _, _, p in planes for a in p['actions']]  # noqa: E731
     assert dichos(l_) != dichos(g)                             # lo que se dice sí cambia
+    assert any('también es' in (t or '') for t in dichos(g))   # G usó la plantilla
     assert [sin_textos(p) for _, _, p in l_] == [sin_textos(p) for _, _, p in g]
 
 
