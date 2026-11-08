@@ -3,7 +3,8 @@
 # y NUNCA nombres, sinónimos, colores, formas, materiales ni letras de objetos del
 # catálogo (test_reacciones.py lo verifica). {seat} = número de puesto.
 
-# Condición Guion (y práctica): una frase fija por momento, siempre la misma.
+# Condición G (guion inteligente): una frase fija por momento, siempre la misma. Un fallo
+# que comparte color, forma o material con el objeto usa la plantilla de core/guion.py.
 guion:
   coro: "¡Atentos todos!"
   anuncio: "Puesto {seat}, ¿qué es?"

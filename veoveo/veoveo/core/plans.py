@@ -29,6 +29,7 @@ o el `point_at` en lugar de fallar.
 
 from typing import Optional
 
+from veoveo.core.guion import articulo  # noqa: F401 — lo usan las plantillas
 from veoveo.core.catalog import Catalog, CatalogObject
 from veoveo.core.fsm import Plan
 
@@ -66,13 +67,6 @@ FRASES = {
     'correccion_acierto': '¡Sí lo adivinaron! Era {articulo} {nombre}.',
     'correccion_fallo': 'No era la respuesta correcta. Era {articulo} {nombre}.',
 }
-
-
-def articulo(obj: CatalogObject) -> str:
-    """`articulo` del catálogo, o el y la según la terminación de la primera palabra."""
-    if getattr(obj, 'articulo', ''):
-        return obj.articulo
-    return 'la' if obj.nombre.split()[0].lower().endswith('a') else 'el'
 
 
 def say(text: str) -> dict:

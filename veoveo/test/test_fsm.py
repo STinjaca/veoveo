@@ -164,9 +164,9 @@ def test_tres_pistas_por_tres_intentos_y_nueve_fallos(catalogo_real):
 def test_textos_de_las_pistas_de_ficha(catalogo_real):
     m, _ = make(catalogo_real)
     hasta_escucha(m)
-    assert [(p.tipo, p.texto, p.fuente) for p in m.ronda.pistas] == [
-        ('color', 'roja', 'ficha'), ('material', 'de plástico', 'ficha'),
-        ('letra', 'T', 'ficha')]
+    p1, p2, p3 = [(p.tipo, p.texto, p.fuente) for p in m.ronda.pistas]
+    assert (p1, p3) == (('color', 'roja', 'ficha'), ('letra', 'T', 'ficha'))
+    assert p2 == ('', '', 'regla')               # se arma al llegar a la pista 2
 
 
 def test_la_rotacion_sigue_entre_rondas(catalogo_real):
@@ -445,7 +445,7 @@ def test_guion_las_tres_pistas_de_la_ficha_sin_pedir_vision(catalogo_real):
     assert of(eff, PedirPistas) == []
     gen = events(eff, 'pista_generada')
     assert [(g['k'], g['fuente'], g['texto'], g['intentos_previos']) for g in gen] == [
-        (1, 'ficha', 'roja', []), (2, 'ficha', 'de plástico', []), (3, 'ficha', 'T', [])]
+        (1, 'ficha', 'roja', []), (3, 'ficha', 'T', [])]
 
 
 def test_llm_pista1_de_la_descripcion_y_rasgos_en_memoria(catalogo_real):
@@ -493,7 +493,7 @@ def test_llm_pista2_con_intentos_fallidos(catalogo_real):
     assert (p.tipo, p.datos['k'], p.datos['texto'], p.datos['fuente']) == ('pista', 2, 'No se come ni se viste.', 'llm')
 
 
-def test_llm_pista2_caida_usa_la_ficha_degradada(catalogo_real):
+def test_llm_pista2_caida_usa_la_regla_degradada(catalogo_real):
     m, _ = make(catalogo_real, condicion='L')
     hasta_escucha(m, clues={'rasgos': ['x'], 'pista': 'Brilla mucho.'})
     for i in range(3):
@@ -503,8 +503,32 @@ def test_llm_pista2_caida_usa_la_ficha_degradada(catalogo_real):
     pide, = of(eff, F.GenerarPista2)
     eff = m.pista2_lista(pide.token, None, {'ms': 2000, 'error': 'sin respuesta en 2 s'})
     g2, = events(eff, 'pista_generada')
-    assert (g2['fuente'], g2['degradado'], g2['error']) == ('ficha', True, 'sin respuesta en 2 s')
+    assert (g2['fuente'], g2['degradado'], g2['error']) == ('regla', True, 'sin respuesta en 2 s')
+    assert (g2['atributo'], g2['descartados']) == ('material', [])
     assert of(eff, Alerta) and plan(eff).datos['texto'] == 'de plástico'
+
+
+def test_llm_pista2_filtrada_o_vetada_usa_la_regla(catalogo_real):
+    def hasta_pista2(texto):
+        m, _ = make(catalogo_real, condicion='L')
+        hasta_escucha(m, clues={'rasgos': ['x'], 'pista': 'Brilla mucho.'})
+        for i in range(3):
+            eff = m.asr(m.turn_id, 'la pelota')
+            if i < 2:
+                eff = siguiente_turno(m, eff)
+        pide, = of(eff, F.GenerarPista2)
+        return m, m.pista2_lista(pide.token, texto, {'ms': 9})
+    m, eff = hasta_pista2('Empieza con la letra T.')
+    g2, = events(eff, 'pista_generada')
+    assert (g2['fuente'], g2['filtrada'], g2['degradado'], g2['texto']) == (
+        'regla', True, False, 'Empieza con la letra T.')
+    assert plan(eff).datos['texto'] == 'de plástico'      # la pelota es de caucho
+    m, eff = hasta_pista2('Sirve para tomar algo.')
+    assert plan(eff).datos['fuente'] == 'llm'
+    eff = m.control('veto_clue', {'k': 2})
+    p = plan(eff)
+    assert (p.tipo, p.datos['tipo'], p.datos['texto']) == ('correccion', 'material', 'de plástico')
+    assert m.ronda.pistas[1].fuente == 'regla'
 
 
 def test_llm_pista2_vieja_se_ignora(catalogo_real):
@@ -524,7 +548,8 @@ def test_vision_caida_usa_la_ficha(catalogo_real):
     m.start()
     m.barrido_listo(ve('taza'))
     m.pistas_listas(None)
-    assert [p.fuente for p in m.ronda.pistas] == ['ficha'] * 3
+    assert [p.fuente for p in m.ronda.pistas] == ['ficha', 'regla', 'ficha']
+    assert not m.ronda.pista2_llm                # sin descripción, la pista 2 es la regla
 
 
 def test_vetar_pista_dicha_la_cambia_por_la_ficha(catalogo_real):
@@ -678,8 +703,8 @@ def test_vision_caida_en_v_usa_pistas_de_ficha_sin_pedirlas(catalogo_real):
     eff = m.barrido_listo({}, fallidas=fallidas)
     assert of(eff, PedirPistas) == [] and m.estado == F.CORO
     gen = events(eff, 'pista_generada')
-    assert [g['fuente'] for g in gen] == ['ficha'] * 3
-    assert [g['degradado'] for g in gen] == [True, True, False]   # la letra siempre es ficha
+    assert [(g['k'], g['fuente'], g['degradado']) for g in gen] == [
+        (1, 'ficha', True), (3, 'ficha', False)]                 # la letra siempre es ficha
 
 
 def test_pistas_de_vision_caidas_degradan(catalogo_real):
@@ -687,7 +712,7 @@ def test_pistas_de_vision_caidas_degradan(catalogo_real):
     m.start()
     m.barrido_listo(ve('taza'))
     eff = m.pistas_listas(None, error='Detect sin respuesta')
-    assert [g['degradado'] for g in events(eff, 'pista_generada')][:2] == [True, True]
+    assert [g['degradado'] for g in events(eff, 'pista_generada')][:1] == [True]
     assert 'Detect sin respuesta' in of(eff, Alerta)[0].mensaje
 
 

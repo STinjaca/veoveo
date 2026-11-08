@@ -24,6 +24,7 @@ from typing import Callable, Optional
 
 from veoveo.core.catalog import Catalog
 from veoveo.core.frases import BancoFrases, banco_por_defecto, guion_por_defecto
+from veoveo.core.guion import GuionInteligente
 from veoveo.core.judge import ACIERTO, AMBIGUO, FALLO, RENDICION, Judge
 from veoveo.core.reacciones import FiltroPistas, FiltroReacciones, Reacciones
 from veoveo.core.text import normalize
@@ -178,8 +179,9 @@ class Pista:
     k: int
     tipo: str            # color | forma | material | uso | letra
     texto: str           # lo que dice el robot
-    fuente: str          # llm | ficha
+    fuente: str          # ficha | regla | llm
     texto_generado: Optional[str] = None   # lo que generó el LLM, aunque se haya filtrado
+    descartados: list = field(default_factory=list)   # regla: ids dichos que descarta
 
 
 @dataclass
@@ -202,7 +204,9 @@ class Ronda:
     degradada: bool = False              # alguna parte corrió en modo degradado (RNF3)
     rasgos: list = field(default_factory=list)            # descripción del objeto (condición L)
     pista2_llm: bool = False             # la pista 2 la genera ClueLLM
+    pista2_respaldo: Optional['Pista'] = None   # regla del guion si se veta la del LLM
     intentos_fallidos: list = field(default_factory=list)  # textos de la ronda, sin puestos sin registro
+    objetos_fallidos: list = field(default_factory=list)   # ids que nombraron sin acertar, ídem
     alertas: set = field(default_factory=set)   # tipos de degradación ya alertados
 
 
@@ -223,6 +227,7 @@ class SessionFSM:
         self.reacciones = reacciones or Reacciones(FiltroReacciones(catalog), banco_por_defecto(),
                                                    guion_por_defecto())
         self.filtro_pistas = FiltroPistas(catalog)
+        self.guion = GuionInteligente(catalog)
         self._pista2_token = 0
         self._esperando_pista2: Optional[int] = None   # token de la pista 2 pendiente
         self._juicio_pendiente: Optional[tuple] = None  # (turn_id, texto, sin_registro)
@@ -287,8 +292,16 @@ class SessionFSM:
 
     # [lp:reaccion]
     def _reaccion(self, momento: str, texto_llm: Optional[str] = None,
-                  degradado: bool = False, **fmt) -> tuple:
-        """(efectos, texto): elige la frase (LLM filtrado o banco) y registra el evento."""
+                  degradado: bool = False, intento: Optional[str] = None, **fmt) -> tuple:
+        """(efectos, texto): elige la frase y registra el evento. G: plantilla del guion
+        inteligente para un fallo que comparte algo con el elegido, o la frase fija.
+        L: la del LLM filtrada, o el banco. `intento`: id del objeto nombrado."""
+        if self.cfg.condicion == 'G' and momento == FALLO:
+            texto, atributo = self.guion.reaccion_fallo(intento, self.ronda.objeto)
+            if texto:
+                return [self._evento('reaccion', degradado=degradado, texto=texto,
+                                     fuente='regla', filtrada=False, momento=momento,
+                                     atributo=atributo)], texto
         datos = self.reacciones.para(momento, texto_llm, modo=self.cfg.condicion, **fmt)
         return [self._evento('reaccion', degradado=degradado, **datos)], datos['texto']
     # [/lp]
@@ -472,13 +485,13 @@ class SessionFSM:
     # [lp:preparar-pistas]
     def _preparar_pistas(self, clues: Optional[dict], degradado: bool = False,
                          ms: Optional[float] = None) -> list:
-        """Guion: las tres de la ficha. LLM: pista 1 de la descripción (filtrada), pista 2
-        pendiente para ClueLLM y pista 3 de la ficha. Sin descripción, todo de la ficha."""
+        """Pistas 1 y 3 de la ficha; en L, la pista 1 sale de la descripción (filtrada).
+        La pista 2 se arma al llegar a ella, con lo que la clase ya dijo: en G por la regla
+        del guion inteligente y en L con ClueLLM (sin descripción, por la regla)."""
         r = self.ronda
         obj = self.catalog.get(r.objeto)
         p1 = Pista(1, 'color', obj.color, 'ficha')
-        tipo2, valor2 = next((a, v) for a, v in obj.atributos().items() if a != 'color')
-        p2 = Pista(2, tipo2, valor2, 'ficha')
+        p2 = Pista(2, '', '', 'regla')              # pendiente: se arma al llegar a ella
         p3 = Pista(3, 'letra', obj.letra, 'ficha')
         r.pistas = [p1, p2, p3]
         efectos = []
@@ -496,8 +509,6 @@ class SessionFSM:
         efectos.append(self._evento_pista(p1, filtrada, ms=ms if clues is not None else None,
                                           degradado=degradado,
                                           **self._info_vision(clues)))
-        if not r.pista2_llm:
-            efectos.append(self._evento_pista(p2, False, degradado=degradado and r.condicion == 'L'))
         efectos.append(self._evento_pista(p3, False))
         self.estado = CORO
         ev, intro = self._reaccion('coro')
@@ -629,9 +640,12 @@ class SessionFSM:
                                'ronda': copy.deepcopy(self.ronda), 'seat_idx': self._seat_idx}
         if v.resultado == FALLO and not sin_reg:
             self.ronda.intentos_fallidos.append(text)
+            if v.objeto:
+                self.ronda.objetos_fallidos.append(v.objeto)
         reaccion = None
         if v.resultado != RENDICION:
-            ev, reaccion = self._reaccion(v.resultado, juicio.reaccion_llm, degradado=v.degradado)
+            ev, reaccion = self._reaccion(v.resultado, juicio.reaccion_llm, degradado=v.degradado,
+                                          intento=v.objeto if v.resultado == FALLO else None)
             efectos += ev
         if v.resultado == AMBIGUO:
             efectos += self._repetir_puesto(reaccion)
@@ -689,8 +703,11 @@ class SessionFSM:
         if r.fallos >= self.cfg.max_fallos:
             return self._revelar(M_FALLOS, correccion=correccion)
         if r.intentos_en_pista >= self.cfg.intentos_por_pista:
-            if r.k + 1 == 2 and r.pista2_llm:
-                return self._pedir_pista2(reaccion)
+            if r.k + 1 == 2:
+                if r.pista2_llm:
+                    return self._pedir_pista2(reaccion)
+                return ([self._pista2_regla(degradado=r.condicion == 'L')]
+                        + self._decir_pista(2, tras_fallo=True, reaccion=reaccion))
             return self._decir_pista(r.k + 1, tras_fallo=True, reaccion=reaccion)
         return self._pasar_a_turno(tras_fallo=True, reaccion=reaccion)
     # [/lp]
@@ -708,34 +725,54 @@ class SessionFSM:
                               list(r.intentos_fallidos))]
 
     def pista2_lista(self, token: int, texto: Optional[str], info: Optional[dict] = None) -> list:
-        """Resultado de ClueLLM. `texto` None si falló o venció: se usa la ficha."""
+        """Resultado de ClueLLM. `texto` None si falló o venció: se usa la regla del guion."""
         if self.estado != PISTA or token != self._esperando_pista2:
             return []
         self._esperando_pista2 = None
         r = self.ronda
-        p2 = r.pistas[1]
         info = dict(info or {})
         ms = info.pop('ms', None)
         efectos = []
+        regla = self._calcular_pista2_regla()     # respaldo, y reemplazo si se veta
         filtrada = degradado = False
-        if texto:
-            p2.texto_generado = texto
-            ok, _ = self.filtro_pistas.revisar(texto)
-            if ok:
-                p2.texto, p2.fuente = texto, 'llm'
-            else:
-                filtrada = True
+        if texto and self.filtro_pistas.revisar(texto)[0]:
+            p2 = Pista(2, 'llm', texto, 'llm', texto_generado=texto)
+            extra = {}
         else:
-            degradado = True
-            efectos += self._degradar('pista2', 'La pista 2 del LLM no llegó'
-                                      + (f" ({info.get('error')})" if info.get('error') else '')
-                                      + ': se usa la de la ficha.')
+            p2 = regla
+            p2.texto_generado = texto or None
+            filtrada = bool(texto)
+            degradado = not texto
+            extra = {'atributo': regla.tipo, 'descartados': regla.descartados}
+            if degradado:
+                efectos += self._degradar('pista2', 'La pista 2 del LLM no llegó'
+                                          + (f" ({info.get('error')})" if info.get('error') else '')
+                                          + ': se usa la regla del guion.')
+        r.pistas[1] = p2
+        r.pista2_respaldo = regla
         efectos.append(self._evento_pista(p2, filtrada, ms=ms, degradado=degradado,
-                                          intentos_previos=r.intentos_fallidos, **info))
+                                          intentos_previos=r.intentos_fallidos, **extra, **info))
         if self._tiempo_vencido:
             return self._salida(efectos + self._revelar(M_TIEMPO))
         return self._salida(efectos + self._decir_pista(2, tras_fallo=True,
                                                         reaccion=self._reaccion_pista2))
+    # [/lp]
+
+    # [lp:pista2-regla]
+    def _calcular_pista2_regla(self) -> 'Pista':
+        """Pista 2 del guion inteligente con los objetos que la clase ya dijo."""
+        r = self.ronda
+        p = self.guion.pista2(r.objeto, r.objetos_fallidos)
+        return Pista(2, p.tipo, p.valor, 'regla', descartados=p.descartados)
+
+    def _pista2_regla(self, degradado: bool = False) -> Evento:
+        """G (y L sin descripción): arma la pista 2 por la regla y registra el evento."""
+        r = self.ronda
+        r.pistas[1] = self._calcular_pista2_regla()
+        return self._evento_pista(r.pistas[1], False, degradado=degradado,
+                                  intentos_previos=r.intentos_fallidos,
+                                  atributo=r.pistas[1].tipo,
+                                  descartados=r.pistas[1].descartados)
     # [/lp]
 
     def _revelar(self, motivo: str, correccion: bool = False,
@@ -871,8 +908,10 @@ class SessionFSM:
         if p.fuente != 'llm':
             return []
         original = p.texto
-        obj = self.catalog.get(r.objeto)
-        p.texto, p.fuente = getattr(obj, p.tipo), 'ficha'
+        if k == 2:            # la pista 2 vetada se reemplaza por la regla del guion
+            p = r.pistas[1] = r.pista2_respaldo
+        else:
+            p.texto, p.fuente = getattr(self.catalog.get(r.objeto), p.tipo), 'ficha'
         efectos = [self._evento('pista_vetada', k=k, texto_original=original)]
         if k <= r.k:   # ya se dijo: se corrige en voz alta, sin avanzar
             efectos.append(self._plan('correccion', avanza=False, k=k, tipo=p.tipo, texto=p.texto))
