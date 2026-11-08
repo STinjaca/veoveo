@@ -10,11 +10,11 @@ Los requisitos funcionales (RF) y no funcionales (RNF) son los de `docs/diseno.m
 |---|---|
 | RF2 | Elección al azar de un objeto visible no usado; reserva si no se ve ninguno |
 | RF3 | Plan del coro con sus dos esperas |
-| RF4, RF5 | Tres pistas por ronda; en Visión, las pistas 1 y 2 vienen del proveedor y pasan por el filtro |
+| RF4 | Tres pistas por ronda, dichas mirando a la clase (de dónde sale cada pista: capítulo de la fase 4c) |
 | RF6 | Hasta tres intentos por pista, con la lista de rotación de puestos |
 | RF7 | Juicio de cada intento dentro de la ronda (el juez, en el capítulo de la fase 4b) |
 | RF8 | Revelar por acierto, rendición, 9 fallos o 3,5 minutos |
-| RF9 | Orden de condiciones de `session.yaml` y ronda de práctica |
+| RF9 | Ronda de práctica y rondas de la sesión (los bloques: capítulo de la fase 4c) |
 | RF10, RF11 | Lado del gestor de los comandos de la consola (la consola es la fase 6) |
 | RF12 | Eventos con los campos comunes en `/veoveo/events` |
 | RNF2 | La visión solo se pide en Barrido y Elección |
@@ -36,7 +36,7 @@ Las decisiones que siguen son solo de implementación:
 
 | Decisión | Por qué |
 |---|---|
-| La máquina de estados (`SessionFSM`) es Python puro: cada entrada (`start`, `barrido_listo`, `plan_done`, `asr`, `unmute`, `tick`, `control`) devuelve una lista de efectos (`Plan`, `Barrer`, `PedirPistas`, `AbrirTurno`, `CerrarTurno`, `Evento`, `Alerta`) que ejecuta el nodo | Se prueba completa sin ROS; el nodo solo traduce mensajes |
+| La máquina de estados (`SessionFSM`) es Python puro: cada entrada (`start`, `barrido_listo`, `pistas_listas`, `plan_done`, `unmute`, `mute`, `asr_recibida`, `juicio_listo`, `pista2_lista`, `tick`, `control`) devuelve una lista de efectos (`Plan`, `Barrer`, `PedirPistas`, `GenerarPista2`, `Juzgar`, `AbrirTurno`, `CerrarTurno`, `Evento`, `Alerta`) que ejecuta el nodo | Se prueba completa sin ROS; el nodo solo traduce mensajes |
 | El reloj se inyecta (`clock`) y el tiempo activo se calcula restando las pausas acumuladas; no hay temporizadores por estado | Con un reloj falso se prueban los 30 s y los 3,5 min sin `sleep`, y la pausa no obliga a reprogramar nada |
 | En pausa, `_salida` retiene en un buffer todos los efectos menos eventos y alertas, y `resume` los suelta | Implementa "en pausa no sale ningún plan nuevo" en un solo punto |
 | Cada plan lleva un id (`r<ronda>-p<n>`) y la máquina de estados guarda solo el id que espera; los planes de repetir y corregir no lo cambian | Un `plan_done` viejo se descarta comparando ids |
@@ -78,17 +78,13 @@ En Elección se une lo visto en las tres zonas, se excluyen los usados y se sort
 
 <<<veoveo/veoveo/core/fsm.py#eleccion>>>
 
-Las pistas de visión que nombran un objeto del catálogo se descartan y se usa la ficha:
-
-<<<veoveo/veoveo/core/reacciones.py#filtro-pistas>>>
+Las pistas dependen de la condición de la ronda; se describen en el capítulo de la fase 4c.
 
 La ronda avanza con los `plan_done`. Solo cuenta el plan que la máquina de estados está esperando:
 
 <<<veoveo/veoveo/core/fsm.py#plan-done>>>
 
-Cuando llega una transcripción, se registra el intento (sin texto si el puesto es sin registro), se juzga y se guarda una copia de la ronda antes de aplicar el veredicto, para poder corregirlo:
-
-<<<veoveo/veoveo/core/fsm.py#asr>>>
+Cuando llega una transcripción, se registra el intento (sin texto si el puesto es sin registro) y se pide el juicio, que corre fuera de la máquina de estados (capítulo de la fase 4c). Cuando llega el veredicto, se guarda una copia de la ronda antes de aplicarlo, para poder corregirlo.
 
 Aplicar un veredicto concentra las reglas de la ronda: acierto y rendición revelan; un fallo suma, y según el tiempo, los 9 fallos y los intentos de la pista decide entre revelar, dar la pista siguiente o pasar al siguiente puesto:
 

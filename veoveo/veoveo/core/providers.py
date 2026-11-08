@@ -66,7 +66,8 @@ def make_providers(session: dict, config_dir, catalog: Catalog = None,
         llm = MockJudgeLLM(catalog, banco, version_prompt=prompts['juez'].version,
                            umbral_similitud=float(juez.get('similitud_umbral', 0.8)))
         vision = MockVisionProvider(mock_path, version_prompt=prompts['pista1'].version)
-        return Providers(nombre, vision, llm, MockClueLLM(version_prompt=prompts['pista2'].version))
+        clue = MockClueLLM(version_prompt=prompts['pista2'].version)
+        return Providers(nombre, vision, llm, clue)
     raise NotImplementedError(
         'modelos.provider=genai todavía no está implementado (fase 2: vision_node con '
         'Gemini). Usa modelos.provider: mock.')

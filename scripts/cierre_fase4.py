@@ -209,8 +209,8 @@ def jugar(h: Harness):
     h.param(gm, 'mock_llm_falla', 'lento')
     n0, t0 = len(h.state_t), time.monotonic()
     h.intentar(t, h.respuesta())
-    h.evento(lambda e: e['tipo'] == 'veredicto' and e['ronda'] == 4 and e['resultado'] == 'acierto',
-             15, 'el veredicto lento de la ronda 4')
+    h.evento(lambda e: (e['tipo'] == 'veredicto' and e['ronda'] == 4
+                        and e['resultado'] == 'acierto'), 15, 'el veredicto lento de la ronda 4')
     h.lento = {'s': time.monotonic() - t0,
                'estados': sum(1 for x in h.state_t[n0:] if x - t0 < 1.9)}
     h.param(gm, 'mock_llm_falla', 'no')

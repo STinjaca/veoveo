@@ -55,7 +55,8 @@ class FiltroPistas:
     sinónimo o la letra inicial de cualquier objeto del catálogo."""
 
     def __init__(self, catalog: Catalog):
-        self.terminos = sorted({_sin_muletillas(t) for o in catalog.objects for t in o.terms} - {''})
+        terminos = {_sin_muletillas(t) for o in catalog.objects for t in o.terms}
+        self.terminos = sorted(terminos - {''})
         self.letras = {strip_accents(o.letra).lower() for o in catalog.objects if o.letra}
 
     def revisar(self, texto: str) -> tuple:

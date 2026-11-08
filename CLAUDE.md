@@ -1,6 +1,6 @@
 # Veo veo con NAO V6
 
-Juego "Veo veo" para un salón de clase con el robot NAO V6 (Orion), en el grupo Imagine (Uniandes). Hay un estudio que compara dos condiciones por ronda: **Visión** (las pistas 1 y 2 las genera un modelo a partir de la cámara) y **Ficha** (las pistas salen del catálogo). Por eso el protocolo del juego es **fijo y determinista**: no hay un agente LLM libre.
+Juego "Veo veo" para un salón de clase con el robot NAO V6 (Orion), en el grupo Imagine (Uniandes). Hay un estudio que compara dos condiciones, una por bloque de rondas: **Guion (G)**, con las pistas de la ficha y frases fijas, y **LLM (L)**, con la pista 1 generada a partir de la imagen, la pista 2 generada a partir de los intentos fallidos y las reacciones del juez. Por eso el protocolo del juego es **fijo y determinista**: no hay un agente LLM libre.
 
 > ⚠️ **ESTE REPO ES PÚBLICO.** Todo lo que se commitea lo puede leer cualquiera, y queda para siempre en el historial aunque después se borre. Antes de cada commit revisa `git diff --staged` contra la lista "Nunca al repo" de la sección Git. Si algo sensible llega a un commit, **no basta con borrarlo**: hay que avisar a Santiago, rotar la credencial y reescribir el historial.
 
@@ -38,7 +38,7 @@ Juego "Veo veo" para un salón de clase con el robot NAO V6 (Orion), en el grupo
 | Consola web | Mac (navegador) | Patrón Web Remote Controller de SinfonIA | Vista del tallerista y vista del operador |
 | `rosbridge_server` | Docker | Stack SinfonIA | Puente WebSocket en el puerto 9090 |
 | `game_manager` | Docker | **Nuevo** | Máquina de estados, catálogo, rotación, condiciones, juez y temporizadores |
-| `vision_node` | Docker | `context_node` de Peña | Detección en conjunto cerrado y pistas de visión |
+| `vision_node` | Docker | `context_node` de Peña | Detección en conjunto cerrado; en L, descripción del objeto y pista 1 |
 | `behavior_renderer` | Docker | Peña, ampliado | Ejecuta el plan JSON; agrega `look_at`, `wait` y `plan_done` |
 | `event_logger` | Docker | **Nuevo** | Escribe JSONL por sesión en `logs/<sesion>.jsonl`, con flush por línea |
 
@@ -230,11 +230,12 @@ Cada fase termina con una prueba. Las marcadas con 🤖 necesitan a Orion.
 |---|---|---|---|---|
 | 4 | `game_manager` + juez | FSM y juez con pytest; 8 rondas con `fake_renderer` y asr manual (`make cierre-fase4`) | — | **cerrada** (tag `fase-4`; capítulo `docs/lp/fase-4.md`) |
 | 4b | Juez LLM-first, resiliencia y expresividad | Juez con mock del LLM, fallas inyectadas, reglas de expresividad con pytest; cierres con ambigüedad, LLM caído y visión caída | — | **cerrada** (tag `fase-4b`; capítulo `docs/lp/fase-4b.md`) |
+| 4c | LLM frente a guion | Bloques G/L, pistas del LLM (ClueLLM), frases de guion, prompts versionados, latencia y juicio sin bloquear; cierre G → L | — | **terminada** (capítulo `docs/lp/fase-4c.md`; merge y tag `fase-4c` pendientes) |
 | 7a | `event_logger` | JSONL con todos los tipos de evento (`make cierre-fase7a`) | — | **cerrada** (tag `fase-7a`; capítulo `docs/lp/fase-7a.md`; `latencia` la emite el `game_manager`, pendiente de la fase 5) |
 | 6 | Consola + rosbridge | Vistas de tallerista y operador contra `fake_renderer` | Pausar, corregir veredicto y vetar pista en plena ronda | pendiente |
 | 5 | `mic_client` + Whisper | Con cualquier micrófono: latencia STT y WER con frases de prueba. Requisitos de las fases 4 y 4b: `/veoveo/mic_event` unmute y mute (antes de transcribir), `turn_id` del turno abierto y respetar `{turn_id, cerrar: true}` (`docs/lp/fase-4b.md` § Requisitos para el `mic_client`) | Latencia de mute a voz con el micrófono real | pendiente |
 | 3 🤖 | Renderer: `look_at`, `wait`, `plan_done` | Código y tests con publishers mockeados | Coro + pista + revelar sin frases pisadas | pendiente |
-| 2 🤖 | `vision_node` | `provider: mock`; prompts con AI Studio y fotos propias (opcional) | Detectar los 10 objetos desde las 3 poses | parcial: Detect + mock hechos en fase 4; falta proveedor genai y validar prompts |
+| 2 🤖 | `vision_node` | `provider: mock` (detección, descripción y pista 1); prompts con AI Studio y fotos propias (opcional) | Detectar los 10 objetos desde las 3 poses | parcial: Detect + mock hechos en fase 4; falta proveedor genai y validar prompts |
 | 1 🤖 | `look_at` + `point_at` | — | 3 poses de cabeza y señalar un punto medido con cinta | pendiente |
 | 7b 🤖 | Piloto | — | Sesión completa con compañeros del laboratorio | pendiente |
 

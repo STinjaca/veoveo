@@ -2,12 +2,12 @@
 
 Juego "Veo veo" para un salón de clase con el robot humanoide NAO V6 (Orion), desarrollado en el grupo Imagine de la Universidad de los Andes.
 
-El robot mira el salón, elige un objeto y da hasta tres pistas. Los estudiantes adivinan por turnos con un micrófono de mano. El sistema sirve a un estudio que compara dos condiciones por ronda:
+El robot mira el salón, elige un objeto y da hasta tres pistas. Los estudiantes adivinan por turnos con un micrófono de mano. El sistema sirve a un estudio que compara dos condiciones, una por bloque de rondas:
 
-- **Visión:** un modelo genera las pistas 1 y 2 a partir de la cámara del robot.
-- **Ficha:** las pistas salen de un catálogo escrito a mano.
+- **Guion (G):** las tres pistas salen de la ficha del catálogo y el robot dice frases fijas.
+- **LLM (L):** un LLM genera la pista 1 a partir de la imagen del objeto y la pista 2 a partir de lo que la clase dijo sin acertar, y el robot reacciona a cada intento con frases generadas.
 
-Para que las dos condiciones sean comparables, el protocolo del juego es **fijo y determinista**: una máquina de estados controla la ronda y no hay un agente LLM libre. La nube (Gemini Flash) solo se usa para la visión durante el barrido y para desempatar el juez de intentos. La voz a texto corre con Whisper local.
+Para que las dos condiciones sean comparables, el protocolo del juego es **fijo y determinista**: una máquina de estados controla la ronda y no hay un agente LLM libre. La nube (Gemini Flash) se usa para la visión durante el barrido, para juzgar los intentos y, en la condición LLM, para las pistas y las reacciones. Si la red falla, el juego sigue en modo degradado. La voz a texto corre con Whisper local.
 
 El diseño completo está en [`docs/diseno.md`](docs/diseno.md).
 
@@ -27,7 +27,7 @@ docs/
 
 ## Estado
 
-En desarrollo. Fase 4 (`game_manager` y juez) en curso: el juez de intentos y las interfaces de proveedores (con implementaciones mock) están listos y probados. El plan por fases está en `CLAUDE.md`.
+En desarrollo. La sesión de estudio completa (práctica, bloque de guion y bloque LLM) corre sin robot ni red, con proveedores mock, y su registro queda en JSONL. Faltan el proveedor Gemini, el renderer real, el micrófono y la consola. El plan por fases está en `CLAUDE.md`.
 
 ## Tests
 

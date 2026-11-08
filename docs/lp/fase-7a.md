@@ -67,7 +67,7 @@ La **prueba de cierre** es `make cierre-fase7a` (`scripts/cierre_fase7a.py`). Ju
 - Cada línea es un objeto JSON y no hubo mensajes inválidos.
 - Trae los mismos eventos, en el mismo orden, que recibió el arnés de la prueba: no se pierde ni se duplica nada.
 - Pasan todas las verificaciones de la prueba de la fase 4, sobre el archivo del logger.
-- Están todos los tipos de la tabla del diseño menos `latencia`, que no emite ningún nodo.
+- Están todos los tipos de la tabla del diseño.
 - Flush: después de retirar cada objeto, con la sesión todavía en curso, la ronda ya está en el archivo:
 
 <<<scripts/cierre_fase7a.py#flush-check>>>
@@ -76,17 +76,15 @@ Esta comprobación detecta un logger sin flush: con `flush` y `fsync` desactivad
 
 **Lo que no cubre:**
 
-- `latencia`: no la emite ningún nodo (ver Estado).
 - Un reinicio real del nodo en plena sesión: se prueba en `test_event_log.py` (reinicio que agrega sin pisar), no en la prueba de cierre.
 - Disco lleno o sin permisos: el nodo lo reporta, pero no hay test.
 
 ## Estado
 
-**Funciona:** el registro completo de una sesión sin robot, con todos los tipos que emite el juego: los de la tabla del diseño menos `latencia`, más `preflight`.
+**Funciona:** el registro completo de una sesión sin robot, con todos los tipos de la tabla del diseño, más `preflight`.
 
 **Falta:**
 
-- `latencia` (`ms_mute_a_voz`, RNF1): hay que decidir quién la emite. El `mic_client` conoce la hora del mute en el Mac y el renderer sabe cuándo empieza a hablar el robot en el contenedor; son relojes distintos.
 - El análisis de la Actividad 3 a partir de los JSONL no es parte de esta fase.
 
 **Riesgos abiertos:**
