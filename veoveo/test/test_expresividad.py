@@ -1,7 +1,8 @@
 """Las dos reglas de expresividad (docs/diseno.md § Expresividad del robot), verificadas
 sobre todos los planes de sesiones completas, barrido incluido:
 
-1. La expresividad es la misma en las condiciones Visión y Ficha.
+1. La expresividad es la misma en las condiciones Guion (G) y LLM (L): para la misma
+   ronda simulada, los planes son idénticos si se ignora el texto de `say`.
 2. Antes de Revelar, ningún plan mira (look_at) ni señala (point_at) el objeto.
 """
 
@@ -85,9 +86,11 @@ def jugar(catalog, condicion, seed=3, rondas=2):
 
 # [lp:regla-vf]
 def sin_textos(plan):
-    """La forma de un plan sin lo que se dice: tipo y acciones con sus parámetros."""
+    """La forma de un plan sin lo que se dice: tipo y acciones con sus parámetros,
+    quitando solo el texto de las acciones say."""
     return (plan['meta']['tipo'],
-            [{k: v for k, v in a.items() if k != 'text'} for a in plan['actions']])
+            [{k: v for k, v in a.items() if not (a['type'] == 'say' and k == 'text')}
+             for a in plan['actions']])
 # [/lp]
 
 
@@ -111,13 +114,13 @@ def violaciones_de_mirada(planes, calibracion):
 
 # --- Regla 1 --------------------------------------------------------------------
 
-def test_misma_expresividad_en_vision_y_ficha(catalogo_real):
-    v = jugar(catalogo_real, 'L')
-    f = jugar(catalogo_real, 'G')
-    assert [o for _, o, _ in v] == [o for _, o, _ in f]       # mismos objetos y rondas
+def test_misma_expresividad_en_guion_y_llm(catalogo_real):
+    l_ = jugar(catalogo_real, 'L')
+    g = jugar(catalogo_real, 'G')
+    assert [o for _, o, _ in l_] == [o for _, o, _ in g]      # mismas rondas y objetos
     dichos = lambda planes: [a.get('text') for _, _, p in planes for a in p['actions']]  # noqa: E731
-    assert dichos(v) != dichos(f)                              # lo que se dice sí cambia
-    assert [sin_textos(p) for _, _, p in v] == [sin_textos(p) for _, _, p in f]
+    assert dichos(l_) != dichos(g)                             # lo que se dice sí cambia
+    assert [sin_textos(p) for _, _, p in l_] == [sin_textos(p) for _, _, p in g]
 
 
 def test_la_sesion_usa_todos_los_momentos_expresivos(catalogo_real):
