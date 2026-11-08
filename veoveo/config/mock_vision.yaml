@@ -23,3 +23,4 @@ pistas:
   gorra: {rasgos: [negra, de tela, con visera], pista: "Se usa sobre algo redondeado."}
   dado: {rasgos: [blanco, de espuma, con puntos], pista: "Tiene muchos puntitos negros."}
   pelota: {rasgos: [azul, de caucho, redonda], pista: "Es como una bola azul."}   # nombra un sinónimo: se filtra
+  olla: {rasgos: [plateada, de metal, con dos asas], pista: "Brilla y tiene dos asas."}

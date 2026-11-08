@@ -1,9 +1,8 @@
 sesion: S1
 n_puestos: 25
 sin_registro: [7, 18]
-bloques: [G, L]                # G = guion, L = LLM; invertir con el siguiente grupo
-rondas_por_bloque: 4
-practica: G
+condicion: G                   # G = guion inteligente, L = LLM; una sola por sesión (curso)
+curso: C1                      # código del curso, sin nombres
 limites:
   intentos_por_pista: 3
   pistas: 3

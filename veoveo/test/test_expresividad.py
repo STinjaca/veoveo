@@ -37,8 +37,8 @@ def jugar(catalog, condicion, seed=3, rondas=2):
     vision = MockVisionProvider(os.path.join(CONFIG, 'mock_vision.yaml'))
     reloj = [0.0]
     m = SessionFSM(catalog, Judge(catalog, MockJudgeLLM(catalog, banco_test())),
-                   FsmConfig(n_puestos=4, sin_registro=[], bloques=[condicion],
-                             rondas_por_bloque=rondas, practica=None),
+                   FsmConfig(n_puestos=4, sin_registro=[], condicion=condicion,
+                             rondas=rondas, practica=False),
                    clock=lambda: reloj[0], rng=random.Random(seed),
                    zonas_objetos={i: o['zona'] for i, o in cal['objetos'].items()},
                    reacciones=Reacciones(FiltroReacciones(catalog), banco_test(), guion_test()))

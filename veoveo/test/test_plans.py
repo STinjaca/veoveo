@@ -147,7 +147,7 @@ def test_todos_los_planes_de_una_ronda_se_construyen(catalogo_real, pb):
     """Integración: cada Plan que emite la FSM tiene plantilla."""
     clock = [0.0]
     m = SessionFSM(catalogo_real, Judge(catalogo_real, MockJudgeLLM(catalogo_real, banco_test())),
-                   FsmConfig(n_puestos=3, bloques=['L'], rondas_por_bloque=1, practica='G'),
+                   FsmConfig(n_puestos=3, condicion='L', rondas=1),
                    clock=lambda: clock[0], rng=random.Random(1))
     m.start()
     vistos = []
@@ -163,6 +163,7 @@ def test_todos_los_planes_de_una_ronda_se_construyen(catalogo_real, pb):
         return effs
 
     efectos = run(m.barrido_listo({'izquierda': [Detection('taza', True, [1, 2, 3, 4])]}))
+    efectos = run(m.pistas_listas({'rasgos': ['plateada', 'con asas'], 'pista': 'Brilla mucho.'}))
     for _ in range(300):
         if m.estado == 'retiro':
             efectos = run(m.retiro_confirmado())

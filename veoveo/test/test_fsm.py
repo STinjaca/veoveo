@@ -25,8 +25,8 @@ class Clock:
 
 
 def make(catalog, clock=None, **cfg):
-    base = dict(sesion='T', n_puestos=5, sin_registro=[4], bloques=['G', 'L'],
-                rondas_por_bloque=1, practica=None)
+    base = dict(sesion='T', curso='C9', n_puestos=5, sin_registro=[4], condicion='G',
+                rondas=2, practica=False)
     base.update(cfg)
     clock = clock or Clock()
     m = SessionFSM(catalog, Judge(catalog, MockJudgeLLM(catalog, banco_test())), FsmConfig(**base),
@@ -100,9 +100,9 @@ def test_recorre_todos_los_estados_y_termina_la_sesion(catalogo_real):
     assert m.estado == F.REVELAR
     done(m, eff)
     assert m.estado == F.RETIRO and 'taza' in m.usados
-    # Ronda 2 (V) con otro objeto.
-    hasta_escucha(m, visibles=('taza', 'gorra'), clues={'rasgos': ['oscura'], 'pista': 'Es oscura.'})
-    assert m.ronda.numero == 2 and m.ronda.condicion == 'L' and m.ronda.bloque == 2 and m.ronda.objeto == 'gorra'
+    # Ronda 2 con otro objeto.
+    hasta_escucha(m, visibles=('taza', 'gorra'))
+    assert m.ronda.numero == 2 and m.ronda.condicion == 'G' and m.ronda.objeto == 'gorra'
     eff = m.asr(m.turn_id, 'una gorra')
     done(m, eff)
     eff = m.retiro_confirmado()
@@ -131,9 +131,9 @@ def test_eventos_llevan_campos_comunes(catalogo_real):
     m, _ = make(catalogo_real)
     eff = hasta_escucha(m)
     t, = events(eff, 'turno')
-    assert t['bloque'] == 1
-    assert {k: t[k] for k in ('sesion', 'ronda', 'condicion', 'estado')} == {
-        'sesion': 'T', 'ronda': 1, 'condicion': 'G', 'estado': F.ESPERA_INTENTO}
+    assert {k: t[k] for k in ('sesion', 'curso', 'ronda', 'condicion', 'estado')} == {
+        'sesion': 'T', 'curso': 'C9', 'ronda': 1, 'condicion': 'G', 'estado': F.ESPERA_INTENTO}
+    assert 'practica' not in t
 
 
 # --- 3 pistas × 3 intentos y 9 fallos ----------------------------------------
@@ -427,17 +427,19 @@ def test_eleccion_registra_zona_y_visibles(catalogo_real):
 
 
 def test_ronda_de_practica_primero(catalogo_real):
-    m, _ = make(catalogo_real, practica='G')
+    m, _ = make(catalogo_real, practica=True, condicion='L')
     m.start()
-    m.barrido_listo(ve('taza'))
-    assert (m.ronda.numero, m.ronda.condicion, m.ronda.objeto) == (0, 'P', 'olla')
-    assert m.estado == F.CORO                         # sin visión de pistas
+    eff = m.barrido_listo(ve('taza'))
+    assert (m.ronda.numero, m.ronda.condicion, m.ronda.practica, m.ronda.objeto) == (0, 'L', True, 'olla')
+    assert all(e['practica'] is True and e['condicion'] == 'L' for e in events(eff))
+    pide, = of(eff, PedirPistas)                      # la práctica se juega en L también
+    assert pide.objeto == 'olla' and m.estado == F.ELECCION
 
 
 # --- Condición Visión ---------------------------------------------------------
 
 def test_guion_las_tres_pistas_de_la_ficha_sin_pedir_vision(catalogo_real):
-    m, _ = make(catalogo_real, bloques=['G'])
+    m, _ = make(catalogo_real, condicion='G')
     m.start()
     eff = m.barrido_listo(ve('taza'))
     assert of(eff, PedirPistas) == []
@@ -447,7 +449,7 @@ def test_guion_las_tres_pistas_de_la_ficha_sin_pedir_vision(catalogo_real):
 
 
 def test_llm_pista1_de_la_descripcion_y_rasgos_en_memoria(catalogo_real):
-    m, _ = make(catalogo_real, bloques=['L'])
+    m, _ = make(catalogo_real, condicion='L')
     m.start()
     eff = m.barrido_listo(ve('taza'))
     pide, = of(eff, PedirPistas)
@@ -462,7 +464,7 @@ def test_llm_pista1_de_la_descripcion_y_rasgos_en_memoria(catalogo_real):
 
 def test_llm_pista1_que_nombra_un_objeto_o_letra_se_filtra(catalogo_real):
     for pista in ('Parecida a una pelota.', 'Empieza con la letra T.'):
-        m, _ = make(catalogo_real, bloques=['L'])
+        m, _ = make(catalogo_real, condicion='L')
         m.start()
         m.barrido_listo(ve('taza'))
         eff = m.pistas_listas({'rasgos': ['x'], 'pista': pista})
@@ -472,7 +474,7 @@ def test_llm_pista1_que_nombra_un_objeto_o_letra_se_filtra(catalogo_real):
 
 
 def test_llm_pista2_con_intentos_fallidos(catalogo_real):
-    m, _ = make(catalogo_real, bloques=['L'], sin_registro=[2])
+    m, _ = make(catalogo_real, condicion='L', sin_registro=[2])
     hasta_escucha(m, clues={'rasgos': ['brillante', 'con oreja'], 'pista': 'Brilla mucho.'})
     textos = ['la pelota', 'el gorro', 'el banano']
     eff = None
@@ -492,7 +494,7 @@ def test_llm_pista2_con_intentos_fallidos(catalogo_real):
 
 
 def test_llm_pista2_caida_usa_la_ficha_degradada(catalogo_real):
-    m, _ = make(catalogo_real, bloques=['L'])
+    m, _ = make(catalogo_real, condicion='L')
     hasta_escucha(m, clues={'rasgos': ['x'], 'pista': 'Brilla mucho.'})
     for i in range(3):
         eff = m.asr(m.turn_id, 'no sé')
@@ -506,7 +508,7 @@ def test_llm_pista2_caida_usa_la_ficha_degradada(catalogo_real):
 
 
 def test_llm_pista2_vieja_se_ignora(catalogo_real):
-    m, _ = make(catalogo_real, bloques=['L'])
+    m, _ = make(catalogo_real, condicion='L')
     hasta_escucha(m, clues={'rasgos': ['x'], 'pista': 'Brilla mucho.'})
     for i in range(3):
         eff = m.asr(m.turn_id, 'no sé')
@@ -518,7 +520,7 @@ def test_llm_pista2_vieja_se_ignora(catalogo_real):
 
 
 def test_vision_caida_usa_la_ficha(catalogo_real):
-    m, _ = make(catalogo_real, bloques=['L'])
+    m, _ = make(catalogo_real, condicion='L')
     m.start()
     m.barrido_listo(ve('taza'))
     m.pistas_listas(None)
@@ -526,7 +528,7 @@ def test_vision_caida_usa_la_ficha(catalogo_real):
 
 
 def test_vetar_pista_dicha_la_cambia_por_la_ficha(catalogo_real):
-    m, _ = make(catalogo_real, bloques=['L'])
+    m, _ = make(catalogo_real, condicion='L')
     hasta_escucha(m, clues={'rasgos': ['azul'], 'pista': 'Es azul como el cielo.'})
     eff = m.control('veto_clue', {'k': 1})
     vet, = events(eff, 'pista_vetada')
@@ -615,7 +617,7 @@ def test_config_desde_session_yaml():
         cfg = FsmConfig.from_session(yaml.safe_load(f))
     assert (cfg.intentos_por_pista, cfg.pistas, cfg.max_fallos) == (3, 3, 9)
     assert (cfg.ronda_s, cfg.espera_unmute_s) == (210, 30)
-    assert (cfg.bloques, cfg.rondas_por_bloque, cfg.practica) == (['G', 'L'], 4, 'G')
+    assert (cfg.condicion, cfg.curso, cfg.rondas, cfg.practica) == ('G', 'C1', 8, True)
     assert cfg.n_puestos == 25
 
 
@@ -670,7 +672,7 @@ def test_vision_caida_en_una_zona_elige_con_la_calibracion(catalogo_real):
 
 
 def test_vision_caida_en_v_usa_pistas_de_ficha_sin_pedirlas(catalogo_real):
-    m, _ = make_degradable(catalogo_real, bloques=['L'])
+    m, _ = make_degradable(catalogo_real, condicion='L')
     m.start()
     fallidas = {z: 'falla simulada' for z in ('izquierda', 'centro', 'derecha')}
     eff = m.barrido_listo({}, fallidas=fallidas)
@@ -681,7 +683,7 @@ def test_vision_caida_en_v_usa_pistas_de_ficha_sin_pedirlas(catalogo_real):
 
 
 def test_pistas_de_vision_caidas_degradan(catalogo_real):
-    m, _ = make_degradable(catalogo_real, bloques=['L'])
+    m, _ = make_degradable(catalogo_real, condicion='L')
     m.start()
     m.barrido_listo(ve('taza'))
     eff = m.pistas_listas(None, error='Detect sin respuesta')
@@ -774,7 +776,7 @@ def test_guion_coro_y_anuncio_fijos(catalogo_real):
 
 
 def test_llm_coro_y_anuncio_salen_del_banco(catalogo_real):
-    m, _ = make(catalogo_real, bloques=['L'])
+    m, _ = make(catalogo_real, condicion='L')
     m.start()
     m.barrido_listo(ve('taza'))
     eff = m.pistas_listas({'rasgos': ['x'], 'pista': 'Brilla mucho.'})
@@ -797,7 +799,7 @@ def test_guion_ignora_la_frase_del_llm(catalogo_real):
 
 
 def test_llm_reaccion_del_juez_va_al_plan(catalogo_real):
-    m, _ = make(catalogo_real, bloques=['L'])
+    m, _ = make(catalogo_real, condicion='L')
     m.judge = Judge(catalogo_real, LLMFijo(None, '¡Sigan así!'))
     hasta_escucha(m, clues={'rasgos': ['x'], 'pista': 'Brilla mucho.'})
     eff = fallar(m)
@@ -807,7 +809,7 @@ def test_llm_reaccion_del_juez_va_al_plan(catalogo_real):
 
 
 def test_llm_reaccion_que_da_pistas_se_reemplaza(catalogo_real):
-    m, _ = make(catalogo_real, bloques=['L'])
+    m, _ = make(catalogo_real, condicion='L')
     m.judge = Judge(catalogo_real, LLMFijo(None, 'Casi, es morada'))
     hasta_escucha(m, clues={'rasgos': ['x'], 'pista': 'Brilla mucho.'})
     eff = fallar(m)
@@ -817,7 +819,7 @@ def test_llm_reaccion_que_da_pistas_se_reemplaza(catalogo_real):
 
 
 def test_llm_caido_reaccion_del_banco_degradada(catalogo_real):
-    m, _ = make_degradable(catalogo_real, falla='error', bloques=['L'])
+    m, _ = make_degradable(catalogo_real, falla='error', condicion='L')
     hasta_escucha(m, clues={'rasgos': ['x'], 'pista': 'Brilla mucho.'})
     eff = fallar(m)
     reac = [e for e in events(eff, 'reaccion') if e['momento'] == 'fallo'][0]
@@ -847,37 +849,33 @@ def test_timeout_tiene_su_reaccion(catalogo_real):
     assert reac[0]['texto'] == 'guion de timeout' and plan(eff).datos['reaccion'] == 'guion de timeout'
 
 
-# --- Bloques de condiciones ---------------------------------------------------------
+# --- Condición por sesión ----------------------------------------------------------
 
-def test_secuencia_por_defecto_practica_y_dos_bloques():
-    assert FsmConfig().secuencia() == ([('P', 0, 'G')] + [('G', 1, 'G')] * 4
-                                       + [('L', 2, 'L')] * 4)
-
-
-def test_secuencia_invertida_y_sin_practica():
-    cfg = FsmConfig(bloques=['L', 'G'], rondas_por_bloque=2, practica=None)
-    assert cfg.secuencia() == [('L', 1, 'L'), ('L', 1, 'L'), ('G', 2, 'G'), ('G', 2, 'G')]
-    assert FsmConfig().secuencia(hay_objeto_practica=False)[0] == ('G', 1, 'G')
+def test_secuencia_practica_y_ocho_rondas():
+    assert FsmConfig().secuencia() == [True] + [False] * 8
+    assert FsmConfig(rondas=2, practica=False).secuencia() == [False, False]
+    assert FsmConfig().secuencia(hay_objeto_practica=False) == [False] * 8
 
 
-def test_la_sesion_recorre_practica_y_bloques_con_su_campo_bloque(catalogo_real):
-    m, _ = make(catalogo_real, practica='G', bloques=['G', 'L'], rondas_por_bloque=2)
-    vistos = []
-    eff = m.start()
+def test_condicion_y_curso_se_validan():
+    with pytest.raises(ValueError):
+        FsmConfig(condicion='V')
+    with pytest.raises(ValueError):
+        FsmConfig(curso='Noveno de Ana')
+    assert FsmConfig(condicion='L', curso='9B').curso == '9B'
+
+
+@pytest.mark.parametrize('condicion', ['G', 'L'])
+def test_toda_la_sesion_en_una_condicion_con_la_practica_marcada(catalogo_real, condicion):
+    m, _ = make(catalogo_real, practica=True, condicion=condicion, rondas=3)
+    vistos, evs = [], []
+    evs += events(m.start())
     while m.estado != F.FIN_SESION:
-        vistos.append((m.ronda.numero, m.ronda.condicion, m.ronda.bloque, m.ronda.modo))
-        m.control('skip')
-        m.control('retirado')
-    assert vistos == [(0, 'P', 0, 'G'), (1, 'G', 1, 'G'), (2, 'G', 1, 'G'),
-                      (3, 'L', 2, 'L'), (4, 'L', 2, 'L')]
-    assert events(eff, None) == [] or all('bloque' in e for e in events(eff))
-
-
-def test_eventos_llevan_el_bloque(catalogo_real):
-    m, _ = make(catalogo_real)
-    eff = m.start()
-    eff = m.barrido_listo(ve('taza'))
-    assert {e['bloque'] for e in events(eff)} == {1}
+        vistos.append((m.ronda.numero, m.ronda.condicion, m.ronda.practica))
+        evs += events(m.control('skip')) + events(m.control('retirado'))
+    assert vistos == [(0, condicion, True)] + [(n, condicion, False) for n in (1, 2, 3)]
+    assert {(e['condicion'], e['curso']) for e in evs} == {(condicion, 'C9')}
+    assert {e['ronda'] for e in evs if e.get('practica')} == {0}
 
 
 # --- Juicio fuera del callback (asr_recibida → Juzgar → juicio_listo) ------------
