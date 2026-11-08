@@ -18,7 +18,7 @@ from veoveo.core.plans import PlanBuilder
 from veoveo.core.reacciones import FiltroReacciones, Reacciones
 from veoveo.core.vision import MockVisionProvider
 
-from conftest import banco_test
+from conftest import banco_test, guion_test
 
 CONFIG = os.path.join(os.path.dirname(__file__), '..', 'config')
 # Guion de cada ronda: ambiguo, fallo, fallo, fallo (pasa a la pista 2), acierto.
@@ -40,7 +40,7 @@ def jugar(catalog, condicion, seed=3, rondas=2):
                              rondas_por_bloque=rondas, practica=None),
                    clock=lambda: reloj[0], rng=random.Random(seed),
                    zonas_objetos={i: o['zona'] for i, o in cal['objetos'].items()},
-                   reacciones=Reacciones(FiltroReacciones(catalog), banco_test()))
+                   reacciones=Reacciones(FiltroReacciones(catalog), banco_test(), guion_test()))
     pb = PlanBuilder(catalog, cal)
     planes, esperado, guion = [], [], []
 

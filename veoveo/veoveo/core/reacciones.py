@@ -10,7 +10,7 @@ import re
 from typing import Optional
 
 from veoveo.core.catalog import Catalog
-from veoveo.core.frases import BancoFrases
+from veoveo.core.frases import BancoFrases, Guion, guion_por_defecto
 from veoveo.core.text import normalize, strip_accents
 
 MAX_PALABRAS = 12
@@ -19,6 +19,7 @@ VACIAS = {'de', 'del', 'con', 'y', 'o', 'a', 'en', 'la', 'el', 'las', 'los', 'un
 
 FUENTE_LLM = 'llm'
 FUENTE_BANCO = 'banco'
+FUENTE_GUION = 'guion'
 
 
 def _sin_muletillas(texto: str) -> str:
@@ -112,14 +113,20 @@ class FiltroReacciones:
 class Reacciones:
     """Elige la frase que dice el robot y arma el evento `reaccion`."""
 
-    def __init__(self, filtro: FiltroReacciones, banco: BancoFrases):
+    def __init__(self, filtro: FiltroReacciones, banco: BancoFrases, guion: Guion = None):
         self.filtro = filtro
         self.banco = banco
+        self.guion = guion or guion_por_defecto()
 
     # [lp:reacciones-para]
-    def para(self, momento: str, texto_llm: Optional[str] = None, **fmt) -> dict:
-        """Devuelve los campos del evento reaccion: texto, fuente, filtrada, momento,
-        y para el banco, semilla e índice de la frase."""
+    def para(self, momento: str, texto_llm: Optional[str] = None, modo: str = 'L',
+             **fmt) -> dict:
+        """Campos del evento reaccion: texto, fuente (guion | llm | banco), filtrada,
+        momento y, para el banco, semilla e índice. En Guion la frase es siempre la fija
+        y la del LLM se ignora; en LLM, la del LLM filtrada, con respaldo del banco."""
+        if modo == 'G':
+            return {'texto': self.guion.texto(momento, **fmt), 'fuente': FUENTE_GUION,
+                    'filtrada': False, 'momento': momento}
         filtrada, motivo = False, None
         if texto_llm:
             ok, motivo = self.filtro.revisar(texto_llm)

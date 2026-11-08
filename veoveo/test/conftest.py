@@ -7,7 +7,7 @@ import pytest
 sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), '..')))
 
 from veoveo.core.catalog import catalog_from_dict, load_catalog  # noqa: E402
-from veoveo.core.frases import MOMENTOS, BancoFrases  # noqa: E402
+from veoveo.core.frases import MOMENTOS, BancoFrases, Guion  # noqa: E402
 
 CATALOG_YAML = os.path.join(os.path.dirname(__file__), '..', 'config', 'catalog.yaml')
 
@@ -49,6 +49,13 @@ FRASES_TEST = {m: [f'frase de {m}' + (' {seat}' if m == 'anuncio' else '')] for 
 
 def banco_test(semilla=1):
     return BancoFrases(FRASES_TEST, semilla)
+
+
+GUION_TEST = {m: f'guion de {m}' + (' {seat}' if m == 'anuncio' else '') for m in MOMENTOS}
+
+
+def guion_test():
+    return Guion(GUION_TEST)
 
 
 @pytest.fixture

@@ -22,7 +22,7 @@ from dataclasses import dataclass, field
 from typing import Callable, Optional
 
 from veoveo.core.catalog import Catalog
-from veoveo.core.frases import BancoFrases, banco_por_defecto
+from veoveo.core.frases import BancoFrases, banco_por_defecto, guion_por_defecto
 from veoveo.core.judge import ACIERTO, AMBIGUO, FALLO, RENDICION, Judge
 from veoveo.core.reacciones import FiltroPistas, FiltroReacciones, Reacciones
 from veoveo.core.text import normalize
@@ -206,7 +206,8 @@ class SessionFSM:
         self.rng = rng or random.Random()
         # {id: zona} de calibration.yaml: respaldo de la elección si la visión falla.
         self.zonas_objetos = dict(zonas_objetos or {})
-        self.reacciones = reacciones or Reacciones(FiltroReacciones(catalog), banco_por_defecto())
+        self.reacciones = reacciones or Reacciones(FiltroReacciones(catalog), banco_por_defecto(),
+                                                   guion_por_defecto())
         self.filtro_pistas = FiltroPistas(catalog)
         self._pista2_token = 0
         self._esperando_pista2: Optional[int] = None   # token de la pista 2 pendiente
@@ -271,7 +272,8 @@ class SessionFSM:
     def _reaccion(self, momento: str, texto_llm: Optional[str] = None,
                   degradado: bool = False, **fmt) -> tuple:
         """(efectos, texto): elige la frase (LLM filtrado o banco) y registra el evento."""
-        datos = self.reacciones.para(momento, texto_llm, **fmt)
+        modo = self.ronda.modo if self.ronda else 'L'
+        datos = self.reacciones.para(momento, texto_llm, modo=modo, **fmt)
         return [self._evento('reaccion', degradado=degradado, **datos)], datos['texto']
     # [/lp]
 
@@ -566,7 +568,7 @@ class SessionFSM:
         """Terminó el intento (antes de transcribir): el robot "piensa" mientras llegan
         la transcripción y el juez."""
         if self.estado == ESPERA_INTENTO and self._escuchando and turn_id == self.turn_id:
-            efectos, frase = self._reaccion('escuchando')
+            efectos, frase = self._reaccion('pensando')
             return self._salida(efectos + [self._plan('pensando', avanza=False, frase=frase)])
         return []
     # [/lp]

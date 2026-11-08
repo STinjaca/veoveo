@@ -10,7 +10,7 @@ from veoveo.core.judge_llm import MockJudgeLLM
 from veoveo.core.reacciones import FiltroReacciones, Reacciones
 from veoveo.core.vision import Detection
 
-from conftest import banco_test
+from conftest import banco_test, guion_test
 
 
 class Clock:
@@ -31,7 +31,7 @@ def make(catalog, clock=None, **cfg):
     clock = clock or Clock()
     m = SessionFSM(catalog, Judge(catalog, MockJudgeLLM(catalog, banco_test())), FsmConfig(**base),
                    clock=clock, rng=random.Random(0),
-                   reacciones=Reacciones(FiltroReacciones(catalog), banco_test()))
+                   reacciones=Reacciones(FiltroReacciones(catalog), banco_test(), guion_test()))
     return m, clock
 
 
@@ -760,32 +760,56 @@ class LLMFijo:
         return True, ''
 
 
-def test_coro_y_anuncio_salen_del_banco(catalogo_real):
-    m, _ = make(catalogo_real)
-    eff = m.start()
+def test_guion_coro_y_anuncio_fijos(catalogo_real):
+    m, _ = make(catalogo_real)                       # la ronda 1 es de guion
+    m.start()
     eff = m.barrido_listo(ve('taza'))
     coro = [e for e in events(eff, 'reaccion') if e['momento'] == 'coro']
-    assert coro[0]['texto'] == 'frase de coro' and plan(eff).datos['intro'] == 'frase de coro'
+    assert (coro[0]['texto'], coro[0]['fuente']) == ('guion de coro', 'guion')
+    assert plan(eff).datos['intro'] == 'guion de coro'
     eff = done(m, done(m, eff))
     anuncio, = events(eff, 'reaccion')
-    assert (anuncio['momento'], anuncio['texto'], anuncio['fuente']) == ('anuncio', 'frase de anuncio 1', 'banco')
-    assert plan(eff).datos['anuncio'] == 'frase de anuncio 1'
+    assert (anuncio['momento'], anuncio['texto'], anuncio['fuente']) == ('anuncio', 'guion de anuncio 1', 'guion')
+    assert plan(eff).datos['anuncio'] == 'guion de anuncio 1'
 
 
-def test_reaccion_del_llm_va_al_plan(catalogo_real):
+def test_llm_coro_y_anuncio_salen_del_banco(catalogo_real):
+    m, _ = make(catalogo_real, bloques=['L'])
+    m.start()
+    m.barrido_listo(ve('taza'))
+    eff = m.pistas_listas({'rasgos': ['x'], 'pista': 'Brilla mucho.'})
+    coro = [e for e in events(eff, 'reaccion') if e['momento'] == 'coro']
+    assert (coro[0]['texto'], coro[0]['fuente']) == ('frase de coro', 'banco')
+    eff = done(m, done(m, eff))
+    anuncio, = events(eff, 'reaccion')
+    assert (anuncio['texto'], anuncio['fuente']) == ('frase de anuncio 1', 'banco')
+
+
+def test_guion_ignora_la_frase_del_llm(catalogo_real):
     m, _ = make(catalogo_real)
     m.judge = Judge(catalogo_real, LLMFijo(None, '¡Sigan así!'))
     hasta_escucha(m)
+    eff = fallar(m)
+    reac = [e for e in events(eff, 'reaccion') if e['momento'] == 'fallo'][0]
+    assert (reac['fuente'], reac['texto']) == ('guion', 'guion de fallo')
+    assert plan(eff).datos['reaccion'] == 'guion de fallo'
+    assert events(eff, 'juez_llm')                   # el juez es el mismo en G y L
+
+
+def test_llm_reaccion_del_juez_va_al_plan(catalogo_real):
+    m, _ = make(catalogo_real, bloques=['L'])
+    m.judge = Judge(catalogo_real, LLMFijo(None, '¡Sigan así!'))
+    hasta_escucha(m, clues={'rasgos': ['x'], 'pista': 'Brilla mucho.'})
     eff = fallar(m)
     reac = [e for e in events(eff, 'reaccion') if e['momento'] == 'fallo'][0]
     assert (reac['fuente'], reac['texto'], reac['filtrada']) == ('llm', '¡Sigan así!', False)
     assert plan(eff).datos['reaccion'] == '¡Sigan así!'
 
 
-def test_reaccion_del_llm_que_da_pistas_se_reemplaza(catalogo_real):
-    m, _ = make(catalogo_real)
+def test_llm_reaccion_que_da_pistas_se_reemplaza(catalogo_real):
+    m, _ = make(catalogo_real, bloques=['L'])
     m.judge = Judge(catalogo_real, LLMFijo(None, 'Casi, es morada'))
-    hasta_escucha(m)
+    hasta_escucha(m, clues={'rasgos': ['x'], 'pista': 'Brilla mucho.'})
     eff = fallar(m)
     reac = [e for e in events(eff, 'reaccion') if e['momento'] == 'fallo'][0]
     assert (reac['fuente'], reac['filtrada'], reac['texto']) == ('banco', True, 'frase de fallo')
@@ -793,8 +817,8 @@ def test_reaccion_del_llm_que_da_pistas_se_reemplaza(catalogo_real):
 
 
 def test_llm_caido_reaccion_del_banco_degradada(catalogo_real):
-    m, _ = make_degradable(catalogo_real, falla='error')
-    hasta_escucha(m)
+    m, _ = make_degradable(catalogo_real, falla='error', bloques=['L'])
+    hasta_escucha(m, clues={'rasgos': ['x'], 'pista': 'Brilla mucho.'})
     eff = fallar(m)
     reac = [e for e in events(eff, 'reaccion') if e['momento'] == 'fallo'][0]
     assert (reac['fuente'], reac['degradado']) == ('banco', True)
@@ -804,7 +828,7 @@ def test_acierto_celebra_en_revelar(catalogo_real):
     m, _ = make(catalogo_real)
     hasta_escucha(m)
     eff = m.asr(m.turn_id, 'la taza')
-    assert plan(eff).datos['reaccion'] == 'frase de acierto'
+    assert plan(eff).datos['reaccion'] == 'guion de acierto'
 
 
 def test_rendicion_no_tiene_reaccion(catalogo_real):
@@ -820,7 +844,7 @@ def test_timeout_tiene_su_reaccion(catalogo_real):
     clock.advance(30)
     eff = m.tick()
     reac = [e for e in events(eff, 'reaccion') if e['momento'] == 'timeout']
-    assert reac[0]['texto'] == 'frase de timeout' and plan(eff).datos['reaccion'] == 'frase de timeout'
+    assert reac[0]['texto'] == 'guion de timeout' and plan(eff).datos['reaccion'] == 'guion de timeout'
 
 
 # --- Bloques de condiciones ---------------------------------------------------------

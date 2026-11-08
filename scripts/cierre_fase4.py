@@ -314,7 +314,7 @@ def verificar(events: list, session_condiciones: list, sin_registro: list) -> li
     check(marcadas == [2, 4], f'rondas degradadas {marcadas} != [2, 4]')
 
     # mute → el robot piensa con una frase del banco.
-    check(sum(1 for e in events if e['tipo'] == 'reaccion' and e['momento'] == 'escuchando') >= 20,
+    check(sum(1 for e in events if e['tipo'] == 'reaccion' and e['momento'] == 'pensando') >= 20,
           'pocas reacciones de escucha (¿se manda mute?)')
     check(len(de(3, 'veredicto', resultado='fallo')) == 9, 'ronda 3: no hay 9 fallos')
     check(len(de(4, 'veredicto', resultado='rendicion', metodo='comando')) == 1, 'ronda 4: sin rendición por comando')

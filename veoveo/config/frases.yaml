@@ -1,30 +1,45 @@
-# Banco de frases del robot (docs/diseno.md § Expresividad del robot).
-# Varias frases por momento; se eligen al azar con una semilla que queda en el registro.
-# Reglas: cortas (máx. 12 palabras), cálidas, para niños, y NUNCA nombres, sinónimos,
-# colores, formas, materiales ni letras de objetos del catálogo (test_frases.py lo verifica).
-coro:            # antes de "Veo, veo"
-  - "¡Atentos todos!"
-  - "¡Vamos a jugar!"
-  - "¿Listos? ¡Aquí vamos!"
-anuncio:         # {seat} = número de puesto
-  - "Puesto {seat}, ¿qué es?"
-  - "Puesto {seat}, tu turno."
-  - "A ver, puesto {seat}, ¿qué crees que es?"
-escuchando:      # después del mute, mientras el juez decide
-  - "Mmm, a ver..."
-  - "Déjame pensar..."
-  - "Interesante..."
-fallo:
-  - "¡Casi! Sigan intentando."
-  - "No es eso, pero vamos bien."
-  - "Esa no es. ¡Ánimo!"
-acierto:
-  - "¡Muy bien!"
-  - "¡Lo adivinaron!"
-  - "¡Excelente, qué buen ojo!"
-ambiguo:
-  - "Dime solo una cosa, por favor."
-  - "¿Cuál de las dos? Dime solo una."
-timeout:
-  - "¿Quién se anima? Sigamos."
-  - "Nadie habló, pasemos al siguiente."
+# Frases del robot (docs/diseno.md § Expresividad del robot y § Configuración).
+# Reglas para todas: cortas (máx. 12 palabras), cálidas y naturales para adolescentes,
+# y NUNCA nombres, sinónimos, colores, formas, materiales ni letras de objetos del
+# catálogo (test_reacciones.py lo verifica). {seat} = número de puesto.
+
+# Condición Guion (y práctica): una frase fija por momento, siempre la misma.
+guion:
+  coro: "¡Atentos todos!"
+  anuncio: "Puesto {seat}, ¿qué es?"
+  pensando: "A ver..."
+  fallo: "No es eso. Sigamos."
+  acierto: "¡Muy bien!"
+  ambiguo: "Dime solo una cosa, por favor."
+  timeout: "Sigamos con el siguiente."
+
+# Condición LLM: varias frases por momento, elegidas al azar con una semilla que queda
+# en el registro. Son la fuente de coro, anuncio, pensando y timeout, y el respaldo de
+# fallo, acierto y ambiguo cuando la frase del LLM se filtra o no llega.
+banco:
+  coro:
+    - "¡Atentos todos!"
+    - "¡Vamos a jugar!"
+    - "¿Listos? ¡Aquí vamos!"
+  anuncio:
+    - "Puesto {seat}, ¿qué es?"
+    - "Puesto {seat}, tu turno."
+    - "A ver, puesto {seat}, ¿qué crees que es?"
+  pensando:
+    - "Mmm, a ver..."
+    - "Déjame pensar..."
+    - "Interesante..."
+  fallo:
+    - "¡Casi! Sigan intentando."
+    - "No es eso, pero vamos bien."
+    - "Esa no es. ¡Ánimo!"
+  acierto:
+    - "¡Muy bien!"
+    - "¡Lo adivinaron!"
+    - "¡Excelente, qué buen ojo!"
+  ambiguo:
+    - "Dime solo una cosa, por favor."
+    - "¿Cuál de las dos? Dime solo una."
+  timeout:
+    - "¿Quién se anima? Sigamos."
+    - "Nadie habló, pasemos al siguiente."

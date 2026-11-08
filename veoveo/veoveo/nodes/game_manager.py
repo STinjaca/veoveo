@@ -26,7 +26,7 @@ from veoveo_interfaces.srv import Detect
 
 from veoveo.core.catalog import load_catalog
 from veoveo.core.clue_llm import GeneradorPista2
-from veoveo.core.frases import load_banco
+from veoveo.core.frases import load_frases
 from veoveo.core.reacciones import FiltroReacciones, Reacciones
 from veoveo.core.fsm import (AbrirTurno, Alerta, Barrer, CerrarTurno, Evento, FsmConfig,
                              GenerarPista2, PedirPistas, Plan, SessionFSM)
@@ -83,9 +83,10 @@ class GameManager(Node):
         judge = Judge(catalog, providers.judge_llm, umbral_similitud=umbral,
                       llm_timeout_s=llm_timeout)
         semilla_frases = self.get_parameter('semilla_frases').value
-        banco = load_banco(cfg_dir / 'frases.yaml', None if semilla_frases < 0 else semilla_frases)
+        guion, banco = load_frases(cfg_dir / 'frases.yaml',
+                                   None if semilla_frases < 0 else semilla_frases)
         self.semilla_frases = banco.semilla
-        reacciones = Reacciones(FiltroReacciones(catalog), banco)
+        reacciones = Reacciones(FiltroReacciones(catalog), banco, guion)
         self.fsm = SessionFSM(catalog, judge, FsmConfig.from_session(session),
                               clock=time.monotonic, rng=rng, zonas_objetos=zonas_objetos,
                               reacciones=reacciones)
