@@ -54,7 +54,8 @@ class ClueLLM(ABC):
 class MockClueLLM(ClueLLM):
     """Simula la pista 2 sin red: menciona un rasgo que la pista 1 no usó.
 
-    `falla` inyecta fallas para pruebas: '' (ninguna), 'error' o 'lento'.
+    `falla` inyecta fallas para pruebas: '' (ninguna), 'error', 'lento' o
+    'pista_con_letra' (responde con la letra inicial, que el filtro debe rechazar).
     """
 
     modelo = 'mock'
@@ -69,6 +70,9 @@ class MockClueLLM(ClueLLM):
             raise ConnectionError('falla simulada de la pista 2')
         if self.falla == 'lento':
             time.sleep(self.lento_s)
+        if self.falla == 'pista_con_letra':
+            pista = f'Empieza con la letra {objeto_id[0].upper()}.'
+            return parse_pista(json.dumps({'pista': pista}, ensure_ascii=False))
         usados = set(normalize(pista1).split())
         nuevo = next((r for r in rasgos if not set(normalize(r).split()) <= usados), None)
         pista = f'Fíjense en esto: es {nuevo}.' if nuevo else 'Piensen en algo que no han dicho.'

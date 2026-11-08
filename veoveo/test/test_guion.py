@@ -179,5 +179,11 @@ def test_puesto_sin_registro_no_cuenta_para_la_regla(catalogo_real):
     eff = m.barrido_listo({'izquierda': [Detection('taza', True, [1, 2, 3, 4])]})
     while not m._escuchando:
         eff = m.plan_done([e for e in eff if isinstance(e, Plan)][-1].plan_id)
-    m.asr(m.turn_id, 'la pelota')                    # puesto 1, sin registro
+    eff = m.asr(m.turn_id, 'la pelota')              # puesto 1, sin registro
     assert m.ronda.objetos_fallidos == [] and m.ronda.intentos_fallidos == []
+    # El robot dice la plantilla, pero el evento no guarda lo que dijo el estudiante.
+    reac, = [e.datos for e in eff if isinstance(e, F.Evento) and e.datos['tipo'] == 'reaccion'
+             and e.datos['momento'] == 'fallo']
+    assert (reac['fuente'], reac['texto'], reac['sin_registro']) == ('regla', None, True)
+    turno = [e for e in eff if isinstance(e, Plan) and e.tipo == 'turno']
+    assert turno[0].datos['reaccion'] == 'La pelota también es roja, pero no es.'

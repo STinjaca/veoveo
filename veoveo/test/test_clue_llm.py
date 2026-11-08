@@ -68,3 +68,9 @@ def test_pistas_limpias_pasan(filtro, pista):
 def test_pistas_que_dan_la_respuesta_se_filtran(filtro, pista, motivo):
     ok, por = filtro.revisar(pista)
     assert not ok and motivo in por
+
+
+def test_mock_falla_pista_con_letra_la_rechaza_el_filtro(catalogo_real):
+    r = MockClueLLM(falla='pista_con_letra').generar('taza', ['roja'], 'Es roja.', [])
+    assert r.pista == 'Empieza con la letra T.'
+    assert FiltroPistas(catalogo_real).revisar(r.pista)[0] is False

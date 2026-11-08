@@ -75,7 +75,7 @@ class GameManager(Node):
         self.declare_parameter('detect_timeout_s', 10.0)
         # Solo con modelos.provider: mock: inyecta fallas del LLM en pruebas ('' | 'error' | 'lento').
         self.declare_parameter('mock_llm_falla', '')
-        self.declare_parameter('mock_clue_falla', '')   # ClueLLM simulado: '' | 'error' | 'lento'
+        self.declare_parameter('mock_clue_falla', '')   # '' | 'error' | 'lento' | 'pista_con_letra'
         self.declare_parameter('semilla_frases', -1)   # -1 = al azar; queda en el registro
 
         cfg_dir = self.get_parameter('config_dir').value or str(

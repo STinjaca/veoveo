@@ -292,16 +292,20 @@ class SessionFSM:
 
     # [lp:reaccion]
     def _reaccion(self, momento: str, texto_llm: Optional[str] = None,
-                  degradado: bool = False, intento: Optional[str] = None, **fmt) -> tuple:
+                  degradado: bool = False, intento: Optional[str] = None,
+                  sin_registro: bool = False, **fmt) -> tuple:
         """(efectos, texto): elige la frase y registra el evento. G: plantilla del guion
         inteligente para un fallo que comparte algo con el elegido, o la frase fija.
-        L: la del LLM filtrada, o el banco. `intento`: id del objeto nombrado."""
+        L: la del LLM filtrada, o el banco. `intento`: id del objeto nombrado. La
+        plantilla repite lo que dijo el estudiante: en un puesto sin registro se dice,
+        pero el evento se guarda sin texto."""
         if self.cfg.condicion == 'G' and momento == FALLO:
             texto, atributo = self.guion.reaccion_fallo(intento, self.ronda.objeto)
             if texto:
-                return [self._evento('reaccion', degradado=degradado, texto=texto,
+                return [self._evento('reaccion', degradado=degradado,
+                                     texto=None if sin_registro else texto,
                                      fuente='regla', filtrada=False, momento=momento,
-                                     atributo=atributo)], texto
+                                     atributo=atributo, sin_registro=sin_registro)], texto
         datos = self.reacciones.para(momento, texto_llm, modo=self.cfg.condicion, **fmt)
         return [self._evento('reaccion', degradado=degradado, **datos)], datos['texto']
     # [/lp]
@@ -645,7 +649,8 @@ class SessionFSM:
         reaccion = None
         if v.resultado != RENDICION:
             ev, reaccion = self._reaccion(v.resultado, juicio.reaccion_llm, degradado=v.degradado,
-                                          intento=v.objeto if v.resultado == FALLO else None)
+                                          intento=v.objeto if v.resultado == FALLO else None,
+                                          sin_registro=sin_reg)
             efectos += ev
         if v.resultado == AMBIGUO:
             efectos += self._repetir_puesto(reaccion)
