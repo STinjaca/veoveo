@@ -75,4 +75,5 @@ class MockVisionProvider(VisionProvider):
         if self.falla == 'pista_con_nombre':
             otro = next(o for o in catalog.objects if o.id != target_id)
             pista = f'Se parece a {otro.nombre}.'
-        return {'rasgos': rasgos[:5], 'pista': pista}
+        return {'rasgos': rasgos[:5], 'pista': pista,
+                'modelo': self.modelo, 'version_prompt': self.version_prompt}

@@ -11,8 +11,6 @@ from abc import ABC, abstractmethod
 from dataclasses import dataclass
 from typing import Optional
 
-import yaml
-
 from veoveo.core.catalog import Catalog
 from veoveo.core.determinista import JuezDeterminista
 from veoveo.core.frases import BancoFrases
@@ -42,23 +40,6 @@ def parse_respuesta(crudo: str) -> LLMRespuesta:
     if objeto is not None and not isinstance(objeto, str):
         raise LLMRespuestaInvalida('"objeto" no es texto ni null')
     return LLMRespuesta(objeto, bool(d.get('ambiguo', False)), str(d.get('reaccion') or ''), crudo)
-
-
-@dataclass
-class PromptJuez:
-    version: str
-    plantilla: str
-    temperatura: float = 0.0
-
-    def render(self, texto: str, id_elegido: str, candidatos: dict) -> str:
-        objetos = '; '.join(f'{i}: {", ".join(t)}' for i, t in candidatos.items())
-        return self.plantilla.format(texto=texto, id_elegido=id_elegido, objetos=objetos)
-
-
-def load_prompt(path) -> PromptJuez:
-    with open(path, encoding='utf-8') as f:
-        d = yaml.safe_load(f) or {}
-    return PromptJuez(str(d['version']), str(d['plantilla']), float(d.get('temperatura', 0)))
 
 
 # [lp:judge-llm]
