@@ -1,6 +1,7 @@
 """fake_renderer: renderer falso para trabajar sin el robot.
 
-Se suscribe a /veoveo/plan, imprime las acciones y publica /veoveo/plan_done
+Se suscribe a /veoveo/plan, imprime las acciones, publica /veoveo/plan_progress
+{plan_id, evento: "habla_inicio"} cuando empieza el primer `say` y /veoveo/plan_done
 después de un tiempo estimado: palabras de cada `say` a `words_per_s`, más las
 esperas (`wait`), los giros de cabeza (`look_at.t`) y un tiempo fijo por
 `point_at`. Los planes se ejecutan en orden, uno a la vez, como el renderer real.
@@ -61,6 +62,8 @@ class FakeRenderer(Node):
         self.speed = float(self.get_parameter('speed').value)
         self.wps = float(self.get_parameter('words_per_s').value)
         self.pub_done = self.create_publisher(String, '/veoveo/plan_done', 10)
+        self.pub_progress = self.create_publisher(String, '/veoveo/plan_progress', 10)
+        self.habla = None       # (plan_id, instante en que empieza a hablar)
         self.create_subscription(String, '/veoveo/plan', self._on_plan, 10)
         self.cola = deque()
         self.en_curso = None    # (plan_id, t0, fin)
@@ -78,6 +81,10 @@ class FakeRenderer(Node):
 
     def _on_tick(self):
         ahora = time.monotonic()
+        if self.habla and ahora >= self.habla[1]:
+            self.pub_progress.publish(String(data=json.dumps(
+                {'plan_id': self.habla[0], 'evento': 'habla_inicio'})))
+            self.habla = None
         if self.en_curso and ahora >= self.en_curso[2]:
             pid, t0, _ = self.en_curso
             self.en_curso = None
@@ -90,6 +97,10 @@ class FakeRenderer(Node):
                 self.get_logger().info(f'    {describe(a)}')
             delay = max(MIN_DELAY_S, estimate_s(actions, self.wps) * self.speed)
             self.en_curso = (pid, ahora, ahora + delay)
+            i = next((n for n, a in enumerate(actions) if a.get('type') == 'say'), None)
+            if i is not None:
+                antes = estimate_s(actions[:i], self.wps) * self.speed
+                self.habla = (pid, ahora + antes)
 
 
 def main(args=None):

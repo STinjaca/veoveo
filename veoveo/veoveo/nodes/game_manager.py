@@ -31,6 +31,7 @@ from veoveo.core.reacciones import FiltroReacciones, Reacciones
 from veoveo.core.fsm import (AbrirTurno, Alerta, Barrer, CerrarTurno, Evento, FsmConfig,
                              GenerarPista2, PedirPistas, Plan, SessionFSM)
 from veoveo.core.judge import Judge
+from veoveo.core.latencia import MedidorLatencia
 from veoveo.core.plans import PlanBuilder
 from veoveo.core.providers import load_session, make_providers
 from veoveo.core.vision import Detection
@@ -108,6 +109,8 @@ class GameManager(Node):
         self.create_subscription(String, '/veoveo/asr', self._on_asr, 10)
         self.create_subscription(String, '/veoveo/mic_event', self._on_mic_event, 10)
         self.create_subscription(String, '/veoveo/control', self._on_control, 10)
+        self.create_subscription(String, '/veoveo/plan_progress', self._on_plan_progress, 10)
+        self.latencia = MedidorLatencia(time.monotonic)
         self.cli_detect = self.create_client(Detect, '/veoveo/detect')
 
         self._barrido = None
@@ -194,6 +197,7 @@ class GameManager(Node):
         for e in efectos:
             if isinstance(e, Plan):
                 self.pub_plan.publish(dumps(self.plans.build(e)))
+                self.latencia.plan_publicado(e.plan_id)
             elif isinstance(e, Evento):
                 self._publicar_evento(e.datos)
             elif isinstance(e, AbrirTurno):
@@ -342,16 +346,27 @@ class GameManager(Node):
     def _on_asr(self, msg: String):
         d = self._json(msg, '/veoveo/asr')
         if d:
-            self._run(self.fsm.asr(d.get('turn_id'), str(d.get('text', '')),
+            efectos = self.fsm.asr(d.get('turn_id'), str(d.get('text', '')),
                                    t_unmute=d.get('t_unmute'), t_mute=d.get('t_mute'),
-                                   stt_ms=d.get('stt_ms')))
+                                   stt_ms=d.get('stt_ms'))
+            if efectos:
+                self.latencia.juzgado(d.get('turn_id'))
+            self._run(efectos)
 
     def _on_mic_event(self, msg: String):
         d = self._json(msg, '/veoveo/mic_event')
         if d and d.get('evento') == 'unmute':
             self._run(self.fsm.unmute(d.get('turn_id')))
         elif d and d.get('evento') == 'mute':
+            self.latencia.mute(d.get('turn_id'))
             self._run(self.fsm.mute(d.get('turn_id')))
+
+    def _on_plan_progress(self, msg: String):
+        d = self._json(msg, '/veoveo/plan_progress')
+        if d and d.get('evento') == 'habla_inicio':
+            ev = self.latencia.habla_inicio(d.get('plan_id'))
+            if ev:
+                self._publicar_evento(self.fsm.evento('latencia', **ev).datos)
 
     def _on_control(self, msg: String):
         d = self._json(msg, '/veoveo/control')
