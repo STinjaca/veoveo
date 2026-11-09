@@ -3,6 +3,7 @@ n_puestos: 25
 sin_registro: [7, 18]
 condicion: G                   # G = guion inteligente, L = LLM; una sola por sesión (curso)
 curso: C1                      # código del curso, sin nombres
+rondas: 8                      # rondas que cuentan, después de la de práctica
 limites:
   intentos_por_pista: 3
   pistas: 3

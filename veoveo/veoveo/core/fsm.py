@@ -130,7 +130,7 @@ class FsmConfig:
     sin_registro: list = field(default_factory=list)
     condicion: str = 'G'               # G = guion inteligente, L = LLM; una sola por sesión
     curso: str = ''                    # código del curso, sin nombres
-    rondas: int = 8                    # rondas que cuentan
+    rondas: int = 8                    # rondas que cuentan (session.yaml)
     practica: bool = True              # ronda de práctica antes, en la misma condición
     intentos_por_pista: int = 3
     pistas: int = 3
@@ -144,6 +144,9 @@ class FsmConfig:
         if self.curso and not CURSO_RE.fullmatch(self.curso):
             raise ValueError(f'curso debe ser un código corto (letras, números, - y _), '
                              f'no {self.curso!r}')
+        if (not isinstance(self.rondas, int) or isinstance(self.rondas, bool)
+                or self.rondas < 1):
+            raise ValueError(f'rondas debe ser un entero >= 1, no {self.rondas!r}')
 
     @property
     def max_fallos(self) -> int:
@@ -166,6 +169,7 @@ class FsmConfig:
             sin_registro=list(session.get('sin_registro') or []),
             condicion=str(session.get('condicion', 'G')),
             curso=str(session.get('curso') or ''),
+            rondas=session.get('rondas', 8),
             intentos_por_pista=int(lim.get('intentos_por_pista', 3)),
             pistas=int(lim.get('pistas', 3)),
             ronda_s=float(lim.get('ronda_s', 210)),

@@ -646,6 +646,14 @@ def test_config_desde_session_yaml():
     assert cfg.n_puestos == 25
 
 
+def test_rondas_desde_session_yaml_y_validadas():
+    assert FsmConfig.from_session({'rondas': 3}).secuencia() == [True, False, False, False]
+    assert FsmConfig.from_session({}).rondas == 8
+    for malo in (0, -1, 2.5, '8', True, None):
+        with pytest.raises(ValueError, match='rondas'):
+            FsmConfig.from_session({'rondas': malo})
+
+
 # --- Resiliencia (RNF3) ---------------------------------------------------------
 
 ZONAS_CAL = {'taza': 'izquierda', 'gorra': 'centro', 'dado': 'derecha', 'zapato': 'derecha'}

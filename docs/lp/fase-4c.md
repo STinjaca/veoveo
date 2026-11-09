@@ -57,7 +57,7 @@ El contrato está en el diseño: condiciones en § Estudio y § `session.yaml`; 
 
 ### La sesión
 
-`session.yaml` define la condición y el curso. La sesión es la práctica más las 8 rondas, todas en esa condición:
+`session.yaml` define la condición, el curso y el número de rondas (`rondas: 8`, un entero mayor o igual a 1; si no, la configuración no carga). La sesión es la práctica más esas rondas, todas en la condición de la sesión:
 
 <<<veoveo/veoveo/core/fsm.py#secuencia>>>
 
@@ -166,4 +166,4 @@ La prueba pasa con distintas semillas, y falla si se altera el JSONL en una pist
 
 - Con Gemini real, 2 s para la pista 2 pueden quedarse cortos y degradar la condición L.
 - La pista 1 y la pista 2 del LLM pueden ser falsas aunque pasen el filtro. El veto del operador es el respaldo (H3).
-- La plantilla dice el objeto nombrado tal como está en el catálogo ("La pelota…") aunque el estudiante haya usado un sinónimo ("el balón").
+- La plantilla dice el objeto nombrado tal como está en el catálogo ("La pelota…") aunque el estudiante haya usado un sinónimo ("el balón"). Es una limitación aceptada: el juez identifica el objeto, no la palabra que se usó.
