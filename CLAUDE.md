@@ -14,7 +14,7 @@ Juego "Veo veo" para un salón de clase con el robot NAO V6 (Orion), en el grupo
 
 - Mac (Apple Silicon) → Docker (imagen amd64 bajo Rosetta) → ROS 2 Jazzy → `naoqi_bringup2_SinfonIA` → NAOqi en Orion. Los tópicos del robot están bajo `/nao`.
 - Python, paquetes `ament_python`.
-- Nube: Gemini Flash en Vertex AI. Solo se usa para dos cosas: visión en el barrido y desempate del juez.
+- Nube: Gemini Flash en Vertex AI. En las dos condiciones se usa para la visión en el barrido y para el juez de intentos. En la condición L también genera la descripción del objeto y la pista 1 (en Elección), la pista 2 y las reacciones del robot.
 - STT: Whisper **local en el Mac**, fuera de Docker.
 - Host ↔ ROS 2: `rosbridge_server` en Docker; `roslibpy` (mic_client) y `roslibjs` (consola) en el host.
 - Código base que se reutiliza:
@@ -68,32 +68,34 @@ Reglas:
 
 ### Juez (módulo Python dentro de game_manager, no es un nodo)
 
+El juez es **LLM-first**, con un juez determinista de respaldo:
+
 1. Normaliza: minúsculas, sin tildes, sin muletillas.
-2. Si dicen "nos rendimos" o una variante, pasa a Revelar.
-3. Coincidencia exacta contra **todo** el catálogo (nombres y sinónimos). Si nombran otro objeto, es fallo sin llamar al LLM.
-4. Similitud de cadenas (Levenshtein normalizado). El umbral va en la configuración y se calibra en el piloto.
-5. Gemini Flash con temperatura 0, salida JSON `{"objeto": id|null}` restringida a los ids del catálogo.
+2. Si dicen "nos rendimos" o una variante, pasa a Revelar sin llamar al LLM.
+3. Gemini Flash decide, con temperatura 0 y salida JSON `{objeto, ambiguo, reaccion}` restringida a los ids del catálogo. Entiende negaciones y descripciones ("no es la taza", "el que sirve para tomar café").
+4. En paralelo corre el juez determinista: coincidencia exacta contra **todo** el catálogo (nombres y sinónimos) y similitud de cadenas (Levenshtein normalizado, con el umbral en la configuración). No decide: se registra para medir el acuerdo con el LLM, y es el respaldo si el LLM falla o no responde dentro de `juez.llm_timeout_s`. En ese caso el veredicto queda degradado y para revisión del operador, y la reacción sale del banco de frases.
+5. Si el LLM marca el intento como ambiguo, se le pide al mismo puesto que repita.
 
 ## Reglas que no se rompen
 
 - **Cero llamadas a visión durante pistas e intentos (RNF2).** Toda la visión ocurre en Barrido y Elección.
 - Menos de 3 s desde el mute hasta que el robot empieza a hablar (RNF1). No agregar saltos de mensajería en la ruta crítica.
-- Sin red, el juego sigue: pistas del catálogo y juez exacto + similitud. Whisper no depende de la red (RNF3).
+- Sin red, el juego sigue (RNF3): pistas de la ficha o de la regla del guion, juez determinista (exacto + similitud) y reacciones del banco, con los eventos marcados `degradado`. Whisper no depende de la red.
 - Los frames **nunca** se escriben a disco. Solo se guardan las detecciones. El audio se guarda solo con consentimiento. Los prompts no describen personas.
 - El robot no camina: está en Stand y solo mueve cabeza y brazos.
 - Debe funcionar en el Mac (Docker) y en el portátil Ubuntu del laboratorio sin cambiar código (RNF6). Nada de rutas absolutas ni supuestos de macOS dentro del contenedor.
 - Todo lo que cambia entre sesiones va en `catalog.yaml`, `calibration.yaml`, `session.yaml` y los prompts. No va en el código.
-- Las pistas generadas pasan por un filtro: si contienen un nombre o sinónimo del catálogo, se descartan, se usa la ficha y se registra.
+- Las pistas generadas pasan por un filtro: si contienen un nombre, un sinónimo o la letra inicial de un objeto del catálogo, se descartan, se usa la ficha o la regla (la ficha para la pista 1, la regla del guion para la pista 2) y se registra.
 
 ## Convenciones de código
 
 - **Separar la lógica de ROS.** `veoveo/core/` es Python puro (FSM, juez, catálogo, plantillas de planes) y se prueba con `pytest` sin ROS. Los nodos son wrappers delgados.
 - La FSM recibe el tiempo inyectado (un reloj falso en los tests) para probar timeouts sin `sleep`.
-- Cada evento se emite con los campos comunes `ts, sesion, ronda, condicion, estado, tipo`. Los tipos están en `docs/diseno.md` § Registro de datos.
+- Cada evento se emite con los campos comunes `ts, sesion, curso, ronda, condicion, estado, tipo`. Los tipos están en `docs/diseno.md` § Registro de datos.
 - Credenciales de Vertex por variables de entorno o el mecanismo de Murillo. Nunca en el repo.
 - El modelo de Gemini es un parámetro de configuración, no está hardcodeado.
-- **Proveedores intercambiables.** `core/` define dos interfaces, `VisionProvider` (detect, clues) y `JudgeLLM` (resolve). `config/session.yaml` elige la implementación con `provider: mock | genai`:
-  - `mock`: detecciones y pistas desde `config/mock_vision.yaml`; el juez LLM devuelve `null` (es el modo sin red, RNF3).
+- **Proveedores intercambiables.** `core/` define tres interfaces: `VisionProvider` (detect, clues), `JudgeLLM` (resolve) y `ClueLLM` (generar, la pista 2 en L). `config/session.yaml` elige la implementación con `provider: mock | genai`:
+  - `mock`: detecciones y pistas desde `config/mock_vision.yaml`; el juez LLM decide con el juez determinista y reacciona con el banco, y ClueLLM arma la pista 2 con un rasgo que la pista 1 no usó. Todos aceptan fallas inyectadas (es el modo sin red, RNF3).
   - `genai`: SDK `google-genai`, con backend AI Studio (`GOOGLE_API_KEY`) en desarrollo o Vertex (`vertexai=True`, proyecto del lab) en sesión.
   - Mientras no haya acceso a Vertex, se desarrolla con `mock`. No se meten imágenes del salón ni de estudiantes en AI Studio.
 
