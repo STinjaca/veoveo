@@ -294,6 +294,7 @@ Los valores del ejemplo son ilustrativos. Los ángulos reales salen del montaje 
 ```yaml
 sesion: S1
 n_puestos: 25
+rondas: 8                      # entero >= 1; si falta, 8. Se rechaza 0, 2.5, '8', true y null
 sin_registro: [7, 18]
 condicion: G                   # G = guion inteligente, L = LLM; una sola por sesión (curso)
 curso: C1                      # código del curso, sin nombres
