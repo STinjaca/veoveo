@@ -377,7 +377,32 @@ class SessionFSM:
             'turn_id': self.turn_id,
             'objeto': r.objeto if r else None,
             'tiempo_restante_s': None if restante is None else round(restante, 1),
+            'n_puestos': self.cfg.n_puestos,
+            'sin_registro': sorted(self.sin_registro),
+            'pistas': self._pistas_snapshot(),
+            'ultimo_juicio': self._juicio_snapshot(),
         }
+
+    # [lp:snapshot-consola]
+    def _pistas_snapshot(self) -> list:
+        """Pistas ya preparadas de la ronda, para que el operador las revise y las vete.
+        La pista 2 por preparar (sin texto) no aparece."""
+        r = self.ronda
+        if not r:
+            return []
+        return [{'k': p.k, 'tipo': p.tipo, 'texto': p.texto, 'fuente': p.fuente,
+                 'dicha': p.k <= r.k} for p in r.pistas if p.texto]
+
+    def _juicio_snapshot(self) -> Optional[dict]:
+        """El último veredicto, el único que el operador puede corregir. Sin el texto
+        si el puesto es sin registro."""
+        j = self._ultimo_juicio
+        if not j:
+            return None
+        return {'turn_id': j['turn_id'], 'seat': j['seat'], 'resultado': j['resultado'],
+                'metodo': j['metodo'], 'revision': j['revision'],
+                'texto': None if j['sin_registro'] else j['texto']}
+    # [/lp]
 
     # -------------------------------------------------------------- sesión
 
@@ -645,6 +670,8 @@ class SessionFSM:
             efectos += self._degradar('llm', 'El juez LLM no respondió (' + (v.error or '')
                                       + '): decidió el juez determinista; veredicto para revisión.')
         self._ultimo_juicio = {'turn_id': turn_id, 'texto': text, 'resultado': v.resultado,
+                               'metodo': v.metodo, 'revision': v.revision,
+                               'seat': self.seat, 'sin_registro': sin_reg,
                                'ronda': copy.deepcopy(self.ronda), 'seat_idx': self._seat_idx}
         if v.resultado == FALLO and not sin_reg:
             self.ronda.intentos_fallidos.append(text)
@@ -691,6 +718,7 @@ class SessionFSM:
                 info['respuesta_cruda'] = None
             efectos.append(self._evento('juez_llm', **info))
         efectos.append(self._evento('veredicto', resultado=v.resultado, metodo=v.metodo,
+                                    turn_id=self.turn_id,
                                     objeto=None if sin_reg else v.objeto, ms_juez=v.ms_juez,
                                     degradado=v.degradado, revision=v.revision))
         return efectos
@@ -831,7 +859,7 @@ class SessionFSM:
             efectos.append(self._evento('intento', seat=self.seat, turn_id=self.turn_id,
                                         texto=None, sin_unmute=True))
             efectos.append(self._evento('veredicto', resultado=FALLO, metodo=METODO_TIMEOUT,
-                                        objeto=None, ms_juez=0))
+                                        turn_id=self.turn_id, objeto=None, ms_juez=0))
             self._ultimo_juicio = None
             ev, reaccion = self._reaccion('timeout')
             efectos += ev + self._aplicar(FALLO, reaccion=reaccion)
@@ -953,6 +981,7 @@ class SessionFSM:
         j = self._ultimo_juicio
         efectos = [self._evento('veredicto', resultado=resultado, metodo=metodo,
                                 corrige_turno=j['turn_id'], ms_juez=0)]
+        j['metodo'], j['revision'] = metodo, False      # el operador ya lo revisó
         if resultado == j['resultado']:
             return efectos
         j['resultado'] = resultado

@@ -949,3 +949,35 @@ def test_en_pausa_el_juicio_sale_y_el_plan_espera(catalogo_real):
     eff = m.juicio_listo(turno, m.judge.judge('no sé', 'taza'))
     assert of(eff, Plan) == [] and events(eff, 'veredicto')
     assert plan(m.control('resume')).tipo == 'turno'
+
+
+# --- Estado para la consola (fase 6) ---------------------------------------------
+
+def test_snapshot_lleva_puestos_pistas_y_ultimo_juicio(catalogo_real):
+    m, _ = make(catalogo_real, condicion='L')
+    s = m.snapshot()
+    assert (s['n_puestos'], s['sin_registro'], s['pistas'], s['ultimo_juicio']) == (5, [4], [], None)
+    hasta_escucha(m, clues={'rasgos': ['brillante'], 'pista': 'Brilla mucho.'})
+    p1, p3 = m.snapshot()['pistas']                 # la pista 2 de ClueLLM aún no existe
+    assert (p1['k'], p1['fuente'], p1['texto'], p1['dicha']) == (1, 'llm', 'Brilla mucho.', True)
+    assert (p3['k'], p3['tipo'], p3['dicha']) == (3, 'letra', False)
+    turno, seat = m.turn_id, m.seat
+    eff = fallar(m, 'la gorra')
+    ver, = events(eff, 'veredicto')
+    assert ver['turn_id'] == turno
+    j = m.snapshot()['ultimo_juicio']
+    assert j == {'turn_id': turno, 'seat': seat, 'resultado': 'fallo', 'metodo': ver['metodo'],
+                 'revision': ver['revision'], 'texto': 'la gorra'}
+    m.control('fix_verdict', {'resultado': 'acierto', 'quien': 'operador'})
+    j = m.snapshot()['ultimo_juicio']
+    assert (j['resultado'], j['metodo'], j['revision']) == ('acierto', 'operador', False)
+
+
+def test_snapshot_no_muestra_el_texto_de_un_puesto_sin_registro(catalogo_real):
+    m, _ = make(catalogo_real)
+    hasta_escucha(m)
+    m.control('no_record', {'seat': m.seat})
+    assert m.seat in m.snapshot()['sin_registro']
+    fallar(m, 'la gorra')
+    j = m.snapshot()['ultimo_juicio']
+    assert j['texto'] is None and j['resultado'] == 'fallo'
