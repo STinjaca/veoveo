@@ -1,0 +1,12 @@
+{
+  "name": "veoveo-consola",
+  "private": true,
+  "description": "Consola del Veo veo: tests de la lógica (node --test) y prueba de cierre de la fase 6 (Playwright con el Chrome instalado).",
+  "license": "SEE LICENSE IN ../../README.md",
+  "scripts": {
+    "test": "node --test test/*.test.js"
+  },
+  "devDependencies": {
+    "playwright-core": "1.64.1"
+  }
+}
