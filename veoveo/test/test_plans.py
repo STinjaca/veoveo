@@ -2,7 +2,7 @@ import random
 
 import pytest
 
-from veoveo.core.fsm import FsmConfig, Plan, SessionFSM
+from veoveo.core.fsm import FsmConfig, GenerarPista2, Plan, SessionFSM
 from veoveo.core.judge import Judge
 from veoveo.core.judge_llm import MockJudgeLLM
 from veoveo.core.plans import PlanBuilder, articulo
@@ -55,8 +55,10 @@ def test_coro(pb):
 
 @pytest.mark.parametrize('datos, texto', [
     ({'k': 1, 'tipo': 'color', 'texto': 'morada'}, 'Es morada.'),
-    ({'k': 2, 'tipo': 'forma_material', 'texto': 'redonda, de caucho'},
-     'Otra pista: es redonda, de caucho.'),
+    ({'k': 2, 'tipo': 'forma', 'texto': 'redonda'}, 'Otra pista: es redonda.'),
+    ({'k': 2, 'tipo': 'material', 'texto': 'de caucho'}, 'Otra pista: es de caucho.'),
+    ({'k': 2, 'tipo': 'uso', 'texto': 'para jugar'}, 'Otra pista: es para jugar.'),
+    ({'k': 2, 'tipo': 'uso', 'texto': 'se come'}, 'Otra pista: se come.'),
     ({'k': 3, 'tipo': 'letra', 'texto': 'T', 'tras_fallo': True},
      'No es eso. Otra pista: empieza con la letra T.'),
 ])
@@ -125,7 +127,7 @@ def test_correcciones(pb):
 
 
 def test_repetir_dice_lo_mismo_sin_el_no_es_eso(pb):
-    p = pb.build(Plan('x', 'repetir', {'tipo_original': 'pista', 'k': 2, 'tipo': 'forma_material',
+    p = pb.build(Plan('x', 'repetir', {'tipo_original': 'pista', 'k': 2, 'tipo': 'material',
                                        'texto': 'de tela', 'tras_fallo': True}))
     assert dichos(p) == ['Otra pista: es de tela.']
 
@@ -147,7 +149,7 @@ def test_todos_los_planes_de_una_ronda_se_construyen(catalogo_real, pb):
     """Integración: cada Plan que emite la FSM tiene plantilla."""
     clock = [0.0]
     m = SessionFSM(catalogo_real, Judge(catalogo_real, MockJudgeLLM(catalogo_real, banco_test())),
-                   FsmConfig(n_puestos=3, condiciones=['V'], practica=True),
+                   FsmConfig(n_puestos=3, condicion='L', rondas=1),
                    clock=lambda: clock[0], rng=random.Random(1))
     m.start()
     vistos = []
@@ -158,17 +160,20 @@ def test_todos_los_planes_de_una_ronda_se_construyen(catalogo_real, pb):
                 built = pb.build(e)
                 assert built['actions'], e
                 vistos.append(e.tipo)
+            elif isinstance(e, GenerarPista2):
+                return run(m.pista2_lista(e.token, 'Piensen en otra cosa.', {'ms': 3}))
         return effs
 
     efectos = run(m.barrido_listo({'izquierda': [Detection('taza', True, [1, 2, 3, 4])]}))
+    efectos = run(m.pistas_listas({'rasgos': ['plateada', 'con asas'], 'pista': 'Brilla mucho.'}))
     for _ in range(300):
         if m.estado == 'retiro':
             efectos = run(m.retiro_confirmado())
             if m.estado == 'eleccion':
-                efectos = run(m.pistas_listas({'color': 'lila', 'forma_material': 'lisa'}))
+                efectos = run(m.pistas_listas({'rasgos': ['de un tono muy claro', 'lisa'], 'pista': 'Es de un tono muy claro.'}))
             elif m.estado == 'barrido':
                 efectos = run(m.barrido_listo({'centro': [Detection('taza', True, [1, 2, 3, 4])]}))
-                efectos = run(m.pistas_listas({'color': 'lila', 'forma_material': 'lisa'}))
+                efectos = run(m.pistas_listas({'rasgos': ['de un tono muy claro', 'lisa'], 'pista': 'Es de un tono muy claro.'}))
             continue
         if m.estado == 'fin_sesion':
             break
@@ -188,7 +193,7 @@ def test_textos_de_la_maquina_de_estados_mandan(pb):
     turno = pb.build(Plan('x', 'turno', {'seat': 3, 'tras_fallo': True, 'reaccion': '¡Casi!',
                                          'anuncio': 'Puesto 3, tu turno.'}))
     assert dichos(turno) == ['¡Casi! Puesto 3, tu turno.']
-    pista = pb.build(Plan('x', 'pista', {'k': 2, 'tipo': 'forma_material', 'texto': 'de tela',
+    pista = pb.build(Plan('x', 'pista', {'k': 2, 'tipo': 'material', 'texto': 'de tela',
                                          'tras_fallo': True, 'reaccion': '¡Ánimo!'}))
     assert dichos(pista) == ['¡Ánimo! Otra pista: es de tela.']
     rev = pb.build(Plan('x', 'revelar', {'objeto': 'taza', 'acierto': True, 'motivo': 'acierto',

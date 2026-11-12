@@ -29,6 +29,7 @@ o el `point_at` en lugar de fallar.
 
 from typing import Optional
 
+from veoveo.core.guion import articulo  # noqa: F401 — lo usan las plantillas
 from veoveo.core.catalog import Catalog, CatalogObject
 from veoveo.core.fsm import Plan
 
@@ -51,7 +52,9 @@ FRASES = {
     'veo_veo': 'Veo, veo.',
     'una_cosita': 'Una cosita.',
     'pista_color': 'Es {valor}.',
-    'pista_forma_material': 'Es {valor}.',
+    'pista_forma': 'Es {valor}.',
+    'pista_material': 'Es {valor}.',
+    'pista_uso': 'Es {valor}.',        # "para jugar"; si el uso es "se come", va tal cual
     'pista_letra': 'Empieza con la letra {valor}.',
     'otra_pista': 'Otra pista: ',
     'no_es': 'No es eso. ',
@@ -64,13 +67,6 @@ FRASES = {
     'correccion_acierto': '¡Sí lo adivinaron! Era {articulo} {nombre}.',
     'correccion_fallo': 'No era la respuesta correcta. Era {articulo} {nombre}.',
 }
-
-
-def articulo(obj: CatalogObject) -> str:
-    """`articulo` del catálogo, o el y la según la terminación de la primera palabra."""
-    if getattr(obj, 'articulo', ''):
-        return obj.articulo
-    return 'la' if obj.nombre.split()[0].lower().endswith('a') else 'el'
 
 
 def say(text: str) -> dict:
@@ -128,6 +124,8 @@ def _pose_escucha(cal: dict) -> Optional[dict]:
 
 
 def _texto_pista(tipo: str, texto: str) -> str:
+    if tipo == 'uso' and texto.lower().startswith('se '):
+        return texto[0].upper() + texto[1:] + '.'
     return FRASES[f'pista_{tipo}'].format(valor=texto)
 
 
@@ -157,7 +155,8 @@ class PlanBuilder:
                 animation('coro'), say(FRASES['una_cosita']), wait(pausa)]
 
     def _pista(self, d: dict) -> list:
-        texto = _texto_pista(d['tipo'], d['texto'])
+        # La pista del LLM ya es una frase; la de la ficha se arma con la plantilla.
+        texto = d['texto'] if d.get('fuente') == 'llm' else _texto_pista(d['tipo'], d['texto'])
         prefijo = ''
         if d.get('reaccion'):
             prefijo += d['reaccion'].rstrip() + ' '

@@ -10,15 +10,16 @@ import re
 from typing import Optional
 
 from veoveo.core.catalog import Catalog
-from veoveo.core.frases import BancoFrases
+from veoveo.core.frases import BancoFrases, Guion, guion_por_defecto
 from veoveo.core.text import normalize, strip_accents
 
 MAX_PALABRAS = 12
-# Palabras de forma_material que no describen nada por sí solas.
+# Palabras de forma, material y uso que no describen nada por sí solas.
 VACIAS = {'de', 'del', 'con', 'y', 'o', 'a', 'en', 'la', 'el', 'las', 'los', 'un', 'una', 'sin'}
 
 FUENTE_LLM = 'llm'
 FUENTE_BANCO = 'banco'
+FUENTE_GUION = 'guion'
 
 
 def _sin_muletillas(texto: str) -> str:
@@ -35,6 +36,41 @@ def _variantes(palabra: str) -> set:
     return v
 
 
+def menciona_letra(texto: str, letras: set) -> Optional[str]:
+    """La letra del catálogo que el texto menciona ("la letra T", "con la T" o una
+    mayúscula suelta, menos Y, O, A y E, que son palabras), o None."""
+    sin_tildes = strip_accents(texto)
+    m = re.search(r'\b(?:letra|con la|con)\s+([A-Za-z])\b', sin_tildes, re.IGNORECASE)
+    if m and m.group(1).lower() in letras:
+        return m.group(1).upper()
+    for suelta in re.findall(r'(?<![\w¿¡])([A-Z])(?![\w])', sin_tildes):
+        if suelta.lower() in letras and suelta not in ('Y', 'O', 'A', 'E'):
+            return suelta
+    return None
+
+
+# [lp:filtro-pistas]
+class FiltroPistas:
+    """Pistas generadas (condición LLM): se descartan si contienen un nombre, un
+    sinónimo o la letra inicial de cualquier objeto del catálogo."""
+
+    def __init__(self, catalog: Catalog):
+        terminos = {_sin_muletillas(t) for o in catalog.objects for t in o.terms}
+        self.terminos = sorted(terminos - {''})
+        self.letras = {strip_accents(o.letra).lower() for o in catalog.objects if o.letra}
+
+    def revisar(self, texto: str) -> tuple:
+        norm = f' {_sin_muletillas(texto)} '
+        for t in self.terminos:
+            if f' {t} ' in norm:
+                return False, f'menciona "{t}"'
+        letra = menciona_letra(texto, self.letras)
+        if letra:
+            return False, f'menciona la letra {letra}'
+        return True, None
+# [/lp]
+
+
 class FiltroReacciones:
 
     def __init__(self, catalog: Catalog, max_palabras: int = MAX_PALABRAS):
@@ -49,7 +85,7 @@ class FiltroReacciones:
                 frases.add(t)
                 if ' ' not in t:          # una palabra: también su género y número
                     palabras |= _variantes(t)
-            for w in _sin_muletillas(o.forma_material).split():
+            for w in _sin_muletillas(f'{o.forma} {o.material}').split():
                 if w not in VACIAS and len(w) > 2:
                     palabras |= _variantes(w)
         self.frases = sorted(f for f in frases if f)
@@ -68,14 +104,9 @@ class FiltroReacciones:
         for w in norm.split():
             if w in self.palabras:
                 return False, f'menciona "{w}"'
-        # Letras: "la letra T", "empieza con la T", o una letra suelta en mayúscula.
-        sin_tildes = strip_accents(texto)
-        m = re.search(r'\b(?:letra|con la|con)\s+([A-Za-z])\b', sin_tildes, re.IGNORECASE)
-        if m and m.group(1).lower() in self.letras:
-            return False, f'menciona la letra {m.group(1).upper()}'
-        for suelta in re.findall(r'(?<![\w¿¡])([A-Z])(?![\w])', sin_tildes):
-            if suelta.lower() in self.letras and suelta not in ('Y', 'O', 'A', 'E'):
-                return False, f'menciona la letra {suelta}'
+        letra = menciona_letra(texto, self.letras)
+        if letra:
+            return False, f'menciona la letra {letra}'
         return True, None
     # [/lp]
 
@@ -83,14 +114,20 @@ class FiltroReacciones:
 class Reacciones:
     """Elige la frase que dice el robot y arma el evento `reaccion`."""
 
-    def __init__(self, filtro: FiltroReacciones, banco: BancoFrases):
+    def __init__(self, filtro: FiltroReacciones, banco: BancoFrases, guion: Guion = None):
         self.filtro = filtro
         self.banco = banco
+        self.guion = guion or guion_por_defecto()
 
     # [lp:reacciones-para]
-    def para(self, momento: str, texto_llm: Optional[str] = None, **fmt) -> dict:
-        """Devuelve los campos del evento reaccion: texto, fuente, filtrada, momento,
-        y para el banco, semilla e índice de la frase."""
+    def para(self, momento: str, texto_llm: Optional[str] = None, modo: str = 'L',
+             **fmt) -> dict:
+        """Campos del evento reaccion: texto, fuente (guion | llm | banco), filtrada,
+        momento y, para el banco, semilla e índice. En Guion la frase es siempre la fija
+        y la del LLM se ignora; en LLM, la del LLM filtrada, con respaldo del banco."""
+        if modo == 'G':
+            return {'texto': self.guion.texto(momento, **fmt), 'fuente': FUENTE_GUION,
+                    'filtrada': False, 'momento': momento}
         filtrada, motivo = False, None
         if texto_llm:
             ok, motivo = self.filtro.revisar(texto_llm)

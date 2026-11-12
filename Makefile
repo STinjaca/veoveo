@@ -30,9 +30,9 @@ ros-shell:
 ros-clean:
 	$(COMPOSE) down --volumes --remove-orphans
 
-## Prueba de cierre de la fase 4: sesión completa sin robot (deja logs/cierre-fase4.jsonl)
+## Prueba de cierre: una sesión G y una L completas sin robot (deja logs/cierre-fase4-{G,L}.jsonl)
 cierre-fase4:
-	$(RUN) '$(ROS_ENV) && colcon build && source install/setup.bash && cd src/veoveo && python3 scripts/cierre_fase4.py --out logs/cierre-fase4.jsonl'
+	$(RUN) '$(ROS_ENV) && colcon build && source install/setup.bash && cd src/veoveo && python3 scripts/cierre_fase4.py --out-dir logs'
 
 ## Prueba de cierre de la fase 7a: la misma sesión, verificando el JSONL del event_logger
 cierre-fase7a:

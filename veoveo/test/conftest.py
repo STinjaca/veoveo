@@ -7,7 +7,7 @@ import pytest
 sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), '..')))
 
 from veoveo.core.catalog import catalog_from_dict, load_catalog  # noqa: E402
-from veoveo.core.frases import MOMENTOS, BancoFrases  # noqa: E402
+from veoveo.core.frases import MOMENTOS, BancoFrases, Guion  # noqa: E402
 
 CATALOG_YAML = os.path.join(os.path.dirname(__file__), '..', 'config', 'catalog.yaml')
 
@@ -17,16 +17,16 @@ CATALOG_YAML = os.path.join(os.path.dirname(__file__), '..', 'config', 'catalog.
 CATALOG_DATA = {
     'objects': [
         {'id': 'taza', 'nombre': 'taza', 'sinonimos': ['pocillo', 'mug', 'vaso'],
-         'color': 'roja', 'forma_material': 'de cerámica', 'letra': 'T',
+         'color': 'roja', 'material': 'de cerámica', 'uso': 'para tomar', 'letra': 'T',
          'descripcion_vision': 'taza roja de cerámica con asa'},
         {'id': 'pelota', 'nombre': 'pelota', 'sinonimos': ['balón', 'bola'],
-         'color': 'amarilla', 'forma_material': 'redonda', 'letra': 'P',
-         'descripcion_vision': 'pelota amarilla pequeña'},
+         'color': 'roja', 'forma': 'redonda', 'uso': 'para jugar', 'letra': 'P',
+         'descripcion_vision': 'pelota roja pequeña'},
         {'id': 'carro', 'nombre': 'carro de juguete', 'sinonimos': ['carrito'],
-         'color': 'azul', 'forma_material': 'de plástico', 'letra': 'C',
+         'color': 'azul', 'material': 'de plástico', 'uso': 'para jugar', 'letra': 'C',
          'descripcion_vision': 'carro azul de plástico'},
         {'id': 'muneca', 'nombre': 'muñeca', 'sinonimos': [],
-         'color': 'rosada', 'forma_material': 'de trapo', 'letra': 'M',
+         'color': 'azul', 'material': 'de trapo', 'uso': 'para jugar', 'letra': 'M',
          'descripcion_vision': 'muñeca de trapo'},
     ],
     'comandos': {'rendirse': ['nos rendimos', 'me rindo', 'ya no sé', 'díganos']},
@@ -49,6 +49,13 @@ FRASES_TEST = {m: [f'frase de {m}' + (' {seat}' if m == 'anuncio' else '')] for 
 
 def banco_test(semilla=1):
     return BancoFrases(FRASES_TEST, semilla)
+
+
+GUION_TEST = {m: f'guion de {m}' + (' {seat}' if m == 'anuncio' else '') for m in MOMENTOS}
+
+
+def guion_test():
+    return Guion(GUION_TEST)
 
 
 @pytest.fixture

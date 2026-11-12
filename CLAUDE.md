@@ -1,6 +1,6 @@
 # Veo veo con NAO V6
 
-Juego "Veo veo" para un salón de clase con el robot NAO V6 (Orion), en el grupo Imagine (Uniandes). Hay un estudio que compara dos condiciones por ronda: **Visión** (las pistas 1 y 2 las genera un modelo a partir de la cámara) y **Ficha** (las pistas salen del catálogo). Por eso el protocolo del juego es **fijo y determinista**: no hay un agente LLM libre.
+Juego "Veo veo" para un salón de clase con el robot NAO V6 (Orion), en el grupo Imagine (Uniandes). Hay un estudio que compara dos condiciones entre cursos (cada curso juega una sola): **Guion inteligente (G)**, con reglas sobre el catálogo (pista 2 por regla y reacción con lo que el intento comparte con el objeto), y **LLM (L)**, con la pista 1 generada a partir de la imagen, la pista 2 generada a partir de los intentos fallidos y las reacciones del juez. Por eso el protocolo del juego es **fijo y determinista**: no hay un agente LLM libre.
 
 > ⚠️ **ESTE REPO ES PÚBLICO.** Todo lo que se commitea lo puede leer cualquiera, y queda para siempre en el historial aunque después se borre. Antes de cada commit revisa `git diff --staged` contra la lista "Nunca al repo" de la sección Git. Si algo sensible llega a un commit, **no basta con borrarlo**: hay que avisar a Santiago, rotar la credencial y reescribir el historial.
 
@@ -14,7 +14,7 @@ Juego "Veo veo" para un salón de clase con el robot NAO V6 (Orion), en el grupo
 
 - Mac (Apple Silicon) → Docker (imagen amd64 bajo Rosetta) → ROS 2 Jazzy → `naoqi_bringup2_SinfonIA` → NAOqi en Orion. Los tópicos del robot están bajo `/nao`.
 - Python, paquetes `ament_python`.
-- Nube: Gemini Flash en Vertex AI. Solo se usa para dos cosas: visión en el barrido y desempate del juez.
+- Nube: Gemini Flash en Vertex AI. En las dos condiciones se usa para la visión en el barrido y para el juez de intentos. En la condición L también genera la descripción del objeto y la pista 1 (en Elección), la pista 2 y las reacciones del robot.
 - STT: Whisper **local en el Mac**, fuera de Docker.
 - Host ↔ ROS 2: `rosbridge_server` en Docker; `roslibpy` (mic_client) y `roslibjs` (consola) en el host.
 - Código base que se reutiliza:
@@ -38,7 +38,7 @@ Juego "Veo veo" para un salón de clase con el robot NAO V6 (Orion), en el grupo
 | Consola web | Mac (navegador) | Patrón Web Remote Controller de SinfonIA | Vista del tallerista y vista del operador |
 | `rosbridge_server` | Docker | Stack SinfonIA | Puente WebSocket en el puerto 9090 |
 | `game_manager` | Docker | **Nuevo** | Máquina de estados, catálogo, rotación, condiciones, juez y temporizadores |
-| `vision_node` | Docker | `context_node` de Peña | Detección en conjunto cerrado y pistas de visión |
+| `vision_node` | Docker | `context_node` de Peña | Detección en conjunto cerrado; en L, descripción del objeto y pista 1 |
 | `behavior_renderer` | Docker | Peña, ampliado | Ejecuta el plan JSON; agrega `look_at`, `wait` y `plan_done` |
 | `event_logger` | Docker | **Nuevo** | Escribe JSONL por sesión en `logs/<sesion>.jsonl`, con flush por línea |
 
@@ -68,32 +68,34 @@ Reglas:
 
 ### Juez (módulo Python dentro de game_manager, no es un nodo)
 
+El juez es **LLM-first**, con un juez determinista de respaldo:
+
 1. Normaliza: minúsculas, sin tildes, sin muletillas.
-2. Si dicen "nos rendimos" o una variante, pasa a Revelar.
-3. Coincidencia exacta contra **todo** el catálogo (nombres y sinónimos). Si nombran otro objeto, es fallo sin llamar al LLM.
-4. Similitud de cadenas (Levenshtein normalizado). El umbral va en la configuración y se calibra en el piloto.
-5. Gemini Flash con temperatura 0, salida JSON `{"objeto": id|null}` restringida a los ids del catálogo.
+2. Si dicen "nos rendimos" o una variante, pasa a Revelar sin llamar al LLM.
+3. Gemini Flash decide, con temperatura 0 y salida JSON `{objeto, ambiguo, reaccion}` restringida a los ids del catálogo. Entiende negaciones y descripciones ("no es la taza", "el que sirve para tomar café").
+4. En paralelo corre el juez determinista: coincidencia exacta contra **todo** el catálogo (nombres y sinónimos) y similitud de cadenas (Levenshtein normalizado, con el umbral en la configuración). No decide: se registra para medir el acuerdo con el LLM, y es el respaldo si el LLM falla o no responde dentro de `juez.llm_timeout_s`. En ese caso el veredicto queda degradado y para revisión del operador, y la reacción sale del banco de frases.
+5. Si el LLM marca el intento como ambiguo, se le pide al mismo puesto que repita.
 
 ## Reglas que no se rompen
 
 - **Cero llamadas a visión durante pistas e intentos (RNF2).** Toda la visión ocurre en Barrido y Elección.
 - Menos de 3 s desde el mute hasta que el robot empieza a hablar (RNF1). No agregar saltos de mensajería en la ruta crítica.
-- Sin red, el juego sigue: pistas del catálogo y juez exacto + similitud. Whisper no depende de la red (RNF3).
+- Sin red, el juego sigue (RNF3): pistas de la ficha o de la regla del guion, juez determinista (exacto + similitud) y reacciones del banco, con los eventos marcados `degradado`. Whisper no depende de la red.
 - Los frames **nunca** se escriben a disco. Solo se guardan las detecciones. El audio se guarda solo con consentimiento. Los prompts no describen personas.
 - El robot no camina: está en Stand y solo mueve cabeza y brazos.
 - Debe funcionar en el Mac (Docker) y en el portátil Ubuntu del laboratorio sin cambiar código (RNF6). Nada de rutas absolutas ni supuestos de macOS dentro del contenedor.
 - Todo lo que cambia entre sesiones va en `catalog.yaml`, `calibration.yaml`, `session.yaml` y los prompts. No va en el código.
-- Las pistas generadas pasan por un filtro: si contienen un nombre o sinónimo del catálogo, se descartan, se usa la ficha y se registra.
+- Las pistas generadas pasan por un filtro: si contienen un nombre, un sinónimo o la letra inicial de un objeto del catálogo, se descartan, se usa la ficha o la regla (la ficha para la pista 1, la regla del guion para la pista 2) y se registra.
 
 ## Convenciones de código
 
 - **Separar la lógica de ROS.** `veoveo/core/` es Python puro (FSM, juez, catálogo, plantillas de planes) y se prueba con `pytest` sin ROS. Los nodos son wrappers delgados.
 - La FSM recibe el tiempo inyectado (un reloj falso en los tests) para probar timeouts sin `sleep`.
-- Cada evento se emite con los campos comunes `ts, sesion, ronda, condicion, estado, tipo`. Los tipos están en `docs/diseno.md` § Registro de datos.
+- Cada evento se emite con los campos comunes `ts, sesion, curso, ronda, condicion, estado, tipo`. Los tipos están en `docs/diseno.md` § Registro de datos.
 - Credenciales de Vertex por variables de entorno o el mecanismo de Murillo. Nunca en el repo.
 - El modelo de Gemini es un parámetro de configuración, no está hardcodeado.
-- **Proveedores intercambiables.** `core/` define dos interfaces, `VisionProvider` (detect, clues) y `JudgeLLM` (resolve). `config/session.yaml` elige la implementación con `provider: mock | genai`:
-  - `mock`: detecciones y pistas desde `config/mock_vision.yaml`; el juez LLM devuelve `null` (es el modo sin red, RNF3).
+- **Proveedores intercambiables.** `core/` define tres interfaces: `VisionProvider` (detect, clues), `JudgeLLM` (resolve) y `ClueLLM` (generar, la pista 2 en L). `config/session.yaml` elige la implementación con `provider: mock | genai`:
+  - `mock`: detecciones y pistas desde `config/mock_vision.yaml`; el juez LLM decide con el juez determinista y reacciona con el banco, y ClueLLM arma la pista 2 con un rasgo que la pista 1 no usó. Todos aceptan fallas inyectadas (es el modo sin red, RNF3).
   - `genai`: SDK `google-genai`, con backend AI Studio (`GOOGLE_API_KEY`) en desarrollo o Vertex (`vertexai=True`, proyecto del lab) en sesión.
   - Mientras no haya acceso a Vertex, se desarrolla con `mock`. No se meten imágenes del salón ni de estudiantes en AI Studio.
 
@@ -104,7 +106,7 @@ Todo vive en `ros2_naoqi_ws/src/veoveo/`. colcon encuentra los dos paquetes ROS 
 ```
 ros2_naoqi_ws/src/veoveo/  # raíz del repo git, aquí va este CLAUDE.md
 veoveo/                    # ament_python
-  veoveo/core/             # fsm.py, judge.py, catalog.py, plans.py, providers.py, text.py, vision.py, judge_llm.py (sin ROS)
+  veoveo/core/             # fsm.py, judge.py, determinista.py, judge_llm.py, guion.py, clue_llm.py, catalog.py, plans.py, reacciones.py, frases.py, prompts.py, latencia.py, event_log.py, providers.py, text.py, vision.py (sin ROS)
   veoveo/nodes/            # game_manager.py, vision_node.py, behavior_renderer.py, event_logger.py, fake_renderer.py
   config/                  # catalog.yaml, calibration.yaml, session.yaml, mock_vision.yaml, prompts/
   launch/                  # juego_sin_robot.launch.py
@@ -230,11 +232,12 @@ Cada fase termina con una prueba. Las marcadas con 🤖 necesitan a Orion.
 |---|---|---|---|---|
 | 4 | `game_manager` + juez | FSM y juez con pytest; 8 rondas con `fake_renderer` y asr manual (`make cierre-fase4`) | — | **cerrada** (tag `fase-4`; capítulo `docs/lp/fase-4.md`) |
 | 4b | Juez LLM-first, resiliencia y expresividad | Juez con mock del LLM, fallas inyectadas, reglas de expresividad con pytest; cierres con ambigüedad, LLM caído y visión caída | — | **cerrada** (tag `fase-4b`; capítulo `docs/lp/fase-4b.md`) |
+| 4c | Guion inteligente frente a LLM | Condición y curso por sesión, catálogo con forma/material/uso y colores compartidos, guion inteligente (plantilla y pista 2 por regla), pistas del LLM (ClueLLM), prompts versionados, latencia y juicio sin bloquear; cierre con una sesión G y una L | — | **cerrada** (tag `fase-4c`; capítulo `docs/lp/fase-4c.md`) |
 | 7a | `event_logger` | JSONL con todos los tipos de evento (`make cierre-fase7a`) | — | **cerrada** (tag `fase-7a`; capítulo `docs/lp/fase-7a.md`; `latencia` la emite el `game_manager`, pendiente de la fase 5) |
 | 6 | Consola + rosbridge | Vistas de tallerista y operador contra `fake_renderer` | Pausar, corregir veredicto y vetar pista en plena ronda | pendiente |
 | 5 | `mic_client` + Whisper | Con cualquier micrófono: latencia STT y WER con frases de prueba. Requisitos de las fases 4 y 4b: `/veoveo/mic_event` unmute y mute (antes de transcribir), `turn_id` del turno abierto y respetar `{turn_id, cerrar: true}` (`docs/lp/fase-4b.md` § Requisitos para el `mic_client`) | Latencia de mute a voz con el micrófono real | pendiente |
 | 3 🤖 | Renderer: `look_at`, `wait`, `plan_done` | Código y tests con publishers mockeados | Coro + pista + revelar sin frases pisadas | pendiente |
-| 2 🤖 | `vision_node` | `provider: mock`; prompts con AI Studio y fotos propias (opcional) | Detectar los 10 objetos desde las 3 poses | parcial: Detect + mock hechos en fase 4; falta proveedor genai y validar prompts |
+| 2 🤖 | `vision_node` | `provider: mock` (detección, descripción y pista 1); prompts con AI Studio y fotos propias (opcional) | Detectar los 10 objetos desde las 3 poses | parcial: Detect + mock hechos en fase 4; falta proveedor genai y validar prompts |
 | 1 🤖 | `look_at` + `point_at` | — | 3 poses de cabeza y señalar un punto medido con cinta | pendiente |
 | 7b 🤖 | Piloto | — | Sesión completa con compañeros del laboratorio | pendiente |
 

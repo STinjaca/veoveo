@@ -4,7 +4,7 @@ Oct 21, 2026 · @Santi
 
 ## Resumen
 
-El sistema del Veo veo es una máquina de estados determinista que controla las rondas del juego. Usa la nube solo en tres puntos: visión, juez de intentos y reacciones del robot. La voz a texto corre con Whisper en el Mac. Se monta sobre el stack que ya funciona: Mac → Docker → ROS 2 Jazzy → `naoqi_bringup2_SinfonIA` → NAOqi en Orion, con los tópicos bajo `/nao`.
+El sistema del Veo veo es una máquina de estados determinista que controla las rondas del juego. Usa la nube solo en cuatro puntos: visión y juez de intentos, en las dos condiciones, y pista 2 y reacciones del robot, solo en la condición LLM. La voz a texto corre con Whisper en el Mac. Se monta sobre el stack que ya funciona: Mac → Docker → ROS 2 Jazzy → `naoqi_bringup2_SinfonIA` → NAOqi en Orion, con los tópicos bajo `/nao`.
 
 De los dos proyectos de grado se toma lo siguiente:
 
@@ -17,31 +17,29 @@ La decisión central es que **toda la visión ocurre durante el barrido**, antes
 
 ## Estudio
 
-**Pregunta.** ¿Qué gana y qué pierde un juego grupal de Veo veo cuando un NAO V6 genera sus pistas y sus reacciones con un LLM, frente a un guion fijo, al salir del laboratorio a un salón de adolescentes?
+**Pregunta.** En un juego grupal de Veo veo con un NAO V6, ¿qué le aporta un LLM a un robot que ya responde a lo que dice la clase con un guion inteligente, y compensa ese aporte la latencia, los errores y el envío de datos a la nube?
 
-Peña y Murillo validaron sus sistemas solo en el laboratorio, con universitarios y sin línea base. La evidencia reciente indica que el LLM mejora la percepción del robot pero no necesariamente el desempeño en tareas simples (Schreiter et al., 2025). El sustento está en el [estado del arte](https://claude.ai/artifact/BD3kJr65QJR1AoihDCt1mr).
+Responder al intento del estudiante no requiere un LLM en este juego, porque el dominio es cerrado: el catálogo define color, forma, material y letra de cada objeto. Por eso la línea base no es un robot que dice siempre “No es ese”, sino un guion inteligente: reglas sobre el catálogo, como en la mayoría de robots educativos desplegados. La evidencia reciente indica que el LLM mejora la percepción del robot pero no necesariamente el desempeño en tareas simples (Schreiter et al., 2025). El sustento está en el [estado del arte](https://claude.ai/artifact/BD3kJr65QJR1AoihDCt1mr).
 
-|  | Guion (G) | LLM (L) |
+|  | Guion inteligente (G) | LLM (L) |
 | --- | --- | --- |
 | Pista 1 | Color, de la ficha | Generada por el LLM a partir de la imagen del objeto |
-| Pista 2 | Forma o material, de la ficha | Generada por el LLM para descartar lo que la clase dijo sin acertar |
+| Pista 2 | El atributo de la ficha que más descarta los intentos fallidos (regla) | Generada por el LLM para descartar lo que la clase dijo sin acertar |
 | Pista 3 | Letra inicial, de la ficha | Igual |
-| Reacción a cada intento | Frase fija por momento | Frase del LLM sobre ese intento |
+| Reacción a cada intento | Plantilla sobre los atributos del catálogo (“La manzana también es roja, pero no es”) | Frase del LLM sobre ese intento |
 | Juez de intentos | LLM | Igual |
 | Cuerpo, LEDs y gestos | Iguales en las dos | Iguales en las dos |
 
-El juez es el mismo en las dos condiciones porque es parte de la medición, no del comportamiento que se compara.
+Las dos condiciones responden a lo que dice la clase y la entienden con el mismo juez. Lo único que cambia es si las frases del robot salen de reglas sobre el catálogo o las redacta un LLM.
 
 **Hipótesis.**
 
-- **H1 (desempeño):** los intentos y las pistas hasta adivinar no difieren entre G y L, porque Veo veo es una tarea simple.
-- **H2 (percepción):** en L la clase percibe al robot más competente y cálido (RoSAS-SF) y siente más que “el robot entendía lo que decíamos”.
-- **H3 (disfrute):** el disfrute es mayor en L.
-- **H4 (costos):** L tiene más latencia en la pista 2 y más intervenciones del operador (pistas vetadas y veredictos corregidos).
+- **H1 (desempeño):** los intentos y las pistas hasta adivinar no difieren entre G y L, porque las dos condiciones son contingentes y la tarea es simple.
+- **H2 (percepción):** L se percibe más cálido y natural (RoSAS-SF, calidez); la competencia percibida no difiere.
+- **H3 (costos):** L tiene más latencia antes de la pista 2 y más intervenciones del operador (pistas vetadas y veredictos corregidos).
+- **Exploratorio:** disfrute y razonamiento del grupo (repetición de objetos descartados y coherencia de los intentos con las pistas), sin hipótesis direccional.
 
-Como medidas secundarias, el registro da el razonamiento del grupo: qué tanto repite objetos ya descartados y qué tan coherentes son sus intentos con las pistas dichas.
-
-**Diseño.** Una ronda de práctica en guion y dos bloques de 4 rondas, uno por condición, con un cuestionario corto al final de cada bloque. Con el siguiente grupo se invierte el orden de los bloques. Con una sola sesión, el análisis es descriptivo.
+**Diseño.** Entre grupos: cada curso juega una sola condición completa, con la ronda de práctica y las 8 rondas en esa condición, y responde el cuestionario al final. Al menos 2 cursos por condición, asignados al azar, con el mismo tallerista, el mismo set de objetos y el mismo protocolo. Así no hay efecto de orden ni de contraste entre condiciones. Con pocos cursos el análisis es descriptivo; con más, se modela la ronda con el curso como efecto aleatorio.
 
 ## Requisitos
 
@@ -55,11 +53,11 @@ Los requisitos salen de la Actividad 3 de la propuesta a CREA.
 | RF2 | Un modelo de visión identifica cuáles de los 10 objetos registrados ve y dónde están; el sistema elige al azar uno visible y no usado |
 | RF3 | El robot dirige el coro: dice “Veo, veo”, espera la respuesta de la clase, dice “Una cosita” y vuelve a esperar. Esas respuestas no pasan por el micrófono |
 | RF4 | El robot da hasta tres pistas mirando a la clase: color, forma o material, y letra inicial |
-| RF5 | En la condición Guion, las tres pistas se leen de la ficha. En la condición LLM, la pista 1 se genera a partir de la imagen del objeto y la pista 2 a partir de su descripción y de los intentos fallidos. La pista 3 (letra inicial) siempre sale de la ficha |
+| RF5 | En la condición Guion, las pistas 1 y 3 se leen de la ficha y la pista 2 es el atributo de la ficha que más descarta los intentos fallidos. En la condición LLM, la pista 1 se genera a partir de la imagen del objeto y la pista 2 a partir de su descripción y de los intentos fallidos. La pista 3 (letra inicial) siempre sale de la ficha |
 | RF6 | Después de cada pista hay hasta tres intentos. Cada intento lo hace un estudiante con el micrófono de mano (mute y unmute), en el orden de la lista de rotación |
-| RF7 | Cada intento se juzga contra el nombre y los sinónimos del objeto: primero por coincidencia exacta y, si no coincide, con un LLM limitado a esa lista |
+| RF7 | Cada intento lo juzga un LLM limitado a los objetos del catálogo, con un juez determinista (coincidencia exacta y similitud) en paralelo como respaldo |
 | RF8 | Si aciertan, se rinden, fallan nueve veces o pasan 3,5 minutos, el robot nombra el objeto, gira la cabeza hacia él y lo señala con el brazo del lado correspondiente |
-| RF9 | Las 8 rondas van en dos bloques de 4, uno por condición. El orden de los bloques es configurable (por defecto G y luego L), y hay una ronda de práctica en guion que no cuenta |
+| RF9 | Cada sesión juega una sola condición (G o L), configurable, en sus 8 rondas y en la ronda de práctica, que no cuenta |
 | RF10 | Consola del tallerista: Pausar/Reanudar, Repetir, Saltar y Terminar |
 | RF11 | Consola del operador: corregir la transcripción, corregir el veredicto, vetar una pista generada falsa y marcar puestos sin registro |
 | RF12 | Cada evento del juego se registra con marca de tiempo para el análisis |
@@ -70,7 +68,7 @@ Los requisitos salen de la Actividad 3 de la propuesta a CREA.
 | --- | --- |
 | RNF1 | Menos de 3 s desde el mute hasta que el robot empieza a responder un intento |
 | RNF2 | Ningún llamado a visión durante las pistas y los intentos |
-| RNF3 | El sistema depende de internet (visión, juez y reacciones), pero es resiliente: una falla de red no detiene la ronda. Si el LLM no responde a tiempo, decide el juez determinista y la reacción sale del banco de frases. Si la visión falla en el barrido, el objeto se elige con la calibración y las pistas salen del catálogo; si falla una sola zona, se suman como candidatos los objetos que la calibración ubica en esa zona. Cada evento producido así lleva degradado: true, la ronda queda marcada y el operador ve una alerta. Antes de iniciar, la sesión verifica la conexión y avisa si falla; el operador decide si arranca. La transcripción es local |
+| RNF3 | El sistema depende de internet (visión, juez, pista 2 y reacciones), pero es resiliente: una falla de red no detiene la ronda. Si el LLM no responde a tiempo, decide el juez determinista, la reacción sale del banco de frases y la pista 2 sale de la regla del guion. Si la visión falla en el barrido, el objeto se elige con la calibración y las pistas salen del catálogo; si falla una sola zona, se suman como candidatos los objetos que la calibración ubica en esa zona. Cada evento producido así lleva degradado: true, la ronda queda marcada y el operador ve una alerta. Antes de iniciar, la sesión verifica la conexión y avisa si falla; el operador decide si arranca. La transcripción es local |
 | RNF4 | Las imágenes no se guardan después de la sesión; solo se guarda la lista de detecciones. El audio se guarda solo con consentimiento |
 | RNF5 | El robot no camina: está en postura Stand sobre la mesa y solo mueve la cabeza y los brazos |
 | RNF6 | Funciona en el Mac de desarrollo (Docker) y en el portátil Ubuntu del laboratorio sin cambiar código |
@@ -109,7 +107,7 @@ El `game_manager` implementa la ronda como una máquina de estados explícita. T
 | Coro | Elección lista | Dice “Veo, veo”, espera 2 s, dice “Una cosita” y espera 2 s | Pista 1 |
 | Pista k | Coro, o 3 intentos fallidos con k < 3 | Dice la pista k mirando a la clase | Espera intento |
 | Espera intento | Pista dicha, o intento fallido con intentos restantes | Anuncia el puesto que sigue y espera el texto del `mic_client` | Juicio. Sin unmute en 30 s: cuenta como intento fallido |
-| Juicio | Llegó la transcripción | Compara con el nombre y los sinónimos; si no coincide, pregunta al LLM | Revelar si acierta o se rinden; si no, Espera intento o Pista k + 1 |
+| Juicio | Llegó la transcripción | Revisa comandos; luego el LLM decide qué objeto se nombró, con el juez determinista en paralelo como respaldo | Revelar si acierta o se rinden; si no, Espera intento o Pista k + 1 |
 | Revelar | Acierto o fin de ronda | Dice “¡Sí, era el …!” o “Era el …”, `look_at` al objeto, `point_at` con el brazo del lado correspondiente y LEDs verdes si acertaron | Retiro |
 | Retiro | Revelar terminó | Marca el objeto como usado y espera la confirmación del observador de que lo retiró (comando retirado desde la consola) | Barrido de la siguiente ronda, o Fin de sesión |
 
@@ -156,6 +154,8 @@ Si el operador corrige un veredicto, el robot dice “Perdón, me equivoqué” 
 - Saltar ronda va a Retiro sin revelar el objeto, lo da por usado y registra la ronda como saltada.
 - Si el intento nombra varios objetos, decide el LLM; si es ambiguo, el mismo puesto repite sin gastar intento.
 
+* Un `mute` que llega después del resultado de su transcripción (`asr`) se ignora.
+
 **Tiempos y planes (cerrado en la fase 4).**
 
 - Los relojes de la ronda cuentan tiempo activo: la pausa detiene los 3,5 min y los 30 s.
@@ -169,6 +169,12 @@ Si el operador corrige un veredicto, el robot dice “Perdón, me equivoqué” 
 
 **Planes.** El gestor arma cada plan con plantillas fijas. Por ejemplo, la Pista 1 genera `[set_leds(blanco), look_at(centro), say("Es de color rojo")]`, y Revelar con acierto genera `[say("¡Sí, era la taza!"), look_at(yaw, pitch), point_at(x, y, z, brazo), set_leds(verde)]`.
 
+**Guion inteligente (condición G).** Es un módulo determinista sobre el catálogo, sin red:
+
+- **Reacción a un fallo:** si el objeto nombrado comparte color, forma o material con el elegido (se revisan en ese orden), usa la plantilla “La {intento} también es {atributo}, pero no es”, concordada en género; si no comparte nada, una frase fija por momento. Nunca menciona un atributo del elegido que no comparta con el intento, para no regalar pistas. Los atributos se comparan sin género (“redondo” coincide con “redonda”).
+- **Pista 2:** entre los atributos de la ficha del elegido (forma, material, uso), elige el que descarta más objetos de los que la clase ya dijo; los empates se resuelven con el orden forma, material, uso. Los puestos sin registro no cuentan en lo que la clase ya dijo. La pista de uso se dice “Es para jugar.” o “Se come.”.
+- **Acierto, timeout, ambiguo y demás momentos:** una frase fija por momento, de la sección `guion` de `config/frases.yaml`.
+
 ### Expresividad del robot
 
 El robot debe parecer vivo en el salón sin contaminar el estudio. Dos reglas no se rompen: el cuerpo, los LEDs y los gestos son iguales en las condiciones Guion y LLM, y solo cambia lo que el robot dice, y el robot no mira ni gesticula hacia el objeto antes de Revelar.
@@ -180,10 +186,10 @@ El robot debe parecer vivo en el salón sin contaminar el estudio. Dos reglas no
 | Anuncio del puesto | Gesto abierto hacia la clase; nunca señala a un estudiante |
 | Escuchando (unmute a mute) | Inclina la cabeza; ojos en color de escucha |
 | Pensando (juez) | LEDs de los ojos girando, armado como secuencia de /nao/set\_leds; disimula la latencia del juez |
-| Reacción a un intento | En LLM, frase del LLM sobre ese intento, generada en la misma llamada del juez. En Guion, frase fija por momento |
+| Reacción a un intento | En LLM, frase del LLM sobre ese intento, generada en la misma llamada del juez. En Guion, plantilla sobre los atributos que el intento comparte con el objeto, o frase fija |
 | Acierto | Animación de celebración y LEDs verdes |
 
-Las reacciones del LLM pasan por un filtro: si mencionan un nombre, sinónimo, color, forma, material o letra de cualquier objeto del catálogo, o pasan de 12 palabras, se descartan. En ese caso, y cuando el LLM no responde, la frase sale del banco `config/frases.yaml`, con varias frases por momento elegidas al azar con una semilla que queda en el registro. Cada reacción se registra con su fuente. En la condición Guion no se usa el banco ni el LLM: el robot dice siempre la misma frase por momento, tomada de la sección guion de config/frases.yaml.
+Las reacciones del LLM pasan por un filtro: si mencionan un nombre, sinónimo, color, forma, material o letra de cualquier objeto del catálogo, o pasan de 12 palabras, se descartan. En ese caso, y cuando el LLM no responde, la frase sale del banco `config/frases.yaml`, con varias frases por momento elegidas al azar con una semilla que queda en el registro. Cada reacción se registra con su fuente. En la condición Guion no se usa el banco ni el LLM: las frases salen del guion inteligente (ver game\_manager).
 
 ### `vision_node` (adaptado de `context_node`)
 
@@ -248,24 +254,26 @@ objects:
     nombre: taza
     sinonimos: [pocillo, mug, vaso]
     color: roja
-    forma_material: de cerámica
+    material: de cerámica
     letra: T
     descripcion_vision: "taza roja de cerámica con asa"
   - id: pelota
     nombre: pelota
     sinonimos: [balón, bola]
-    color: amarilla
-    forma_material: redonda
+    color: roja
+    forma: redonda
     letra: P
-    descripcion_vision: "pelota amarilla pequeña"
-  # ... 10 objetos en total; cada objeto lleva rol: juego | reserva | practica
+    descripcion_vision: "pelota roja pequeña"
+  # ... 12 objetos en total (10 de juego, uno de reserva y uno de práctica); cada objeto lleva rol: juego | reserva | practica
 comandos:
   rendirse: [nos rendimos, me rindo, ya no sé, díganos]
 ```
 
 Los colores y formas se escriben ya concordados con el sustantivo (“roja”, “redonda”), para que la pista suene natural: “Es roja”.
 
-Al cargar, el catálogo se valida: iniciales únicas entre los 12 objetos, ningún nombre o sinónimo repetido, ningún color igual a un nombre o sinónimo, y colores únicos entre los 10 de juego. Si falla, la sesión no arranca. El artículo (el o la) se deduce del nombre; el campo opcional `articulo` lo corrige.
+Para el guion inteligente, cada objeto tiene sus atributos por separado: `color`, `forma`, `material` y `uso` (por ejemplo, “se come”, “para jugar”, “para cocinar”). Algunos atributos se repiten a propósito entre objetos (banano y manzana se comen; dado y pelota son para jugar), porque las plantillas de reacción y la regla de la pista 2 trabajan sobre lo que comparten y lo que no.
+
+Al cargar, el catálogo se valida: iniciales únicas entre los 12 objetos, ningún nombre o sinónimo repetido, y ningún color igual a un nombre o sinónimo. Los colores se repiten a propósito: cada color lo comparten 2 o 3 objetos de juego, para que la pista del color no baste para adivinar y las pistas 2 y 3 tengan trabajo. Cada objeto debe tener al menos uno de forma, material o uso (los demás pueden ir vacíos). Si falla, la sesión no arranca. El artículo (el o la) se deduce del nombre; el campo opcional `articulo` lo corrige.
 
 ### `calibration.yaml`: zonas y objetos
 
@@ -288,10 +296,10 @@ Los valores del ejemplo son ilustrativos. Los ángulos reales salen del montaje 
 ```yaml
 sesion: S1
 n_puestos: 25
+rondas: 8                      # entero >= 1; si falta, 8. Se rechaza 0, 2.5, '8', true y null
 sin_registro: [7, 18]
-bloques: [G, L]                # G = guion, L = LLM; invertir con el siguiente grupo
-rondas_por_bloque: 4
-practica: G
+condicion: G                   # G = guion inteligente, L = LLM; una sola por sesión (curso)
+curso: C1                      # código del curso, sin nombres
 limites:
   intentos_por_pista: 3
   pistas: 3
@@ -308,7 +316,7 @@ juez:
   llm_timeout_s: 2          # sin respuesta: veredicto determinista marcado para revisión
 ```
 
-Junto a estos tres archivos: `config/frases.yaml` (sección `guion`, con una frase fija por momento, y sección `banco`, con varias frases por momento para el respaldo de la condición LLM), `config/prompts/*.yaml` (cada prompt con una versión que se registra en cada llamada) y el parámetro `semilla_frases` en `session.yaml`.
+Junto a estos tres archivos: `config/frases.yaml` (sección `guion`, con una frase fija por momento, y sección `banco`, con varias frases por momento para el respaldo de la condición LLM), `config/prompts/*.yaml` (cada prompt con una versión que se registra en cada llamada) y el parámetro `semilla_frases` del nodo `game_manager`, que queda registrado en el evento `preflight`.
 
 ### Prompts
 
@@ -332,13 +340,13 @@ Ninguno de los prompts recibe el nombre ni la voz del estudiante; solo el texto 
 
 ## Registro de datos
 
-Cada evento es una línea JSON con campos comunes: `ts` (marca de tiempo ISO con milisegundos), `sesion`, `ronda`, `bloque`, `condicion` (`G`, `L` o `P` para práctica), `estado` y `tipo`. Con estos eventos se calculan todas las variables de la Actividad 3 sin cálculos manuales.
+Cada evento es una línea JSON con campos comunes: `ts` (marca de tiempo ISO con milisegundos), `sesion`, `curso`, `ronda`, `condicion` (`G` o `L`; la ronda de práctica lleva `practica: true`), `estado` y `tipo`. Con estos eventos se calculan todas las variables de la Actividad 3 sin cálculos manuales.
 
 | `tipo` | Campos propios | Variable que alimenta |
 | --- | --- | --- |
 | `barrido_zona` | `zona`, `detectados[]`, `ms_vision` | Desempeño de la visión |
 | `eleccion` | `objeto`, `zona`, `visibles[]` | Control del sorteo |
-| `pista_generada` | `k`, `fuente` (`ficha` o `llm`), `texto`, `intentos_previos`, `filtrada`, `ms` | Pistas generadas filtradas y latencia de la pista 2 (H4) |
+| `pista_generada` | `k`, `fuente` (`ficha`, `regla` o `llm`), `texto`, `intentos_previos`, `filtrada`, `ms`, `degradado`. Las de `llm` llevan además `modelo` y `version_prompt` (la pista 2 también `respuesta_cruda` y `error`); las de `regla`, `atributo` y `descartados`. | Pistas generadas filtradas y latencia de la pista 2 (H3) |
 | `pista_dicha` | `k`, `texto` | Pistas usadas; inicio del tiempo hasta adivinar |
 | `pista_vetada` | `k`, `texto_original` | Pistas generadas vetadas |
 | `turno` | `seat`, `turn_id`, `sin_registro` | Orden de la lista de rotación |
@@ -346,12 +354,12 @@ Cada evento es una línea JSON con campos comunes: `ts` (marca de tiempo ISO con
 | `veredicto` | `resultado`, `metodo` (`exacto`, `similitud`, `llm`, `operador`, `comando`, `timeout`), `ms_juez` | Intentos; fallos del juez |
 | `transcripcion_corregida` | `antes`, `despues` | Errores de STT |
 | `revelar` | `acierto`, `motivo` (`acierto`, `9_fallos`, `rendicion`, `tiempo`), `intentos`, `pistas`, `ms_desde_pista1` | H1: intentos, pistas y tiempo |
-| `latencia` | `ms_mute_a_voz`. La emite el game\_manager con un solo reloj, el del contenedor: desde que llega el mic\_event mute hasta que el renderer reporta que el robot empezó a hablar | RNF1 |
+| `latencia` | turn\_id, plan\_id, ms\_mute\_a\_respuesta, `ms_mute_a_voz`. La emite el game\_manager con un solo reloj, el del contenedor: desde que llega el mic\_event mute hasta que el renderer reporta que el robot empezó a hablar | RNF1 |
 | `control` | `cmd`, `quien` | Intervenciones del tallerista |
 | ronda\_saltada | objeto (campos exactos en docs/lp/fase-4.md) | Excluir la ronda del análisis |
 | alerta | mensaje (campos exactos en docs/lp/fase-4.md) | Incidentes de la sesión: objeto no visto, calibración faltante |
 | juez\_llm | modelo, version\_prompt, respuesta\_cruda, ms, ambiguo, veredicto\_determinista, acuerdo | Reproducibilidad; acuerdo entre el LLM y el juez determinista |
-| reaccion | texto, fuente (llm o banco), filtrada | Variedad y calidad de las reacciones del robot |
+| reaccion | texto, fuente (llm, banco, guion o regla), filtrada; las de regla llevan además atributo y sin\_registro (texto: null si el puesto es sin registro) | Variedad y calidad de las reacciones del robot |
 | fin\_sesion | (solo los campos comunes) | Duración de la sesión; cierre limpio del registro |
 | preflight | provider, resultado (ok, fallo u omitido), semilla\_frases, juez\_llm {ok, detalle}, vision {ok, detalle} | Estado de la conexión al iniciar; contexto para interpretar rondas degradadas |
 
@@ -364,6 +372,10 @@ Todo evento producido en modo degradado lleva `degradado: true`, y los veredicto
 - `juez_llm` lleva `error` y `corrige_turno` (cuando se vuelve a juzgar una transcripción corregida por el operador).
 - `eleccion` lleva `metodo`: `vision`, `calibracion`, `reserva` o `practica`.
 - `barrido_zona` lleva `error`.
+
+* `ClueLLM`, la interfaz que genera la pista 2 en L, usa el mismo límite `juez.llm_timeout_s` que el juez.
+* Si la pista 2 del LLM no responde, sale de la regla del guion (`fuente: regla`) y queda `degradado: true`. Si sale filtrada o vetada, también sale de la regla, pero sin `degradado`.
+* `clues_json` lleva `modelo` y `version_prompt` en cada pista.
 
 ## Riesgos, decisiones abiertas y plan
 
@@ -378,7 +390,8 @@ Todo evento producido en modo degradado lleva `degradado: true`, y los veredicto
 | La cámara capta estudiantes | Riesgo de privacidad | Zonas sin estudiantes; frames solo en memoria; el prompt de detección no describe personas |
 | Red del colegio | Visión, juez y reacciones en modo degradado | Verificar la conexión antes de iniciar; datos móviles como respaldo; modo degradado (juez determinista, banco de frases, pistas del catálogo) con alerta al operador y rondas marcadas |
 | Imagen `amd64` bajo Rosetta en el Mac | Nodos más lentos | Los nodos son livianos y el trabajo pesado está en la nube; medirlo en la fase 4 |
-| Una pista generada es falsa o regala la respuesta | Confunde a la clase o acaba la ronda sin reto; sesga la comparación G vs. L | Filtro de nombres, sinónimos y letra inicial; veto del operador; respaldo con la ficha; registro de cada pista para analizarla después |
+| Una pista generada es falsa o regala la respuesta | Confunde a la clase o acaba la ronda sin reto; sesga la comparación G vs. L | Filtro de nombres, sinónimos y letra inicial; veto del operador; respaldo con la ficha o la regla del guion; registro de cada pista para analizarla después |
+| Con Gemini real, el límite de 2 s para la pista 2 se queda corto | La pista 2 cae a la regla del guion y la condición L se degrada | Medir la latencia real en el piloto y ajustar juez.llm\_timeout\_s; la ronda queda marcada degradado: true |
 
 ### Decisiones abiertas
 

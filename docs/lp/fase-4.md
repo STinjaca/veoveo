@@ -10,11 +10,11 @@ Los requisitos funcionales (RF) y no funcionales (RNF) son los de `docs/diseno.m
 |---|---|
 | RF2 | Elección al azar de un objeto visible no usado; reserva si no se ve ninguno |
 | RF3 | Plan del coro con sus dos esperas |
-| RF4, RF5 | Tres pistas por ronda; en Visión, las pistas 1 y 2 vienen del proveedor y pasan por el filtro |
+| RF4 | Tres pistas por ronda, dichas mirando a la clase (de dónde sale cada pista: capítulo de la fase 4c) |
 | RF6 | Hasta tres intentos por pista, con la lista de rotación de puestos |
 | RF7 | Juicio de cada intento dentro de la ronda (el juez, en el capítulo de la fase 4b) |
 | RF8 | Revelar por acierto, rendición, 9 fallos o 3,5 minutos |
-| RF9 | Orden de condiciones de `session.yaml` y ronda de práctica |
+| RF9 | Ronda de práctica y 8 rondas de la sesión (la condición: capítulo de la fase 4c) |
 | RF10, RF11 | Lado del gestor de los comandos de la consola (la consola es la fase 6) |
 | RF12 | Eventos con los campos comunes en `/veoveo/events` |
 | RNF2 | La visión solo se pide en Barrido y Elección |
@@ -36,7 +36,7 @@ Las decisiones que siguen son solo de implementación:
 
 | Decisión | Por qué |
 |---|---|
-| La máquina de estados (`SessionFSM`) es Python puro: cada entrada (`start`, `barrido_listo`, `plan_done`, `asr`, `unmute`, `tick`, `control`) devuelve una lista de efectos (`Plan`, `Barrer`, `PedirPistas`, `AbrirTurno`, `CerrarTurno`, `Evento`, `Alerta`) que ejecuta el nodo | Se prueba completa sin ROS; el nodo solo traduce mensajes |
+| La máquina de estados (`SessionFSM`) es Python puro: cada entrada (`start`, `barrido_listo`, `pistas_listas`, `plan_done`, `unmute`, `mute`, `asr_recibida`, `juicio_listo`, `pista2_lista`, `tick`, `control`) devuelve una lista de efectos (`Plan`, `Barrer`, `PedirPistas`, `GenerarPista2`, `Juzgar`, `AbrirTurno`, `CerrarTurno`, `Evento`, `Alerta`) que ejecuta el nodo | Se prueba completa sin ROS; el nodo solo traduce mensajes |
 | El reloj se inyecta (`clock`) y el tiempo activo se calcula restando las pausas acumuladas; no hay temporizadores por estado | Con un reloj falso se prueban los 30 s y los 3,5 min sin `sleep`, y la pausa no obliga a reprogramar nada |
 | En pausa, `_salida` retiene en un buffer todos los efectos menos eventos y alertas, y `resume` los suelta | Implementa "en pausa no sale ningún plan nuevo" en un solo punto |
 | Cada plan lleva un id (`r<ronda>-p<n>`) y la máquina de estados guarda solo el id que espera; los planes de repetir y corregir no lo cambian | Un `plan_done` viejo se descarta comparando ids |
@@ -78,17 +78,13 @@ En Elección se une lo visto en las tres zonas, se excluyen los usados y se sort
 
 <<<veoveo/veoveo/core/fsm.py#eleccion>>>
 
-Las pistas de visión que nombran un objeto del catálogo se descartan y se usa la ficha:
-
-<<<veoveo/veoveo/core/fsm.py#filtro-pistas>>>
+Las pistas dependen de la condición de la ronda; se describen en el capítulo de la fase 4c.
 
 La ronda avanza con los `plan_done`. Solo cuenta el plan que la máquina de estados está esperando:
 
 <<<veoveo/veoveo/core/fsm.py#plan-done>>>
 
-Cuando llega una transcripción, se registra el intento (sin texto si el puesto es sin registro), se juzga y se guarda una copia de la ronda antes de aplicar el veredicto, para poder corregirlo:
-
-<<<veoveo/veoveo/core/fsm.py#asr>>>
+Cuando llega una transcripción, se registra el intento (sin texto si el puesto es sin registro) y se pide el juicio, que corre fuera de la máquina de estados (capítulo de la fase 4c). Cuando llega el veredicto, se guarda una copia de la ronda antes de aplicarlo, para poder corregirlo.
 
 Aplicar un veredicto concentra las reglas de la ronda: acierto y rendición revelan; un fallo suma, y según el tiempo, los 9 fallos y los intentos de la pista decide entre revelar, dar la pista siguiente o pasar al siguiente puesto:
 
@@ -136,19 +132,19 @@ El barrido avanza con los `plan_done` de sus propios planes `look_at`; la detecc
 
 | Archivo | Qué cubre |
 |---|---|
-| `test_fsm.py` | Todos los estados, 3 × 3 y 9 fallos, rotación de puestos, `start`, 30 s sin unmute, 3,5 min (con intento en curso, durante un plan, desde la Pista 1), pausa, rendición, correcciones, elección, reserva, práctica, Visión, veto, sin registro, repetir, saltar y terminar |
+| `test_fsm.py` | Todos los estados, 3 × 3 y 9 fallos, rotación de puestos, `start`, 30 s sin unmute, 3,5 min (con intento en curso, durante un plan, desde la Pista 1), pausa, rendición, correcciones, elección, reserva, práctica, veto, sin registro, repetir, saltar y terminar |
 | `test_plans.py` | Cada plantilla, brazo según `y`, objeto sin calibrar, artículos y una sesión completa de la máquina de estados a planes |
-| `test_catalog.py` | Las cuatro reglas (casos que fallan) y el catálogo real |
+| `test_catalog.py` | Las cuatro reglas (casos que fallan), la comparación de colores sin género y el catálogo real |
 | `test_factory.py`, `test_providers.py` | Fábrica de proveedores y mocks |
 | `test_calibration.py` | Calibración de ejemplo marcada y coherente con `mock_vision.yaml` |
 
 Los tests de la máquina de estados se comprobaron rompiendo el código a propósito (sin pausa, error de uno en los intentos, unmute que no cancela la espera): cada cambio hace fallar al menos un test.
 
-La **prueba de cierre** es `make cierre-fase4`. Lanza el juego en el contenedor con la configuración real (30 s y 3,5 min), juega la práctica y las 8 rondas con este guion, guarda `/veoveo/events` en `logs/cierre-fase4.jsonl` y verifica lo que quedó en el archivo:
+La **prueba de cierre** es `make cierre-fase4`. Lanza el juego en el contenedor con la configuración real (30 s y 3,5 min) y juega dos sesiones completas, una por condición, cada una con la práctica y las 8 rondas. Inicia cada sesión con `{cmd: start}`, como el operador, cuando el `game_manager` y el `event_logger` ya están conectados. Guarda `/veoveo/events` en `logs/cierre-fase4-G.jsonl` y `logs/cierre-fase4-L.jsonl` y verifica lo que quedó en cada archivo. Este es el guion de las dos sesiones:
 
 <<<scripts/cierre_fase4.py#guion>>>
 
-La verificación revisa los campos comunes y el `ts` de cada evento, la condición de cada ronda, tres `barrido_zona` y una `eleccion` por ronda, el `revelar` esperado de cada ronda (motivo, acierto, pistas e intentos), el `timeout`, la ronda saltada, el veto, la corrección del operador, la pausa, que no se repitan objetos ni se use la reserva, la alerta de calibración al iniciar, el offset `-05:00` de los `ts` y que los puestos sin registro no guarden texto. Las verificaciones de ambigüedad y de rondas degradadas se describen en el capítulo de la fase 4b. La prueba pasa con distintas semillas, y falla si se altera el archivo JSONL (*JSON Lines*, un evento por línea): por ejemplo, si se quita el `timeout`, se cambia un conteo o se quita un campo común.
+La verificación revisa los campos comunes y el `ts` de cada evento, la condición y el curso de la sesión, tres `barrido_zona` y una `eleccion` por ronda, el `revelar` esperado de cada ronda (motivo, acierto, pistas e intentos), el `timeout`, la ronda saltada, el veto, la corrección del operador, la pausa, que no se repitan objetos ni se use la reserva, la alerta de calibración al iniciar, el offset `-05:00` de los `ts` y que los puestos sin registro no guarden texto. Las verificaciones de ambigüedad y de rondas degradadas se describen en el capítulo de la fase 4b, y las de cada condición en el de la fase 4c. La prueba pasa con distintas semillas, y falla si se altera el archivo JSONL (*JSON Lines*, un evento por línea): por ejemplo, si se quita el `timeout`, se cambia un conteo o se quita un campo común.
 
 **Lo que no cubre:**
 

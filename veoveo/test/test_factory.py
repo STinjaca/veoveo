@@ -2,6 +2,7 @@ import os
 
 import pytest
 
+from veoveo.core.clue_llm import MockClueLLM
 from veoveo.core.judge_llm import MockJudgeLLM
 from veoveo.core.providers import ProviderError, load_session, make_providers, provider_name
 from veoveo.core.vision import MockVisionProvider
@@ -15,7 +16,9 @@ def test_session_yaml_real_usa_mock():
     assert p.nombre == 'mock'
     assert isinstance(p.vision, MockVisionProvider)
     assert isinstance(p.judge_llm, MockJudgeLLM)
-    assert p.judge_llm.version_prompt == 'juez-v1'
+    assert p.judge_llm.version_prompt == 'juez-v2'
+    assert p.vision.version_prompt == 'pista1-v1' and p.clue_llm.version_prompt == 'pista2-v1'
+    assert isinstance(p.clue_llm, MockClueLLM)
 
 
 def copiar_config(dst, *nombres):
@@ -26,7 +29,8 @@ def copiar_config(dst, *nombres):
 
 
 def test_mock_lee_mock_vision_del_directorio_de_config(tmp_path, catalogo_real):
-    copiar_config(tmp_path, 'catalog.yaml', 'frases.yaml', 'prompts/juez.yaml')
+    copiar_config(tmp_path, 'catalog.yaml', 'frases.yaml', 'prompts/juez.yaml',
+                  'prompts/pista1.yaml', 'prompts/pista2.yaml')
     (tmp_path / 'mock_vision.yaml').write_text(
         'zonas:\n  derecha:\n    - {id: dado, box_2d: [1, 2, 3, 4]}\n', encoding='utf-8')
     p = make_providers({'modelos': {'provider': 'mock'}}, tmp_path)

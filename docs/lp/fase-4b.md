@@ -14,7 +14,7 @@ Los requisitos funcionales (RF) y no funcionales (RNF) son los de `docs/diseno.m
 |---|---|
 | RF7 | Juicio de cada intento: comandos deterministas, luego el LLM; el juez determinista en paralelo |
 | RNF1 | La reacción sale en la misma llamada del juez; el robot "piensa" mientras tanto |
-| RNF3 | LLM caído: decide el determinista y la reacción sale del banco. Visión caída: elección por calibración y pistas de ficha. Todo queda degradado, marcado y alertado |
+| RNF3 | LLM caído: decide el determinista y, en la condición LLM, la reacción sale del banco. Visión caída: elección por calibración y pista 1 de la ficha. Todo queda degradado, marcado y alertado |
 
 El contrato está en el diseño; aquí no se repite:
 
@@ -32,7 +32,7 @@ El contrato está en el diseño; aquí no se repite:
 | La similitud compara ventanas del intento del mismo número de palabras que cada término | "es la tasa grande" encuentra "taza" sin que las otras palabras bajen el puntaje |
 | Si el determinista encuentra varios objetos exactos, gana el que termina más tarde en la frase, y la lista queda en `mencionados` | Como respaldo, "la taza, no, la pelota" es pelota; el mock usa la lista para simular un ambiguo |
 | El LLM corre en un hilo (`ThreadPoolExecutor`) mientras se calcula el determinista; se espera `juez.llm_timeout_s` | El respaldo queda listo sin sumar latencia. Una llamada vencida sigue en su hilo hasta terminar y se descarta |
-| La llamada al juez bloquea el callback del nodo hasta `llm_timeout_s` (2 s) | Mantiene la máquina de estados de un solo hilo. Mientras tanto el robot ya está "pensando" (plan de `mute`) |
+| El juez se llama fuera de la máquina de estados: `asr_recibida` emite `Juzgar` y el nodo devuelve el resultado con `juicio_listo` (capítulo de la fase 4c) | El juicio no bloquea el nodo, y la máquina de estados sigue pura |
 | Una respuesta del LLM con un id fuera del catálogo o sin la forma JSON pedida cuenta como falla del LLM | El respaldo es el mismo para la red caída y para una respuesta inservible |
 | Sin coincidencia exacta ni por similitud, el respaldo da `fallo` con método `determinista` | En el registro se distingue un fallo sin ninguna coincidencia de uno por coincidencia exacta o por similitud |
 | `MockJudgeLLM` decide con el determinista, marca `ambiguo` si se nombra exactamente más de un objeto y reacciona con el banco; inyecta fallas `error` y `lento` | Tests y cierres funcionan sin red y ejercitan el respaldo |
@@ -42,6 +42,7 @@ El contrato está en el diseño; aquí no se repite:
 | Corregir un veredicto no borra la marca de ronda degradada | La copia de la ronda es anterior al juicio degradado |
 | El filtro de reacciones incluye género y número de colores, nombres y formas, y letras en "la letra T", "con la T" o una mayúscula suelta (menos Y, O, A y E) | El LLM no repite el catálogo literal; "o" y "e" son conjunciones en español |
 | El banco tiene su propia semilla (`semilla_frases`), registrada en `preflight` y en cada `reaccion` del banco; el mock del LLM usa otra | Sesión reproducible sin que el mock altere la secuencia de frases del juego |
+| `config/frases.yaml` tiene una sección `guion` (una frase fija por momento) y una `banco` (varias); cómo arma sus frases cada condición se describe en el capítulo de la fase 4c | Las frases de las dos condiciones viven en un solo archivo y pasan por el mismo filtro |
 | Cada frase del robot es un evento `reaccion` con `momento`, también el coro, el anuncio y la espera | El registro permite reconstruir todo lo que dijo el robot |
 | Acciones nuevas y abstractas en los planes: `breathing`, `eyes_spin` y gestos con `play_animation` | `plans.py` no depende de SinfonIA; el renderer las traduce en la fase 3 |
 | La vida autónoma se implementa como respiración (`breathing`), no con `set_autonomous_state` | En SinfonIA, apagar la vida autónoma tarda más de 2 s y vuelve a Stand, y encenderla activa el modo `interactive`, que gira la cabeza hacia la gente |
@@ -112,9 +113,7 @@ El mock la cumple sin red:
 
 ### Reacciones
 
-La frase del LLM pasa por el filtro; si se descarta, o si no hay frase, sale del banco:
-
-<<<veoveo/veoveo/core/reacciones.py#reacciones-para>>>
+En la condición LLM, la frase del juez pasa por este filtro; si se descarta, o si no hay frase, sale del banco (cómo se elige la frase en cada condición: capítulo de la fase 4c):
 
 <<<veoveo/veoveo/core/reacciones.py#filtro-reacciones>>>
 
@@ -157,9 +156,9 @@ El `unmute` pone al robot a escuchar y el `mute` lo pone a pensar mientras llega
 | `test_judge.py` | Normalización, comandos sin LLM, el LLM decide (incluida la negación), determinista registrado (exacto, similitud, último mencionado), respaldo por error, timeout, id inválido y JSON inválido, y el mock con el catálogo real |
 | `test_fsm.py` | Resiliencia (LLM y visión), ambiguo, reacciones (LLM, filtrada, banco, timeout) y `juez_llm` al corregir una transcripción |
 | `test_reacciones.py` | Filtro (nombres, sinónimos, colores con género y número, formas, materiales, letras, largo), todo el banco pasa el filtro, semilla reproducible |
-| `test_expresividad.py` | Las dos reglas del diseño sobre sesiones completas en V y F, barrido incluido |
+| `test_expresividad.py` | Las dos reglas del diseño sobre sesiones completas en G y L, barrido incluido |
 
-Las dos reglas de expresividad se verifican sobre todos los planes. Para la primera se compara la forma de los planes sin el texto; el test también exige que lo dicho sí cambie entre V y F, para que la comparación tenga sentido:
+Las dos reglas de expresividad se verifican sobre todos los planes. Para la primera se compara la forma de los planes sin el texto de `say`; el test también exige que lo dicho sí cambie entre G y L, para que la comparación tenga sentido:
 
 <<<veoveo/test/test_expresividad.py#regla-vf>>>
 
@@ -167,21 +166,18 @@ Para la segunda, ningún plan anterior a Revelar puede señalar ni mirar la pose
 
 <<<veoveo/test/test_expresividad.py#regla-mirada>>>
 
-El test de la primera regla detecta una expresividad que dependa de la condición: con una animación que depende del texto de la pista, falla. Por eso la sesión en V usa pistas de visión distintas de la ficha.
+El test de la primera regla detecta una expresividad que dependa de la condición: con un gesto que solo acompaña a las pistas del LLM, falla. Por eso la sesión en L usa pistas del LLM distintas de la ficha, y en G un fallo nombra un objeto del mismo color, para que salga la plantilla del guion inteligente.
 
-Las **pruebas de cierre** (`make cierre-fase4` y `make cierre-fase7a`) juegan:
+Las **pruebas de cierre** (`make cierre-fase4` y `make cierre-fase7a`) juegan una sesión G y una L. En las dos:
 
-- **Intentos:** cada uno con `unmute`, `mute` y `asr`.
-- **Ronda 1:** un intento ambiguo.
-- **Ronda 2:** el LLM caído.
-- **Ronda 4:** la visión caída.
+- Cada intento llega con `unmute`, `mute` y `asr`.
+- Hay un intento ambiguo, una ronda con el juez LLM caído y una con la visión caída.
 
-Verifican además el preflight omitido, un `juez_llm` por intento juzgado y que solo las rondas 2 y 4 queden degradadas. Pasan con distintas semillas, y alterar el JSONL en los casos nuevos las hace fallar.
+Verifican además el preflight omitido, un `juez_llm` por intento juzgado y que solo queden degradadas las rondas con fallas inyectadas. Pasan con distintas semillas, y alterar el JSONL en estos casos las hace fallar.
 
 **Lo que no cubre:**
 
 - El proveedor `genai` (fase 2): no hay pruebas contra Gemini real ni de su latencia.
-- La medición de `latencia`: el `game_manager` no la emite, porque falta que el renderer reporte el inicio del habla.
 - La interfaz real de SinfonIA: los nombres de las animaciones y el giro de ojos se verifican en Orion (fase 3).
 
 ## Estado
@@ -191,13 +187,12 @@ Verifican además el preflight omitido, un `juez_llm` por intento juzgado y que 
 **Falta:**
 
 - Proveedor `genai` y validar el prompt del juez con Gemini (fase 2).
-- Renderer: `breathing`, `eyes_spin`, gestos y el aviso de inicio de habla para `latencia` (fase 3).
+- Renderer: `breathing`, `eyes_spin`, gestos y `/veoveo/plan_progress` (fase 3).
 - `mic_client` (fase 5), con los requisitos de abajo.
 
 **Riesgos abiertos:**
 
 - Con Gemini real, 2 s de `llm_timeout_s` puede quedarse corto y degradar muchas rondas. Hay que medirlo.
-- El callback bloqueado hasta 2 s retrasa el `tick` y los demás mensajes del nodo durante el juicio.
 - El filtro de letras puede dejar pasar una letra en minúscula suelta ("piensa en la t") o bloquear una mayúscula al inicio de una frase.
 
 ## Requisitos para el `mic_client` (fase 5)

@@ -5,8 +5,8 @@ import pytest
 
 from veoveo.core.event_log import TIPOS, EventLog, nombre_archivo
 
-BASE = {'ts': '2026-11-08T10:00:00.000-05:00', 'sesion': 'S1', 'ronda': 1,
-        'condicion': 'V', 'estado': 'espera_intento'}
+BASE = {'ts': '2026-11-08T10:00:00.000-05:00', 'sesion': 'S1', 'curso': 'C1', 'ronda': 1,
+        'condicion': 'L', 'estado': 'espera_intento'}
 
 # Un evento de ejemplo por cada tipo de docs/diseno.md § Registro de datos.
 EJEMPLOS = {

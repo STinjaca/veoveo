@@ -1,0 +1,10 @@
+# Pista 2, condición LLM (docs/diseno.md § Prompts › Pista 2). La usa el game_manager,
+# sin imagen; la versión se registra en pista_generada (k=2).
+version: pista2-v1
+temperatura: 0
+plantilla: >-
+  Juego de Veo veo con estudiantes de colegio. El objeto escondido es {id_elegido} y
+  tiene estos rasgos: {rasgos}. Primera pista dada: "{pista1}". La clase ya dijo, sin
+  acertar: {intentos_fallidos}. Escribe la segunda pista: máximo 10 palabras, que ayude a
+  descartar lo que dijeron, sin decir el nombre del objeto, sus sinónimos ni su letra
+  inicial. Responde solo JSON {{"pista": frase}}.

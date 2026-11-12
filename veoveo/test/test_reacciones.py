@@ -3,7 +3,7 @@ import os
 import pytest
 import yaml
 
-from veoveo.core.frases import MOMENTOS, BancoError, BancoFrases, load_banco
+from veoveo.core.frases import MOMENTOS, BancoError, BancoFrases, Guion, load_banco, load_frases
 from veoveo.core.reacciones import FiltroReacciones, Reacciones
 
 CONFIG = os.path.join(os.path.dirname(__file__), '..', 'config')
@@ -40,18 +40,28 @@ def test_frases_que_dan_pistas_se_descartan(filtro, texto, motivo):
     assert not ok and motivo in por
 
 
-def test_todas_las_frases_del_banco_pasan_el_filtro(filtro):
+def test_todas_las_frases_del_guion_y_del_banco_pasan_el_filtro(filtro):
     with open(os.path.join(CONFIG, 'frases.yaml'), encoding='utf-8') as f:
         frases = yaml.safe_load(f)
-    for momento, lista in frases.items():
+    assert set(frases) == {'guion', 'banco'}
+    revisadas = 0
+    for momento, frase in frases['guion'].items():
+        assert filtro.revisar(frase.format(seat=7)) == (True, None), ('guion', momento, frase)
+        revisadas += 1
+    for momento, lista in frases['banco'].items():
         for frase in lista:
-            assert filtro.revisar(frase.format(seat=7)) == (True, None), (momento, frase)
+            assert filtro.revisar(frase.format(seat=7)) == (True, None), ('banco', momento, frase)
+            revisadas += 1
+    assert revisadas >= 2 * len(MOMENTOS)
 
 
 # --- Banco --------------------------------------------------------------------
 
-def test_banco_real_tiene_todos_los_momentos_y_varias_frases():
-    b = load_banco(os.path.join(CONFIG, 'frases.yaml'), semilla=3)
+def test_frases_reales_guion_fijo_y_banco_con_varias():
+    guion, b = load_frases(os.path.join(CONFIG, 'frases.yaml'), semilla=3)
+    assert set(guion.frases) == set(MOMENTOS)
+    assert all(isinstance(t, str) for t in guion.frases.values())
+    assert load_banco(os.path.join(CONFIG, 'frases.yaml'), 3).frases == b.frases
     for m in MOMENTOS:
         assert len(b.frases[m]) >= 2, m
     texto, _ = b.elegir('anuncio', seat=12)
@@ -91,3 +101,19 @@ def test_reaccion_del_llm_filtrada_cae_al_banco(filtro, banco):
 def test_sin_llm_sale_del_banco(filtro, banco):
     r = Reacciones(filtro, banco).para('anuncio', seat=4)
     assert (r['fuente'], r['filtrada'], r['texto']) == ('banco', False, 'frase de anuncio 4')
+
+
+def test_guion_incompleto_o_con_listas_falla():
+    with pytest.raises(BancoError, match='pensando'):
+        Guion({m: 'x' for m in MOMENTOS if m != 'pensando'})
+    with pytest.raises(BancoError):
+        Guion({m: ['x'] for m in MOMENTOS})
+
+
+def test_en_guion_la_frase_es_fija_y_se_ignora_el_llm(filtro, banco):
+    g = Guion({m: f'fija {m}' + (' {seat}' if m == 'anuncio' else '') for m in MOMENTOS})
+    r = Reacciones(filtro, banco, g)
+    assert r.para('fallo', '¡Casi! Sigan.', modo='G') == {
+        'texto': 'fija fallo', 'fuente': 'guion', 'filtrada': False, 'momento': 'fallo'}
+    assert r.para('anuncio', modo='G', seat=9)['texto'] == 'fija anuncio 9'
+    assert [r.para('acierto', modo='G')['texto'] for _ in range(5)] == ['fija acierto'] * 5

@@ -6,6 +6,6 @@ string target_id       # vacío = solo detectar; con valor = generar pistas de e
 ---
 bool ok
 string detections_json # [{"id", "visible", "box_2d"}]
-string clues_json      # {"color", "forma_material"}
+string clues_json      # {"rasgos", "pista", "modelo", "version_prompt"}
 string error
 # [/lp]

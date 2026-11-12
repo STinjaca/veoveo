@@ -27,24 +27,39 @@ class VisionProvider(ABC):
     def detect(self, zone: str, frame: Any, catalog: Catalog) -> list:
         """Detección en conjunto cerrado: una Detection por objeto del catálogo."""
 
+    modelo: str = ''
+    version_prompt: str = ''
+
     @abstractmethod
     def clues(self, target_id: str, zone: str, frame: Any,
               box_2d: Optional[list], catalog: Catalog) -> dict:
-        """Pistas de visión del objeto: {"color": ..., "forma_material": ...}."""
+        """Descripción y pista 1 del objeto (condición LLM):
+        {"rasgos": [...], "pista": "..."}."""
 # [/lp]
 
 
 class MockVisionProvider(VisionProvider):
-    """Lee detecciones y pistas de config/mock_vision.yaml. Ignora el frame."""
+    """Lee detecciones y descripciones de config/mock_vision.yaml. Ignora el frame.
 
-    def __init__(self, path=None, data: Optional[dict] = None):
+    `falla` inyecta fallas para pruebas: '' (ninguna), 'error' (lanza ConnectionError)
+    o 'pista_con_nombre' (la pista 1 nombra un objeto, para probar el filtro).
+    """
+
+    modelo = 'mock'
+
+    def __init__(self, path=None, data: Optional[dict] = None, version_prompt: str = 'mock',
+                 falla: str = ''):
         if data is None:
             with open(path, encoding='utf-8') as f:
                 data = yaml.safe_load(f) or {}
         self._zonas = data.get('zonas') or {}
         self._pistas = data.get('pistas') or {}
+        self.version_prompt = version_prompt
+        self.falla = falla
 
     def detect(self, zone, frame, catalog):
+        if self.falla == 'error':
+            raise ConnectionError('falla simulada de la visión')
         seen = {d['id']: d.get('box_2d') for d in self._zonas.get(zone) or []}
         return [
             Detection(id=obj_id, visible=obj_id in seen, box_2d=seen.get(obj_id))
@@ -52,8 +67,14 @@ class MockVisionProvider(VisionProvider):
         ]
 
     def clues(self, target_id, zone, frame, box_2d, catalog):
-        if target_id in self._pistas:
-            p = self._pistas[target_id]
-            return {'color': p['color'], 'forma_material': p['forma_material']}
+        if self.falla == 'error':
+            raise ConnectionError('falla simulada de la visión')
         obj = catalog.get(target_id)
-        return {'color': obj.color, 'forma_material': obj.forma_material}
+        p = self._pistas.get(target_id) or {}
+        rasgos = list(p.get('rasgos') or [v for a, v in obj.atributos().items() if a != 'uso'])
+        pista = p.get('pista') or f'Tiene algo {rasgos[0]}.'
+        if self.falla == 'pista_con_nombre':
+            otro = next(o for o in catalog.objects if o.id != target_id)
+            pista = f'Se parece a {otro.nombre}.'
+        return {'rasgos': rasgos[:5], 'pista': pista,
+                'modelo': self.modelo, 'version_prompt': self.version_prompt}

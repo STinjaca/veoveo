@@ -19,7 +19,7 @@ import re
 from pathlib import Path
 from typing import Optional
 
-COMUNES = ('ts', 'sesion', 'ronda', 'condicion', 'estado', 'tipo')
+COMUNES = ('ts', 'sesion', 'curso', 'ronda', 'condicion', 'estado', 'tipo')
 
 # Tipos de la tabla de docs/diseno.md § Registro de datos.
 TIPOS = frozenset({

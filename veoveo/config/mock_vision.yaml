@@ -16,9 +16,11 @@ zonas:
     - {id: reloj_despertador, box_2d: [440, 300, 570, 430]}
     - {id: zapato, box_2d: [560, 500, 680, 760]}
     - {id: jarra, box_2d: [360, 800, 600, 950]}
-# Pistas que "generaría" la visión (condición V). Sin entrada, se usa la ficha.
+# Descripción y pista 1 que "generaría" la visión (condición LLM): hasta 5 rasgos y una
+# pista de máximo 8 palabras. Sin entrada: rasgos de la ficha y una pista simple.
 pistas:
-  taza: {color: morado oscuro, forma_material: con asa}
-  gorra: {color: oscura, forma_material: con visera}
-  pelota: {color: azul claro, forma_material: como una bola}   # nombra un objeto: se filtra
-  dado: {color: blanco, forma_material: con puntos negros}
+  taza: {rasgos: [roja, de plástico, con oreja, pequeña], pista: "Es pequeña y brillante."}
+  gorra: {rasgos: [café, de tela, con visera], pista: "Se usa sobre algo redondeado."}
+  dado: {rasgos: [blanco, de espuma, con puntos], pista: "Tiene muchos puntitos negros."}
+  pelota: {rasgos: [roja, de caucho, redonda], pista: "Rebota mucho."}
+  olla: {rasgos: [plateada, de metal, con dos asas], pista: "Brilla y tiene dos asas."}

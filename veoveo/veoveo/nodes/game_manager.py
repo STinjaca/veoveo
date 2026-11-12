@@ -11,25 +11,32 @@ planes y llamadas de servicio; el resultado entra a la FSM con `barrido_listo`.
 """
 
 import datetime
+import functools
 import json
+import queue
 import random
+import threading
 import time
 from pathlib import Path
 
 import rclpy
 import yaml
 from ament_index_python.packages import get_package_share_directory
+from rclpy.callback_groups import MutuallyExclusiveCallbackGroup
+from rclpy.executors import MultiThreadedExecutor
 from rclpy.node import Node
 from rclpy.qos import DurabilityPolicy, QoSProfile, ReliabilityPolicy
 from std_msgs.msg import String
 from veoveo_interfaces.srv import Detect
 
 from veoveo.core.catalog import load_catalog
-from veoveo.core.frases import load_banco
+from veoveo.core.clue_llm import GeneradorPista2
+from veoveo.core.frases import load_frases
 from veoveo.core.reacciones import FiltroReacciones, Reacciones
 from veoveo.core.fsm import (AbrirTurno, Alerta, Barrer, CerrarTurno, Evento, FsmConfig,
-                             PedirPistas, Plan, SessionFSM)
+                             GenerarPista2, Juzgar, PedirPistas, Plan, SessionFSM)
 from veoveo.core.judge import Judge
+from veoveo.core.latencia import MedidorLatencia
 from veoveo.core.plans import PlanBuilder
 from veoveo.core.providers import load_session, make_providers
 from veoveo.core.vision import Detection
@@ -46,6 +53,16 @@ def dumps(obj) -> String:
     return String(data=json.dumps(obj, ensure_ascii=False))
 
 
+def con_lock(metodo):
+    """Toda entrada a la máquina de estados va bajo el lock del nodo: los callbacks
+    corren en varios hilos (MultiThreadedExecutor)."""
+    @functools.wraps(metodo)
+    def envoltura(self, *args, **kwargs):
+        with self._lock:
+            return metodo(self, *args, **kwargs)
+    return envoltura
+
+
 class GameManager(Node):
 
     def __init__(self):
@@ -58,6 +75,7 @@ class GameManager(Node):
         self.declare_parameter('detect_timeout_s', 10.0)
         # Solo con modelos.provider: mock: inyecta fallas del LLM en pruebas ('' | 'error' | 'lento').
         self.declare_parameter('mock_llm_falla', '')
+        self.declare_parameter('mock_clue_falla', '')   # '' | 'error' | 'lento' | 'pista_con_letra'
         self.declare_parameter('semilla_frases', -1)   # -1 = al azar; queda en el registro
 
         cfg_dir = self.get_parameter('config_dir').value or str(
@@ -77,16 +95,19 @@ class GameManager(Node):
         zonas_objetos = {i: o.get('zona') for i, o in (calibration.get('objetos') or {}).items()}
 
         self.providers = providers
+        self.pista2 = GeneradorPista2(providers.clue_llm, timeout_s=llm_timeout)
         judge = Judge(catalog, providers.judge_llm, umbral_similitud=umbral,
                       llm_timeout_s=llm_timeout)
         semilla_frases = self.get_parameter('semilla_frases').value
-        banco = load_banco(cfg_dir / 'frases.yaml', None if semilla_frases < 0 else semilla_frases)
+        guion, banco = load_frases(cfg_dir / 'frases.yaml',
+                                   None if semilla_frases < 0 else semilla_frases)
         self.semilla_frases = banco.semilla
-        reacciones = Reacciones(FiltroReacciones(catalog), banco)
+        reacciones = Reacciones(FiltroReacciones(catalog), banco, guion)
         self.fsm = SessionFSM(catalog, judge, FsmConfig.from_session(session),
                               clock=time.monotonic, rng=rng, zonas_objetos=zonas_objetos,
                               reacciones=reacciones)
         self._aplicar_falla_mock(self.get_parameter('mock_llm_falla').value)
+        self._aplicar_falla_mock(self.get_parameter('mock_clue_falla').value, 'clue_llm')
         self.add_on_set_parameters_callback(self._on_set_parameters)
         self.catalog = catalog
         self.cal = calibration
@@ -103,7 +124,19 @@ class GameManager(Node):
         self.create_subscription(String, '/veoveo/asr', self._on_asr, 10)
         self.create_subscription(String, '/veoveo/mic_event', self._on_mic_event, 10)
         self.create_subscription(String, '/veoveo/control', self._on_control, 10)
+        self.create_subscription(String, '/veoveo/plan_progress', self._on_plan_progress, 10)
+        self.latencia = MedidorLatencia(time.monotonic)
         self.cli_detect = self.create_client(Detect, '/veoveo/detect')
+
+        # [lp:gm-hilos]
+        # El juicio y la pista 2 llaman a la red: corren en un callback group propio,
+        # como una cola de trabajos, mientras el tick y los demás mensajes siguen en
+        # otros hilos del MultiThreadedExecutor. La máquina de estados se toca bajo lock.
+        self._lock = threading.RLock()
+        self._cg_lento = MutuallyExclusiveCallbackGroup()
+        self._trabajos = queue.Queue()
+        self.create_timer(0.02, self._on_trabajos, callback_group=self._cg_lento)
+        # [/lp]
 
         self._barrido = None
         self._barrido_seq = 0
@@ -130,20 +163,21 @@ class GameManager(Node):
                 f'{path.name} no está calibrado (calibrado: false): poses y puntos de ejemplo.')
         return cal
 
-    def _aplicar_falla_mock(self, falla: str):
+    def _aplicar_falla_mock(self, falla: str, cual: str = 'judge_llm'):
         if self.providers.nombre != 'mock':
             return False
-        self.providers.judge_llm.falla = falla or ''
+        getattr(self.providers, cual).falla = falla or ''
         if falla:
-            self.get_logger().warning(f'mock_llm_falla={falla!r}: el LLM simulado está fallando')
+            self.get_logger().warning(f'{cual}: falla simulada {falla!r}')
         return True
 
     def _on_set_parameters(self, params):
         from rcl_interfaces.msg import SetParametersResult
         for p in params:
-            if p.name == 'mock_llm_falla' and not self._aplicar_falla_mock(p.value):
+            cual = {'mock_llm_falla': 'judge_llm', 'mock_clue_falla': 'clue_llm'}.get(p.name)
+            if cual and not self._aplicar_falla_mock(p.value, cual):
                 return SetParametersResult(successful=False,
-                                           reason='mock_llm_falla solo aplica con provider mock')
+                                           reason=f'{p.name} solo aplica con provider mock')
         return SetParametersResult(successful=True)
 
     # [lp:preflight]
@@ -173,6 +207,7 @@ class GameManager(Node):
             self._run(self._preflight())
         self._run(self.fsm.start())
 
+    @con_lock
     def _autostart(self):
         self._start_timer.cancel()
         self._iniciar_sesion()
@@ -188,6 +223,7 @@ class GameManager(Node):
         for e in efectos:
             if isinstance(e, Plan):
                 self.pub_plan.publish(dumps(self.plans.build(e)))
+                self.latencia.plan_publicado(e.plan_id)
             elif isinstance(e, Evento):
                 self._publicar_evento(e.datos)
             elif isinstance(e, AbrirTurno):
@@ -199,6 +235,10 @@ class GameManager(Node):
                 self._iniciar_barrido(e)
             elif isinstance(e, PedirPistas):
                 self._pedir_pistas(e)
+            elif isinstance(e, GenerarPista2):
+                self._trabajos.put(e)
+            elif isinstance(e, Juzgar):
+                self._trabajos.put(e)
             elif isinstance(e, Alerta):
                 self.get_logger().warning(e.mensaje)
                 self._publicar_evento(self.fsm.evento('alerta', mensaje=e.mensaje).datos)
@@ -256,6 +296,7 @@ class GameManager(Node):
         fut = self.cli_detect.call_async(req)
         fut.add_done_callback(lambda f, z=zona, seq=self._barrido_seq: self._on_detect(f, z, seq))
 
+    @con_lock
     def _on_detect(self, fut, zona: str, seq: int):
         b = self._barrido
         if b is None or seq != self._barrido_seq or zona not in b['pendientes']:
@@ -287,9 +328,34 @@ class GameManager(Node):
             self._run(self.fsm.pistas_listas(None, error='servicio /veoveo/detect no disponible'))
             return
         req = Detect.Request(zone=e.zona or '', catalog_ids=self.catalog.ids, target_id=e.objeto)
-        self.cli_detect.call_async(req).add_done_callback(self._on_pistas)
+        t0 = time.monotonic()
+        self.cli_detect.call_async(req).add_done_callback(
+            lambda f: self._on_pistas(f, round((time.monotonic() - t0) * 1000)))
 
-    def _on_pistas(self, fut):
+    # [lp:gm-trabajos]
+    def _on_trabajos(self):
+        """Trabajo lento, fuera del lock: llamar al juez o a ClueLLM (cada uno con su
+        tiempo límite). Solo el resultado entra a la máquina de estados, bajo lock."""
+        while True:
+            try:
+                e = self._trabajos.get_nowait()
+            except queue.Empty:
+                return
+            if isinstance(e, Juzgar):
+                juicio = self.fsm.judge.judge(e.texto, e.objeto)
+                with self._lock:
+                    efectos = self.fsm.juicio_listo(e.turn_id, juicio)
+                    if efectos:
+                        self.latencia.juzgado(e.turn_id)
+                    self._run(efectos)
+            elif isinstance(e, GenerarPista2):
+                r = self.pista2.generar(e.objeto, e.rasgos, e.pista1, e.intentos_fallidos)
+                with self._lock:
+                    self._run(self.fsm.pista2_lista(e.token, r.texto, r.info))
+    # [/lp]
+
+    @con_lock
+    def _on_pistas(self, fut, ms=None):
         clues = error = None
         try:
             resp = fut.result()
@@ -301,7 +367,7 @@ class GameManager(Node):
             error = str(e)
         if error:
             self.get_logger().warning(f'Pistas de visión fallaron: {error}')
-        self._run(self.fsm.pistas_listas(clues, error=error))
+        self._run(self.fsm.pistas_listas(clues, error=error, ms=ms))
 
     # ------------------------------------------------------------ entradas
 
@@ -315,6 +381,7 @@ class GameManager(Node):
             self.get_logger().warning(f'{topic}: JSON inválido ({e}): {msg.data[:200]}')
             return None
 
+    @con_lock
     def _on_plan_done(self, msg: String):
         d = self._json(msg, '/veoveo/plan_done')
         if not d:
@@ -325,20 +392,32 @@ class GameManager(Node):
             return
         self._run(self.fsm.plan_done(pid, bool(d.get('ok', True))))
 
+    @con_lock
     def _on_asr(self, msg: String):
         d = self._json(msg, '/veoveo/asr')
         if d:
-            self._run(self.fsm.asr(d.get('turn_id'), str(d.get('text', '')),
-                                   t_unmute=d.get('t_unmute'), t_mute=d.get('t_mute'),
-                                   stt_ms=d.get('stt_ms')))
+            self._run(self.fsm.asr_recibida(d.get('turn_id'), str(d.get('text', '')),
+                                            t_unmute=d.get('t_unmute'), t_mute=d.get('t_mute'),
+                                            stt_ms=d.get('stt_ms')))
 
+    @con_lock
     def _on_mic_event(self, msg: String):
         d = self._json(msg, '/veoveo/mic_event')
         if d and d.get('evento') == 'unmute':
             self._run(self.fsm.unmute(d.get('turn_id')))
         elif d and d.get('evento') == 'mute':
+            self.latencia.mute(d.get('turn_id'))
             self._run(self.fsm.mute(d.get('turn_id')))
 
+    @con_lock
+    def _on_plan_progress(self, msg: String):
+        d = self._json(msg, '/veoveo/plan_progress')
+        if d and d.get('evento') == 'habla_inicio':
+            ev = self.latencia.habla_inicio(d.get('plan_id'))
+            if ev:
+                self._publicar_evento(self.fsm.evento('latencia', **ev).datos)
+
+    @con_lock
     def _on_control(self, msg: String):
         d = self._json(msg, '/veoveo/control')
         if d and d.get('cmd'):
@@ -346,6 +425,7 @@ class GameManager(Node):
                 self._run(self._preflight())
             self._run(self.fsm.control(str(d['cmd']), d.get('args') or {}))
 
+    @con_lock
     def _on_tick(self):
         efectos = self.fsm.tick()
         b = self._barrido
@@ -368,8 +448,10 @@ class GameManager(Node):
 def main(args=None):
     rclpy.init(args=args)
     node = GameManager()
+    executor = MultiThreadedExecutor(num_threads=4)
+    executor.add_node(node)
     try:
-        rclpy.spin(node)
+        executor.spin()
     except KeyboardInterrupt:
         pass
     finally:
