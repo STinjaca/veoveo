@@ -4,13 +4,19 @@
 
 La sesión se inicia con {cmd: start} en /veoveo/control (o autostart:=true en pruebas):
     ros2 topic pub --once /veoveo/control std_msgs/msg/String "{data: '{\"cmd\": \"start\"}'}"
+
+Con bridge:=true también arranca rosbridge (puerto 9090 en el contenedor) para la consola
+y el mic_client: `make juego-consola` lo publica en el Mac.
 """
 
 from launch import LaunchDescription
-from launch.actions import DeclareLaunchArgument
-from launch.substitutions import LaunchConfiguration
+from launch.actions import DeclareLaunchArgument, IncludeLaunchDescription
+from launch.conditions import IfCondition
+from launch.launch_description_sources import AnyLaunchDescriptionSource
+from launch.substitutions import LaunchConfiguration, PathJoinSubstitution
 from launch_ros.actions import Node
 from launch_ros.parameter_descriptions import ParameterValue
+from launch_ros.substitutions import FindPackageShare
 
 
 def generate_launch_description():
@@ -29,6 +35,13 @@ def generate_launch_description():
         DeclareLaunchArgument('autostart_delay_s', default_value='1.0'),
         DeclareLaunchArgument('logs_dir', default_value='',
                               description='Vacío = $VEOVEO_LOGS_DIR o logs/'),
+        DeclareLaunchArgument('bridge', default_value='false',
+                              description='true = también rosbridge (consola y mic_client)'),
+        IncludeLaunchDescription(
+            AnyLaunchDescriptionSource(PathJoinSubstitution(
+                [FindPackageShare('rosbridge_server'), 'launch',
+                 'rosbridge_websocket_launch.xml'])),
+            condition=IfCondition(LaunchConfiguration('bridge'))),
         Node(package='veoveo', executable='event_logger', name='event_logger', output='screen',
              parameters=[{'logs_dir': LaunchConfiguration('logs_dir')}]),
         Node(package='veoveo', executable='vision_node', name='vision_node', output='screen',
