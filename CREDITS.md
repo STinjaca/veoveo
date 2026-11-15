@@ -43,10 +43,18 @@ Por eso el repo de donde se copia un archivo no dice quién lo escribió. El cr�
 ## Dependencias (no se copian)
 
 - SinfonIA: `naoqi_bringup2_SinfonIA` y los paquetes `naoqi_*` se usan como dependencias del workspace ROS 2.
+- `rosbridge_server` y `rosapi` (RobotWebTools): dependencias del workspace ROS 2, ya instaladas en la imagen.
+- `playwright-core` (Microsoft, Apache-2.0): dependencia de desarrollo de la prueba de cierre de la consola, instalada con `npm ci` en `host/console/node_modules/` (ignorado por git).
+
+## Bibliotecas de terceros incluidas
+
+| Archivo aquí | Biblioteca y autores | Licencia | Origen | Cambios hechos aquí |
+|---|---|---|---|---|
+| `host/console/vendor/roslib.min.js` | roslibjs 1.4.1, RobotWebTools (copyright de Worcester Polytechnic Institute, Robert Bosch LLC y Yujin Robot), https://github.com/RobotWebTools/roslibjs | BSD; texto completo en `host/console/vendor/LICENSE-roslib.txt` | Paquete npm `roslib@1.4.1`, archivo `build/roslib.min.js` (SHA-256 `3c510df2bc04be9d5b07efafb01eb5f473d8a5092d93292351a715ca60daf9d6`) | Ninguno en el código: solo se agregó una primera línea de comentario con el origen y la licencia. Se incluye en el repo para que la consola funcione sin internet en el salón |
 
 ## Archivos copiados o adaptados
 
-Todavía no se ha copiado ningún archivo. Cada archivo copiado o adaptado se registra aquí y conserva en su cabecera los créditos originales, más el proyecto de origen, los autores, la URL del repo, el commit, la ruta original y qué se cambió.
+Todavía no se ha copiado ningún archivo de Peña ni de Murillo. Cada archivo copiado o adaptado se registra aquí y conserva en su cabecera los créditos originales, más el proyecto de origen, los autores, la URL del repo, el commit, la ruta original y qué se cambió.
 
 | Archivo aquí | Autor(es) y aporte de cada uno | Repo | Commit | Ruta de origen | Cambios hechos aquí |
 |---|---|---|---|---|---|

@@ -35,10 +35,11 @@ INCLUDE = re.compile(r'^<<<(?P<path>[^#<>]+)#(?P<name>[^<>]+)>>>\s*$')
 OPEN = re.compile(r'^\s*(?:#|//)\s*\[lp:(?P<name>[A-Za-z0-9_.-]+)\]\s*$')
 CLOSE = re.compile(r'^\s*(?:#|//)\s*\[/lp\]\s*$')
 
-SCAN_SUFFIXES = {'.py', '.srv', '.msg', '.yaml', '.yml', '.sh', '.js', '.cmake', '.txt'}
-SKIP_DIRS = {'.git', 'build', 'install', 'log', 'logs', '__pycache__', '.pytest_cache'}
+SCAN_SUFFIXES = {'.py', '.srv', '.msg', '.yaml', '.yml', '.sh', '.js', '.mjs', '.cmake', '.txt'}
+SKIP_DIRS = {'.git', 'build', 'install', 'log', 'logs', '__pycache__', '.pytest_cache',
+             'node_modules', 'vendor'}
 LANGS = {'.py': 'python', '.yaml': 'yaml', '.yml': 'yaml', '.sh': 'bash',
-         '.js': 'javascript', '.cmake': 'cmake', '.txt': 'cmake'}
+         '.js': 'javascript', '.mjs': 'javascript', '.cmake': 'cmake', '.txt': 'cmake'}
 
 TITLE = 'Veo veo con NAO V6: documentación del código'
 

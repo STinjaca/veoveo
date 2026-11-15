@@ -1,0 +1,159 @@
+:root {
+  --fondo: #f6f5f2;
+  --tarjeta: #ffffff;
+  --texto: #1d1d1b;
+  --suave: #5f5e5a;
+  --borde: #d9d7d0;
+  --primario: #1f5fbf;
+  --primario-texto: #ffffff;
+  --peligro: #b3261e;
+  --ok: #1e7a3c;
+  --mal: #b3261e;
+  --aviso: #8a5a00;
+  --aviso-fondo: #fff3d6;
+  color-scheme: light;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --fondo: #151514;
+    --tarjeta: #1f1f1d;
+    --texto: #ecebe6;
+    --suave: #a9a79f;
+    --borde: #3a3936;
+    --primario: #6ea0ff;
+    --primario-texto: #0b1424;
+    --peligro: #ff8a80;
+    --ok: #6fd18f;
+    --mal: #ff8a80;
+    --aviso: #ffd27a;
+    --aviso-fondo: #3a2e12;
+    color-scheme: dark;
+  }
+}
+
+* { box-sizing: border-box; }
+
+body {
+  margin: 0;
+  background: var(--fondo);
+  color: var(--texto);
+  font: 16px/1.4 system-ui, -apple-system, "Segoe UI", sans-serif;
+}
+
+.barra {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 16px;
+  align-items: center;
+  justify-content: space-between;
+  padding: 12px 16px;
+  border-bottom: 1px solid var(--borde);
+  background: var(--tarjeta);
+}
+
+h1 { margin: 0; font-size: 1.25rem; }
+h2 { margin: 0 0 8px; font-size: 1.05rem; }
+h3 { margin: 16px 0 6px; font-size: 0.95rem; }
+
+#titulo-vista { color: var(--suave); font-weight: 400; }
+
+.indicadores { display: flex; gap: 8px; flex-wrap: wrap; }
+
+.indicador {
+  padding: 2px 10px;
+  border-radius: 999px;
+  border: 1px solid var(--borde);
+  font-size: 0.85rem;
+}
+.indicador[data-ok="true"] { color: var(--ok); border-color: var(--ok); }
+.indicador[data-ok="false"] { color: var(--mal); border-color: var(--mal); }
+
+main { padding: 16px; max-width: 1200px; margin: 0 auto; }
+
+.tarjeta {
+  background: var(--tarjeta);
+  border: 1px solid var(--borde);
+  border-radius: 10px;
+  padding: 14px 16px;
+}
+
+.columnas {
+  display: grid;
+  gap: 16px;
+  grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
+}
+.ancha { grid-column: 1 / -1; }
+
+.estado {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(130px, 1fr));
+  gap: 8px 16px;
+  margin: 0 0 12px;
+}
+.estado dt { color: var(--suave); font-size: 0.8rem; }
+.estado dd { margin: 0; font-size: 1.15rem; font-weight: 600; }
+.estado dd.grande { font-size: 2.5rem; line-height: 1.1; }
+
+#vista-tallerista .estado dd { font-size: 1.5rem; }
+#vista-tallerista .estado dd.grande { font-size: 4rem; }
+
+.botones { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
+
+button, .boton {
+  min-height: 44px;
+  padding: 8px 14px;
+  border-radius: 8px;
+  border: 1px solid var(--borde);
+  background: var(--fondo);
+  color: var(--texto);
+  font: inherit;
+  text-decoration: none;
+  cursor: pointer;
+}
+button.primario, .boton { background: var(--primario); color: var(--primario-texto); border-color: var(--primario); }
+button.peligro { color: var(--peligro); border-color: var(--peligro); }
+button.confirmar { background: var(--peligro); color: var(--fondo); border-color: var(--peligro); }
+button:disabled { opacity: 0.4; cursor: not-allowed; }
+
+#vista-tallerista button { min-height: 64px; font-size: 1.1rem; flex: 1 1 160px; }
+
+.aviso {
+  margin-bottom: 12px;
+  padding: 10px 14px;
+  border-radius: 8px;
+  background: var(--aviso-fondo);
+  color: var(--aviso);
+  font-weight: 700;
+  text-align: center;
+}
+
+.lista { margin: 0; padding-left: 20px; }
+.lista li { margin: 6px 0; }
+.lista li .meta { color: var(--suave); font-size: 0.85rem; }
+.lista li button { min-height: 32px; padding: 2px 10px; margin-left: 8px; }
+
+.nota { color: var(--suave); font-size: 0.85rem; }
+
+.fila { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 4px; }
+.fila input {
+  flex: 1 1 200px;
+  min-height: 44px;
+  padding: 8px 10px;
+  border-radius: 8px;
+  border: 1px solid var(--borde);
+  background: var(--fondo);
+  color: var(--texto);
+  font: inherit;
+}
+
+.puestos {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(52px, 1fr));
+  gap: 6px;
+}
+.puestos button { min-height: 44px; padding: 4px; }
+.puestos button[data-sin-registro="true"] { text-decoration: line-through; color: var(--suave); }
+.puestos button[data-actual="true"] { outline: 3px solid var(--primario); }
+
+[hidden] { display: none !important; }

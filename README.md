@@ -20,6 +20,8 @@ veoveo/                 # paquete ROS 2 (ament_python)
   config/               # session.yaml, mock_vision.yaml, local.example.yaml
   test/
 veoveo_interfaces/      # paquete ROS 2 (ament_cmake): srv/Detect.srv
+host/console/           # consola web del tallerista y del operador (HTML + roslibjs)
+scripts/                # pruebas de cierre de cada fase
 docs/
   diseno.md             # diseño del sistema
   lp/                   # documentación literate programming (make lp)
@@ -27,32 +29,35 @@ docs/
 
 ## Estado
 
-En desarrollo. Las sesiones de estudio completas, en guion inteligente y en LLM, corren sin robot ni red, con proveedores mock, y su registro queda en JSONL. Faltan el proveedor Gemini, el renderer real, el micrófono y la consola. El plan por fases está en `CLAUDE.md`.
+En desarrollo. Las sesiones de estudio completas, en guion inteligente y en LLM, corren sin robot ni red, con proveedores mock, y su registro queda en JSONL. La consola web del tallerista y del operador funciona contra ese juego. Faltan el proveedor Gemini, el renderer real y el micrófono. El plan por fases está en `CLAUDE.md`.
 
 ## Tests
 
-La lógica de `veoveo/core/` es Python puro y se prueba sin ROS:
+La lógica de `veoveo/core/` es Python puro y se prueba sin ROS; la de la consola, con Node.js (>= 22):
 
 ```bash
 python3 -m pip install pytest pyyaml
-make test
+make test        # pytest y node --test
 ```
 
 Con ROS 2 (Jazzy), en un entorno Docker aislado (necesita la imagen `sinfonia-ros2:jazzy`, construida con el Dockerfile del workspace):
 
 ```bash
-make test        # pytest en el host
+make test        # pytest y tests de la consola en el host
 make ros-build   # colcon build en el contenedor
 make ros-test    # colcon build + test en el contenedor
 make ros-shell   # shell en el contenedor
 make ros-clean   # borra solo contenedores, red y volúmenes veoveo_*
 make cierre-fase4  # sesión completa sin robot (9 rondas) y verificación de eventos
 make cierre-fase7a # la misma sesión, verificando el JSONL del event_logger
+make cierre-fase6  # la consola en Chrome sin ventana contra el juego (necesita Node y Chrome)
 ```
+
+Para jugar con la consola: `make juego-consola` (juego sin robot + rosbridge, puerto `BRIDGE_PORT`, 9090 por defecto) y, en otra terminal, `make consola`, que sirve la página e imprime las direcciones de las dos vistas. También se puede abrir `host/console/index.html?vista=operador&ws=ws://localhost:9090` directamente en el navegador.
 
 Para jugar a mano sin robot: `make ros-shell` y, dentro, `ros2 launch veoveo juego_sin_robot.launch.py` (event_logger, game_manager, vision_node mock y fake_renderer; los eventos quedan en `logs/<sesion>.jsonl`), y se inicia la sesión con `ros2 topic pub --once /veoveo/control std_msgs/msg/String "{data: '{\"cmd\": \"start\"}'}"`.
 
-El entorno usa un proyecto compose propio (`docker/compose.yaml`, `name: veoveo`), volúmenes `veoveo_build`, `veoveo_install` y `veoveo_log`, un `ROS_DOMAIN_ID` propio (17 por defecto) y ningún puerto publicado. Nunca toca contenedores, volúmenes ni el `build/`, `install/` y `log/` de otros proyectos. rosbridge se publica aparte con `make ros-bridge`.
+El entorno usa un proyecto compose propio (`docker/compose.yaml`, `name: veoveo`), volúmenes `veoveo_build`, `veoveo_install` y `veoveo_log`, un `ROS_DOMAIN_ID` propio (17 por defecto) y ningún puerto publicado salvo el de rosbridge cuando se pide. Nunca toca contenedores, volúmenes ni el `build/`, `install/` y `log/` de otros proyectos. rosbridge se publica con `make ros-bridge` (solo el puente) o `make juego-consola` (juego y puente); si el 9090 está ocupado, usa `BRIDGE_PORT=<puerto>`.
 
 ## Configuración y secretos
 

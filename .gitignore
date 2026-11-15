@@ -19,6 +19,9 @@ build/
 install/
 log/
 
+# Node (consola)
+node_modules/
+
 # Literate programming
 docs/lp/build/
 

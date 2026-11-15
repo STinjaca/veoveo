@@ -114,9 +114,9 @@ veoveo/                    # ament_python
 veoveo_interfaces/         # ament_cmake, srv/Detect.srv
 host/
   mic_client/              # roslibpy + sounddevice + whisper
-  console/                 # HTML estático + roslibjs
+  console/                 # HTML estático + roslibjs (vendor/), logica.js probada con node --test
 docker/compose.yaml        # entorno de desarrollo aislado (proyecto compose `veoveo`)
-scripts/                   # pruebas de cierre (cierre_fase4.py)
+scripts/                   # pruebas de cierre (cierre_fase4.py, cierre_fase7a.py, cierre_fase6.mjs)
 docs/diseno.md
 docs/lp/                   # literate programming: 00-intro.md, fase-<n>.md, build_lp.py
 ```
@@ -129,6 +129,7 @@ docs/lp/                   # literate programming: 00-intro.md, fase-<n>.md, bui
 - Todo junto: `ros2 launch veoveo juego_sin_robot.launch.py` (args `speed`, `seed`, `autostart`). La sesión se inicia con `{cmd: start}` en `/veoveo/control`; `autostart:=true` es solo para pruebas. Los avisos de unmute van a `/veoveo/mic_event` y la confirmación del retiro es `{cmd: retirado}` en `/veoveo/control`.
 - Prueba de cierre de la fase 4, reproducible: `make cierre-fase4` (`scripts/cierre_fase4.py`).
 - Registro: `event_logger` escribe `logs/<sesion>.jsonl` (en el contenedor, `logs/` del repo). Prueba de cierre de la fase 7a: `make cierre-fase7a`.
+- Consola: `make juego-consola` (juego + rosbridge en un contenedor, `bridge:=true`) y `make consola` (sirve `host/console/` e imprime las direcciones de `?vista=tallerista` y `?vista=operador`). Prueba de cierre de la fase 6: `make cierre-fase6` (Node >= 22 y Chrome en el host; playwright-core se instala con `npm ci` en `host/console/`).
 
 ## Entorno de desarrollo aislado
 
@@ -139,9 +140,9 @@ En esta máquina corren otros proyectos ROS 2 (por ejemplo `double3_ros2`). El d
 - Red: bridge propia del proyecto, sin `network_mode`, igual que el compose de `robotica-social`, que tampoco lo define.
 - Dominio DDS propio: `ROS_DOMAIN_ID=${VEOVEO_ROS_DOMAIN_ID:-17}`. `robotica-social` usa 0 y `double3_ros2` usa 42. Se cambia en `.env` (ver `.env.example`).
 - Hora local: `TZ=America/Bogota` en el compose, así que los `ts` de los eventos salen con offset `-05:00`.
-- Sin puertos publicados. rosbridge se publica solo con `make ros-bridge` (9090 por defecto, `BRIDGE_PORT=…` para otro), que falla con un mensaje claro si el puerto está ocupado.
+- Sin puertos publicados. rosbridge se publica solo con `make ros-bridge` o `make juego-consola` (9090 por defecto, `BRIDGE_PORT=…` para otro), que fallan con un mensaje claro si el puerto está ocupado. En este Mac, `double3_ros2` ocupa el 9090 y el 8080: usa otro puerto, no lo detengas. `make cierre-fase6` usa el 9097 (`CIERRE6_PORT`) y un contenedor propio, `veoveo-cierre-fase6`.
 - Siempre por el Makefile, que usa `docker compose -p veoveo run --rm`:
-  - `make test`: pytest en el host (rápido, sin ROS).
+  - `make test`: pytest y los tests de la consola (`node --test`) en el host (rápido, sin ROS).
   - `make ros-build`, `make ros-test`: colcon en el contenedor.
   - `make ros-shell`: shell en el contenedor.
   - `make ros-clean`: borra solo los recursos del proyecto `veoveo` (contenedores, red y volúmenes `veoveo_*`).
@@ -234,7 +235,7 @@ Cada fase termina con una prueba. Las marcadas con 🤖 necesitan a Orion.
 | 4b | Juez LLM-first, resiliencia y expresividad | Juez con mock del LLM, fallas inyectadas, reglas de expresividad con pytest; cierres con ambigüedad, LLM caído y visión caída | — | **cerrada** (tag `fase-4b`; capítulo `docs/lp/fase-4b.md`) |
 | 4c | Guion inteligente frente a LLM | Condición y curso por sesión, catálogo con forma/material/uso y colores compartidos, guion inteligente (plantilla y pista 2 por regla), pistas del LLM (ClueLLM), prompts versionados, latencia y juicio sin bloquear; cierre con una sesión G y una L | — | **cerrada** (tag `fase-4c`; capítulo `docs/lp/fase-4c.md`) |
 | 7a | `event_logger` | JSONL con todos los tipos de evento (`make cierre-fase7a`) | — | **cerrada** (tag `fase-7a`; capítulo `docs/lp/fase-7a.md`; `latencia` la emite el `game_manager`, pendiente de la fase 5) |
-| 6 | Consola + rosbridge | Vistas de tallerista y operador contra `fake_renderer` | Pausar, corregir veredicto y vetar pista en plena ronda | pendiente |
+| 6 | Consola + rosbridge | Vistas de tallerista y operador contra `fake_renderer` (`make cierre-fase6`) | Pausar, corregir veredicto y vetar pista en plena ronda | **cerrada sin robot** (tag `fase-6-mock`; capítulo `docs/lp/fase-6.md`; prueba en Orion pendiente para `fase-6`) |
 | 5 | `mic_client` + Whisper | Con cualquier micrófono: latencia STT y WER con frases de prueba. Requisitos de las fases 4 y 4b: `/veoveo/mic_event` unmute y mute (antes de transcribir), `turn_id` del turno abierto y respetar `{turn_id, cerrar: true}` (`docs/lp/fase-4b.md` § Requisitos para el `mic_client`) | Latencia de mute a voz con el micrófono real | pendiente |
 | 3 🤖 | Renderer: `look_at`, `wait`, `plan_done` | Código y tests con publishers mockeados | Coro + pista + revelar sin frases pisadas | pendiente |
 | 2 🤖 | `vision_node` | `provider: mock` (detección, descripción y pista 1); prompts con AI Studio y fotos propias (opcional) | Detectar los 10 objetos desde las 3 poses | parcial: Detect + mock hechos en fase 4; falta proveedor genai y validar prompts |

@@ -1,0 +1,118 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Consola Veo veo</title>
+  <link rel="stylesheet" href="consola.css">
+</head>
+<body>
+  <header class="barra">
+    <h1>Veo veo <span id="titulo-vista"></span></h1>
+    <div class="indicadores">
+      <span id="conexion" class="indicador" data-ok="false">rosbridge: desconectado</span>
+      <span id="logger" class="indicador" data-ok="false">logger: sin verificar</span>
+    </div>
+  </header>
+
+  <main>
+    <!-- Sin ?vista=…: elegir la vista. -->
+    <section id="selector" class="tarjeta">
+      <h2>¿Qué vista abres?</h2>
+      <p>Cada vista va en su propio dispositivo o pestaña.</p>
+      <div class="botones">
+        <a class="boton" href="?vista=tallerista">Tallerista</a>
+        <a class="boton" href="?vista=operador">Operador</a>
+      </div>
+    </section>
+
+    <!-- Tallerista: estado de la ronda y sus cuatro botones. Nunca ve el objeto. -->
+    <section id="vista-tallerista" class="vista" hidden>
+      <div id="t-pausa" class="aviso" hidden>En pausa</div>
+      <dl class="estado">
+        <div><dt>Estado</dt><dd data-campo="estado">—</dd></div>
+        <div><dt>Ronda</dt><dd data-campo="ronda">—</dd></div>
+        <div><dt>Condición</dt><dd data-campo="condicion">—</dd></div>
+        <div><dt>Pista</dt><dd data-campo="pista">—</dd></div>
+        <div><dt>Puesto</dt><dd data-campo="puesto" class="grande">—</dd></div>
+        <div><dt>Intentos</dt><dd data-campo="intentos">—</dd></div>
+        <div><dt>Tiempo</dt><dd data-campo="tiempo">—</dd></div>
+      </dl>
+      <div class="botones">
+        <button data-cmd="pause">Pausar</button>
+        <button data-cmd="resume">Reanudar</button>
+        <button data-cmd="repeat">Repetir última frase</button>
+        <button data-cmd="skip" class="peligro">Saltar ronda</button>
+        <button data-cmd="end" class="peligro">Terminar</button>
+      </div>
+    </section>
+
+    <!-- Operador: estado completo, correcciones, vetos, puestos y alertas. -->
+    <section id="vista-operador" class="vista" hidden>
+      <div id="o-pausa" class="aviso" hidden>En pausa</div>
+      <div class="columnas">
+        <div class="tarjeta">
+          <h2>Ronda</h2>
+          <dl class="estado">
+            <div><dt>Estado</dt><dd data-campo="estado">—</dd></div>
+            <div><dt>Ronda</dt><dd data-campo="ronda">—</dd></div>
+            <div><dt>Condición</dt><dd data-campo="condicion">—</dd></div>
+            <div><dt>Objeto</dt><dd data-campo="objeto" id="o-objeto">—</dd></div>
+            <div><dt>Pista</dt><dd data-campo="pista">—</dd></div>
+            <div><dt>Puesto</dt><dd data-campo="puesto">—</dd></div>
+            <div><dt>Intentos</dt><dd data-campo="intentos">—</dd></div>
+            <div><dt>Tiempo</dt><dd data-campo="tiempo">—</dd></div>
+          </dl>
+          <div class="botones">
+            <button data-cmd="start" class="primario">Iniciar sesión</button>
+            <button data-cmd="retirado" class="primario">Objeto retirado</button>
+            <button data-cmd="pause">Pausar</button>
+            <button data-cmd="resume">Reanudar</button>
+            <button data-cmd="repeat">Repetir</button>
+            <button data-cmd="skip" class="peligro">Saltar ronda</button>
+            <button data-cmd="end" class="peligro">Terminar</button>
+          </div>
+        </div>
+
+        <div class="tarjeta">
+          <h2>Pistas</h2>
+          <ol id="o-pistas" class="lista"></ol>
+          <p class="nota">Solo se vetan las pistas del LLM. La pista 2 vetada se reemplaza por la regla del guion; las demás, por la ficha.</p>
+        </div>
+
+        <div class="tarjeta">
+          <h2>Último intento</h2>
+          <p id="o-juicio">Sin intentos en esta ronda.</p>
+          <label for="o-transcripcion">Transcripción</label>
+          <div class="fila">
+            <input id="o-transcripcion" type="text" autocomplete="off" placeholder="Corregir lo que dijo el puesto">
+            <button data-cmd="fix_transcript">Corregir transcripción</button>
+          </div>
+          <div class="botones">
+            <button data-cmd="fix_verdict" data-resultado="acierto">Era acierto</button>
+            <button data-cmd="fix_verdict" data-resultado="fallo">Era fallo</button>
+            <button data-cmd="fix_verdict" data-resultado="rendicion">Era rendición</button>
+          </div>
+          <h3>Veredictos para revisión</h3>
+          <ul id="o-revision" class="lista"></ul>
+        </div>
+
+        <div class="tarjeta">
+          <h2>Puestos</h2>
+          <p class="nota">Toca un puesto para marcarlo sin registro. No se puede deshacer.</p>
+          <div id="o-puestos" class="puestos"></div>
+        </div>
+
+        <div class="tarjeta ancha">
+          <h2>Alertas</h2>
+          <ul id="o-alertas" class="lista"></ul>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <script src="vendor/roslib.min.js"></script>
+  <script src="logica.js"></script>
+  <script src="consola.js"></script>
+</body>
+</html>
