@@ -24,6 +24,7 @@
   let ultimoTurnoJuicio = null;
   let ros = null;
   let control = null;
+  let micManual = null;       // /veoveo/mic_manual, solo en la vista del operador
   let subs = [];
   let armado = null;          // {clave, hasta}: botón que espera el segundo toque
 
@@ -106,6 +107,8 @@
       b.classList.toggle('confirmar', confirmar);
       b.textContent = confirmar ? '¿Seguro? Toca otra vez' : b.dataset.texto;
     });
+    const hm = L.habilitadosMic(estado, ctx);
+    raiz.querySelectorAll('button[data-mic]').forEach((b) => { b.disabled = !hm[b.dataset.mic]; });
   }
   // [/lp]
 
@@ -182,6 +185,11 @@
   }
 
   document.addEventListener('click', (ev) => {
+    const m = ev.target.closest('button[data-mic]');
+    if (m && !m.disabled && micManual) {
+      micManual.publish(new ROSLIB.Message({ data: JSON.stringify(L.micManual(m.dataset.mic, estado)) }));
+      return;
+    }
     const b = ev.target.closest('button[data-cmd]');
     if (!b || b.disabled) {
       return;
@@ -240,6 +248,10 @@
     });
     control = tema('/veoveo/control');
     control.advertise();
+    if (opts.vista === 'operador') {
+      micManual = tema('/veoveo/mic_manual');
+      micManual.advertise();
+    }
     subs = [st, ev];
   }
 
@@ -270,6 +282,7 @@
       ctx.conectado = false;
       ctx.loggerVivo = false;
       control = null;
+      micManual = null;
       render();
       setTimeout(conectar, REINTENTO_MS);
     });
