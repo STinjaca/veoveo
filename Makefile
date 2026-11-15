@@ -9,8 +9,11 @@ RUN = $(COMPOSE) run --rm ros bash -lc
 BRIDGE_PORT ?= 9090
 CONSOLA_PORT ?= 8000
 CIERRE6_PORT ?= 9097
+CIERRE5_PORT ?= 9098
+MIC_PY = host/mic_client/.venv/bin/python
+MIC_ARGS ?=
 
-.PHONY: test test-consola ros-build ros-test ros-shell ros-clean ros-bridge juego-consola consola consola-deps cierre-fase4 cierre-fase6 cierre-fase7a lp lp-check lp-deps
+.PHONY: test test-consola test-mic mic-deps mic medir-stt cierre-fase5 ros-build ros-test ros-shell ros-clean ros-bridge juego-consola consola consola-deps cierre-fase4 cierre-fase6 cierre-fase7a lp lp-check lp-deps
 
 # Falla con un mensaje claro si el puerto $(1) del Mac ya está en uso.
 define puerto_libre
@@ -19,9 +22,35 @@ define puerto_libre
 	  echo "Libéralo o usa otro: make $@ $(2)=<puerto>"; exit 1; fi
 endef
 
-## Tests de la lógica sin ROS, en el host (rápido): pytest y la lógica de la consola
-test: test-consola
+## Tests de la lógica sin ROS, en el host (rápido): pytest, la consola y el mic_client
+test: test-consola test-mic
 	cd veoveo && $(PYTHON) -m pytest test -q
+
+## Tests del mic_client (sin micrófono, sin Whisper y sin rosbridge). Necesita `make mic-deps`.
+test-mic:
+	@if [ -x $(MIC_PY) ]; then cd host/mic_client && .venv/bin/python -m pytest test -q; \
+	else echo "test-mic: falta el entorno del mic_client; créalo con 'make mic-deps'."; fi
+
+## Entorno de Python del mic_client en host/mic_client/.venv (uv si está, si no venv)
+mic-deps:
+	@if command -v uv >/dev/null 2>&1; then \
+	  uv venv -q --python 3.12 host/mic_client/.venv && uv pip install -q --python $(MIC_PY) -r host/mic_client/requirements.txt; \
+	else \
+	  python3 -m venv host/mic_client/.venv && $(MIC_PY) -m pip install -q -r host/mic_client/requirements.txt; fi
+
+## mic_client contra rosbridge en el puerto $(BRIDGE_PORT). Opciones en MIC_ARGS, p. ej. MIC_ARGS="--modo manual --modelo small"
+mic:
+	cd host/mic_client && .venv/bin/python -m mic_client --ws ws://localhost:$(BRIDGE_PORT) $(MIC_ARGS)
+
+## Latencia y errores de Whisper con frases inventadas sintetizadas (macOS); tabla en logs/stt/
+medir-stt:
+	$(MIC_PY) scripts/medir_stt.py $(MIC_ARGS)
+
+## Prueba de cierre de la fase 5 sin robot: el mic_client real (audio simulado) contra el juego
+cierre-fase5:
+	$(call puerto_libre,$(CIERRE5_PORT),CIERRE5_PORT)
+	$(RUN) '$(ROS_ENV) && colcon build'
+	$(MIC_PY) scripts/cierre_fase5.py --port $(CIERRE5_PORT) --compose "$(COMPOSE)"
 
 ## Tests de la lógica de la consola (Node, sin navegador ni ROS)
 test-consola:

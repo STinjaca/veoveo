@@ -54,7 +54,8 @@ Por eso el repo de donde se copia un archivo no dice quién lo escribió. El cr�
 
 ## Archivos copiados o adaptados
 
-Todavía no se ha copiado ningún archivo de Peña ni de Murillo. Cada archivo copiado o adaptado se registra aquí y conserva en su cabecera los créditos originales, más el proyecto de origen, los autores, la URL del repo, el commit, la ruta original y qué se cambió.
+Cada archivo copiado o adaptado se registra aquí y conserva en su cabecera los créditos originales, más el proyecto de origen, los autores, la URL del repo, el commit, la ruta original y qué se cambió.
 
 | Archivo aquí | Autor(es) y aporte de cada uno | Repo | Commit | Ruta de origen | Cambios hechos aquí |
 |---|---|---|---|---|---|
+| `host/mic_client/mic_client/stt.py` (`a_float` y `TranscriptorOpenAI.transcribir`) | Peña: la función `transcribe` (int16 a float y llamada a Whisper en español). El archivo de Peña no tiene cambios de Murillo en el repo de Peña; Murillo lo modificó después solo en su fork, y aquí no se usa esa versión | https://github.com/juanppjaime/ArquitecturaEmocionalNAO | `bdcebb7` | `src/speech_2_text/speech_2_text/speech_2_text_node.py` | La conversión es una función aparte que comparten tres backends (openai-whisper, faster-whisper, mlx-whisper); se agrega el `initial_prompt` con el catálogo; el error se propaga para registrarlo en lugar de devolver "" |

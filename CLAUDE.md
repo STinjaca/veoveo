@@ -18,14 +18,14 @@ Juego "Veo veo" para un salón de clase con el robot NAO V6 (Orion), en el grupo
 - STT: Whisper **local en el Mac**, fuera de Docker.
 - Host ↔ ROS 2: `rosbridge_server` en Docker; `roslibpy` (mic_client) y `roslibjs` (consola) en el host.
 - Código base que se reutiliza:
-  - Peña (2025): `behavior_renderer`, `context_node` y la función `transcribe` de `speech_2_text_node`.
+  - Peña (2026): `behavior_renderer`, `context_node` y la función `transcribe` de `speech_2_text_node`.
   - Murillo (2026): cliente de Vertex AI y Gemini con su configuración de credenciales.
 - Rutas en esta máquina:
   - Raíz: `~/dev/proyectos/robotica-social`. Se monta en el contenedor como `/workspace` (`Dockerfile` y `docker-compose.yml` en la raíz).
   - Workspace ROS 2: `ros2_naoqi_ws/` (`/workspace/ros2_naoqi_ws` dentro de Docker). Ya trae `naoqi_bringup2_sinfonIA`, `naoqi_driver2`, `naoqi_speech`, `naoqi_perception`, `naoqi_manipulation`, `naoqi_interface`, `audio_common`, etc. (ver `sinfonia.repos`).
   - Este repo: `ros2_naoqi_ws/src/veoveo/`, con su propio git.
   - Repos de Peña y Murillo, clonados en `~/dev/proyectos/robotica-social/refs/`. Son solo referencia de lectura y tienen `COLCON_IGNORE`:
-    - Peña (2025): `refs/ArquitecturaEmocionalNAO`, https://github.com/juanppjaime/ArquitecturaEmocionalNAO
+    - Peña (2026): `refs/ArquitecturaEmocionalNAO`, https://github.com/juanppjaime/ArquitecturaEmocionalNAO
     - Murillo (2026): `refs/PersonalAgentNAO`, https://github.com/nicolas23589/PersonalAgentNAO. Es un fork del de Peña, con trabajo significativamente distinto.
   - Bringup: `ros2 launch naoqi_bringup2_sinfonIA naoqi_full_bringup.launch.py` (TODO: confirmar los args de IP de Orion y el comando de compose).
   - No tocar: `double3_ros2_bringup2/` es del robot Double 3, otro proyecto. Tampoco `build/`, `install/` ni `log/`.
@@ -113,10 +113,10 @@ veoveo/                    # ament_python
   test/
 veoveo_interfaces/         # ament_cmake, srv/Detect.srv
 host/
-  mic_client/              # roslibpy + sounddevice + whisper
+  mic_client/              # roslibpy + sounddevice + Whisper (faster-whisper o mlx); entorno en .venv (make mic-deps)
   console/                 # HTML estático + roslibjs (vendor/), logica.js probada con node --test
 docker/compose.yaml        # entorno de desarrollo aislado (proyecto compose `veoveo`)
-scripts/                   # pruebas de cierre (cierre_fase4.py, cierre_fase7a.py, cierre_fase6.mjs)
+scripts/                   # pruebas de cierre (cierre_fase4.py, cierre_fase5.py, cierre_fase6.mjs, cierre_fase7a.py) y medir_stt.py
 docs/diseno.md
 docs/lp/                   # literate programming: 00-intro.md, fase-<n>.md, build_lp.py
 ```
@@ -129,6 +129,7 @@ docs/lp/                   # literate programming: 00-intro.md, fase-<n>.md, bui
 - Todo junto: `ros2 launch veoveo juego_sin_robot.launch.py` (args `speed`, `seed`, `autostart`). La sesión se inicia con `{cmd: start}` en `/veoveo/control`; `autostart:=true` es solo para pruebas. Los avisos de unmute van a `/veoveo/mic_event` y la confirmación del retiro es `{cmd: retirado}` en `/veoveo/control`.
 - Prueba de cierre de la fase 4, reproducible: `make cierre-fase4` (`scripts/cierre_fase4.py`).
 - Registro: `event_logger` escribe `logs/<sesion>.jsonl` (en el contenedor, `logs/` del repo). Prueba de cierre de la fase 7a: `make cierre-fase7a`.
+- Micrófono: `make mic-deps` crea el entorno del `mic_client` y `make mic` lo conecta a rosbridge (`MIC_ARGS="--modo manual"` si el micrófono no entrega ceros al silenciarlo; entonces el operador marca inicio y fin en la consola). `make medir-stt` mide Whisper con frases sintetizadas y `make cierre-fase5` prueba el `mic_client` real contra el juego.
 - Consola: `make juego-consola` (juego + rosbridge en un contenedor, `bridge:=true`) y `make consola` (sirve `host/console/` e imprime las direcciones de `?vista=tallerista` y `?vista=operador`). Prueba de cierre de la fase 6: `make cierre-fase6` (Node >= 22 y Chrome en el host; playwright-core se instala con `npm ci` en `host/console/`).
 
 ## Entorno de desarrollo aislado
@@ -236,7 +237,7 @@ Cada fase termina con una prueba. Las marcadas con 🤖 necesitan a Orion.
 | 4c | Guion inteligente frente a LLM | Condición y curso por sesión, catálogo con forma/material/uso y colores compartidos, guion inteligente (plantilla y pista 2 por regla), pistas del LLM (ClueLLM), prompts versionados, latencia y juicio sin bloquear; cierre con una sesión G y una L | — | **cerrada** (tag `fase-4c`; capítulo `docs/lp/fase-4c.md`) |
 | 7a | `event_logger` | JSONL con todos los tipos de evento (`make cierre-fase7a`) | — | **cerrada** (tag `fase-7a`; capítulo `docs/lp/fase-7a.md`; `latencia` la emite el `game_manager`, pendiente de la fase 5) |
 | 6 | Consola + rosbridge | Vistas de tallerista y operador contra `fake_renderer` (`make cierre-fase6`) | Pausar, corregir veredicto y vetar pista en plena ronda | **cerrada sin robot** (tag `fase-6-mock`; capítulo `docs/lp/fase-6.md`; prueba en Orion pendiente para `fase-6`) |
-| 5 | `mic_client` + Whisper | Con cualquier micrófono: latencia STT y WER con frases de prueba. Requisitos de las fases 4 y 4b: `/veoveo/mic_event` unmute y mute (antes de transcribir), `turn_id` del turno abierto y respetar `{turn_id, cerrar: true}` (`docs/lp/fase-4b.md` § Requisitos para el `mic_client`) | Latencia de mute a voz con el micrófono real | pendiente |
+| 5 | `mic_client` + Whisper | Latencia STT y WER con frases inventadas sintetizadas (`make medir-stt`); el `mic_client` real con audio simulado contra el juego (`make cierre-fase5`) | Latencia de mute a voz con el micrófono real | **cerrada sin robot** (tag `fase-5-mock`; capítulo `docs/lp/fase-5.md`; medición con el micrófono real pendiente para `fase-5`) |
 | 3 🤖 | Renderer: `look_at`, `wait`, `plan_done` | Código y tests con publishers mockeados | Coro + pista + revelar sin frases pisadas | pendiente |
 | 2 🤖 | `vision_node` | `provider: mock` (detección, descripción y pista 1); prompts con AI Studio y fotos propias (opcional) | Detectar los 10 objetos desde las 3 poses | parcial: Detect + mock hechos en fase 4; falta proveedor genai y validar prompts |
 | 1 🤖 | `look_at` + `point_at` | — | 3 poses de cabeza y señalar un punto medido con cinta | pendiente |

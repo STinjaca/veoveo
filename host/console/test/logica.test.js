@@ -142,3 +142,12 @@ test('mmss', () => {
   assert.equal(L.mmss(210), '3:30');
   assert.equal(L.mmss(-3), '0:00');
 });
+
+test('micrófono manual: mensaje y botones solo con turno abierto', () => {
+  assert.deepEqual(L.micManual('inicio', estado()), { turn_id: 't7', accion: 'inicio' });
+  assert.throws(() => L.micManual('pausa', estado()), /desconocida/);
+  assert.deepEqual(L.habilitadosMic(estado(), CONECTADO), { inicio: true, fin: true });
+  assert.deepEqual(L.habilitadosMic(estado({ pausado: true }), CONECTADO), { inicio: false, fin: false });
+  assert.deepEqual(L.habilitadosMic(estado({ estado: 'pista' }), CONECTADO), { inicio: false, fin: false });
+  assert.deepEqual(L.habilitadosMic(estado(), { conectado: false }), { inicio: false, fin: false });
+});

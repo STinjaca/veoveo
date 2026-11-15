@@ -1,0 +1,10 @@
+# mic_client (host, fuera de Docker). Instalar en un entorno propio:
+#   make mic-deps    (crea host/mic_client/.venv con uv o venv)
+roslibpy==1.8.1
+sounddevice==0.5.1
+numpy==2.2.6
+pyyaml==6.0.2
+faster-whisper==1.1.1
+pytest==8.3.5
+# Solo en Apple Silicon (backend mlx):
+mlx-whisper==0.4.2; sys_platform == "darwin" and platform_machine == "arm64"

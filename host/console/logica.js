@@ -102,6 +102,24 @@
   }
   // [/lp]
 
+  // [lp:mic-manual]
+  /** Respaldo del micrófono (mic_client --modo manual): el operador marca el inicio y
+   *  el fin del intento del turno abierto. Mensaje para /veoveo/mic_manual. */
+  function micManual(accion, st) {
+    if (accion !== 'inicio' && accion !== 'fin') {
+      throw new Error(`acción de micrófono desconocida: ${accion}`);
+    }
+    return { turn_id: st && st.turn_id, accion };
+  }
+
+  /** Los botones del micrófono solo sirven con un turno abierto y sin pausa. */
+  function habilitadosMic(st, ctx) {
+    const ok = Boolean(ctx && ctx.conectado && st && st.estado === 'espera_intento'
+      && !st.pausado && st.turn_id);
+    return { inicio: ok, fin: ok };
+  }
+  // [/lp]
+
   function mmss(s) {
     if (s === null || s === undefined) {
       return '—';
@@ -185,7 +203,7 @@
 
   return {
     ESTADOS, COMANDOS, CON_CONFIRMACION, RESULTADOS,
-    comando, opciones, loggerVivo, habilitados, mmss,
+    comando, opciones, loggerVivo, habilitados, micManual, habilitadosMic, mmss,
     vistaTallerista, vistaOperador, registrarEvento,
   };
 }));
