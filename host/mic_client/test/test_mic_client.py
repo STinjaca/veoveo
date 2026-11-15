@@ -10,7 +10,8 @@ import pytest
 from mic_client.cliente import MicClient
 from mic_client.detector import DetectorCeros, DetectorManual
 from mic_client.fuentes import TASA, FuenteSimulada, remuestrear
-from mic_client.stt import TranscriptorFijo, a_float, cargar_catalogo, prompt_catalogo
+from mic_client.stt import (MODELO_POR_DEFECTO, TranscriptorFijo, a_float, cargar_catalogo,
+                            crear, elegir_backend, prompt_catalogo)
 from mic_client.turnos import ASR, MIC_EVENT, GestorTurnos, Publicar, Transcribir
 
 CATALOGO = Path(__file__).resolve().parents[3] / 'veoveo' / 'config' / 'catalog.yaml'
@@ -267,3 +268,12 @@ def test_fuente_simulada_sin_ceros_mientras_habla():
     f.decir(np.concatenate([voz(200), ceros(400), voz(200)]))
     pendiente = f._pendiente
     assert len(pendiente) > 0 and not np.any(pendiente == 0)
+
+
+def test_backend_auto_y_modelos_por_defecto():
+    assert elegir_backend('Darwin', 'arm64') == 'mlx'
+    assert elegir_backend('Linux', 'x86_64') == 'faster'
+    assert elegir_backend('Darwin', 'x86_64') == 'faster'
+    assert MODELO_POR_DEFECTO == {'mlx': 'small', 'faster': 'base', 'openai': 'base'}
+    with pytest.raises(ValueError, match='backend'):
+        crear('vosk')

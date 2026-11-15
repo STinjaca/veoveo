@@ -125,8 +125,25 @@ class TranscriptorFijo(Transcriptor):
         return self.textos.pop(0) if self.textos else ''
 
 
-def crear(backend: str, modelo: str) -> Transcriptor:
+# [lp:elegir-backend]
+# Modelo por defecto de cada backend, según `make medir-stt` con voz sintética: en
+# Apple Silicon, mlx-small reconoce el objeto casi tan bien como faster-small y tarda
+# unos 100 ms; en CPU, faster-small tarda alrededor de 1 s, demasiado para el
+# presupuesto de 3 s de RNF1 sumado al juez, así que faster usa base.
+MODELO_POR_DEFECTO = {'mlx': 'small', 'faster': 'base', 'openai': 'base'}
+
+
+def elegir_backend(sistema: str, maquina: str) -> str:
+    """'auto': mlx en Apple Silicon; faster en lo demás (el portátil Ubuntu, RNF6)."""
+    return 'mlx' if sistema == 'Darwin' and maquina == 'arm64' else 'faster'
+# [/lp]
+
+
+def crear(backend: str = 'auto', modelo=None) -> Transcriptor:
+    import platform
+    if backend == 'auto':
+        backend = elegir_backend(platform.system(), platform.machine())
     clases = {'faster': TranscriptorFaster, 'mlx': TranscriptorMLX, 'openai': TranscriptorOpenAI}
     if backend not in clases:
-        raise ValueError(f'backend debe ser uno de {BACKENDS}, no {backend!r}')
-    return clases[backend](modelo)
+        raise ValueError(f'backend debe ser auto o uno de {BACKENDS}, no {backend!r}')
+    return clases[backend](modelo or MODELO_POR_DEFECTO[backend])

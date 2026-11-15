@@ -1,6 +1,6 @@
 """mic_client: el proceso del Mac que escucha el micrófono y publica los intentos.
 
-    python -m mic_client --ws ws://localhost:9090 --modo ceros --backend faster --modelo base
+    python -m mic_client --ws ws://localhost:9090 --modo ceros --backend auto
 
 Tres hilos:
 - roslibpy (rosbridge): recibe /veoveo/turn y, en modo manual, /veoveo/mic_manual.
@@ -164,8 +164,10 @@ def main(argv=None):
     p.add_argument('--modo', choices=('ceros', 'manual'), default='ceros',
                    help='ceros: el micrófono silenciado entrega ceros digitales; '
                         'manual: el operador marca inicio y fin desde la consola')
-    p.add_argument('--backend', choices=('faster', 'mlx', 'openai'), default='faster')
-    p.add_argument('--modelo', default='base', help='tiny, base, small, medium…')
+    p.add_argument('--backend', choices=('auto', 'faster', 'mlx', 'openai'), default='auto',
+                   help='auto: mlx en Apple Silicon, faster en lo demás')
+    p.add_argument('--modelo', default=None,
+                   help='tiny, base, small, medium… (por defecto: small en mlx, base en faster)')
     p.add_argument('--dispositivo', default=None, help='nombre o índice del micrófono (sounddevice)')
     p.add_argument('--umbral-ceros', type=int, default=0,
                    help='amplitud máxima que cuenta como cero digital')
@@ -186,8 +188,9 @@ def main(argv=None):
     fuente = FuenteMicrofono(dispositivo)
     log.info('micrófono: %s (%d Hz)', fuente.nombre, fuente.tasa_disp)
     detector = DetectorCeros(umbral=a.umbral_ceros) if a.modo == 'ceros' else DetectorManual()
-    log.info('cargando Whisper (%s, %s)…', a.backend, a.modelo)
+    log.info('cargando Whisper (%s)…', a.backend)
     transcriptor = crear(a.backend, a.modelo)
+    log.info('Whisper listo: %s', transcriptor.nombre)
     prompt = prompt_catalogo(cargar_catalogo(a.catalogo))
     transporte = Rosbridge(a.ws)
     log.info('conectado a %s; modo %s', a.ws, a.modo)
