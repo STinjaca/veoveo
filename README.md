@@ -21,6 +21,7 @@ veoveo/                 # paquete ROS 2 (ament_python)
   test/
 veoveo_interfaces/      # paquete ROS 2 (ament_cmake): srv/Detect.srv
 host/console/           # consola web del tallerista y del operador (HTML + roslibjs)
+host/mic_client/        # micrófono de mano + Whisper local, por rosbridge (roslibpy)
 scripts/                # pruebas de cierre de cada fase
 docs/
   diseno.md             # diseño del sistema
@@ -29,7 +30,7 @@ docs/
 
 ## Estado
 
-En desarrollo. Las sesiones de estudio completas, en guion inteligente y en LLM, corren sin robot ni red, con proveedores mock, y su registro queda en JSONL. La consola web del tallerista y del operador funciona contra ese juego. Faltan el proveedor Gemini, el renderer real y el micrófono. El plan por fases está en `CLAUDE.md`.
+En desarrollo. Las sesiones de estudio completas, en guion inteligente y en LLM, corren sin robot ni red, con proveedores mock, y su registro queda en JSONL. La consola web del tallerista y del operador y el `mic_client` (micrófono y Whisper local) funcionan contra ese juego. Faltan el proveedor Gemini y el renderer real, y las pruebas con el robot y el micrófono definitivo. El plan por fases está en `CLAUDE.md`.
 
 ## Tests
 
@@ -51,7 +52,10 @@ make ros-clean   # borra solo contenedores, red y volúmenes veoveo_*
 make cierre-fase4  # sesión completa sin robot (9 rondas) y verificación de eventos
 make cierre-fase7a # la misma sesión, verificando el JSONL del event_logger
 make cierre-fase6  # la consola en Chrome sin ventana contra el juego (necesita Node y Chrome)
+make cierre-fase5  # el mic_client con audio simulado contra el juego (necesita make mic-deps)
 ```
+
+El `mic_client` tiene su propio entorno de Python: `make mic-deps` lo crea en `host/mic_client/.venv`. Con el juego y rosbridge corriendo (`make juego-consola`), `make mic` lo conecta al micrófono por defecto; `make medir-stt` compara los modelos de Whisper.
 
 Para jugar con la consola: `make juego-consola` (juego sin robot + rosbridge, puerto `BRIDGE_PORT`, 9090 por defecto) y, en otra terminal, `make consola`, que sirve la página e imprime las direcciones de las dos vistas. También se puede abrir `host/console/index.html?vista=operador&ws=ws://localhost:9090` directamente en el navegador.
 
