@@ -109,6 +109,7 @@ Sin acceso al robot ni a Vertex AI, primero se avanzan las fases que no los nece
 |---|---|
 | *Append* | Modo de apertura de un archivo que escribe al final sin borrar lo que ya tenía |
 | CDN (*content delivery network*) | Red de servidores que entrega archivos estáticos como bibliotecas de JavaScript. La consola no la usa: roslibjs va en el repo |
+| Ceros digitales | Lo que entrega un micrófono silenciado por hardware: muestras exactamente en cero. Un micrófono activo siempre tiene algo de ruido, así que los ceros marcan el mute sin umbral de voz |
 | ClueLLM | Interfaz que genera la pista 2 de la condición LLM, solo con texto: rasgos del objeto, pista 1 e intentos fallidos |
 | colcon | Herramienta que compila y prueba los paquetes de un workspace ROS 2 |
 | Condición G / L | Las dos condiciones del estudio: guion inteligente (reglas sobre el catálogo) y LLM (pistas y reacciones generadas). Cada sesión juega una sola, también en la práctica |
@@ -122,6 +123,7 @@ Sin acceso al robot ni a Vertex AI, primero se avanzan las fases que no los nece
 | Guion inteligente | Módulo determinista de la condición G: plantilla de reacción con lo que comparten el objeto nombrado y el escondido, y pista 2 por regla |
 | Hilo (*thread*) | Ejecución en paralelo dentro de un mismo proceso. El juez llama al LLM en un hilo mientras calcula el determinista |
 | HTTP (*Hypertext Transfer Protocol*) | Protocolo de la web. `make consola` sirve la consola por HTTP para abrirla desde otro dispositivo |
+| *initial_prompt* | Texto que se le da a Whisper antes del audio para sesgar su vocabulario; en veoveo, los nombres y sinónimos del catálogo |
 | JSON (*JavaScript Object Notation*) | Formato de texto para datos estructurados. Los tópicos de veoveo llevan JSON dentro de `std_msgs/String` |
 | JSONL (*JSON Lines*) | Un objeto JSON por línea. Es el formato del registro de eventos |
 | LED | Diodo emisor de luz; aquí, los ojos del robot |
@@ -129,6 +131,7 @@ Sin acceso al robot ni a Vertex AI, primero se avanzan las fases que no los nece
 | Mock | Implementación falsa de un proveedor, para trabajar sin cámara, sin red o sin robot |
 | Modo degradado | Lo que pasa cuando la red falla: decide el juez determinista, las frases salen del banco, la pista 2 sale de la regla del guion y la visión se reemplaza por la calibración. Los eventos llevan `degradado: true` |
 | NAOqi | Sistema del robot NAO que expone voz, motores, cámara y LED |
+| NAT (*network address translation*) | Traducción de direcciones de red. La red de Docker en el Mac pasa por NAT, que ya bloqueó el audio del driver del robot; por eso el micrófono corre en el host |
 | Nodo, tópico, servicio | Proceso de ROS 2; canal de publicación y suscripción; llamada con petición y respuesta |
 | Plan | Lista de acciones del robot (`say`, `look_at`, `point_at`, `set_leds`, `wait`) que ejecuta el `behavior_renderer` |
 | Playwright | Biblioteca que controla un navegador desde un programa. La prueba de cierre de la consola la usa con Chrome sin ventana |
@@ -139,9 +142,12 @@ Sin acceso al robot ni a Vertex AI, primero se avanzan las fases que no los nece
 | rosapi | Nodo que viene con rosbridge y responde preguntas sobre el grafo de ROS 2, como quién está suscrito a un tópico |
 | rosbridge | Puente WebSocket entre ROS 2 y programas fuera de ROS, como la consola web y el `mic_client` |
 | roslibjs | Biblioteca de JavaScript que habla con rosbridge desde el navegador: suscribirse, publicar y llamar servicios |
+| roslibpy | Biblioteca de Python que habla con rosbridge: la usa el `mic_client` para recibir turnos y publicar intentos |
 | Semilla | Número que fija una secuencia de elecciones al azar, para poder repetirla. Se registra en los eventos |
 | STT (*speech-to-text*) | Paso de voz a texto. En veoveo lo hace Whisper, localmente en el Mac |
 | Tiempo activo | Tiempo de reloj menos las pausas. Con él se miden los 3,5 min de la ronda y los 30 s sin unmute |
 | Unmute / mute | Activar y silenciar el micrófono de mano; marcan el inicio y el fin de un intento |
 | UTF-8 | Codificación de texto que admite tildes, eñes y signos como ¿ y ¡ |
+| WER (*word error rate*) | Tasa de error de palabra de una transcripción: sustituciones, inserciones y borrados sobre las palabras dichas |
+| Whisper | Modelo de voz a texto de OpenAI. veoveo lo corre localmente con mlx-whisper (Apple Silicon) o faster-whisper (CPU) |
 | YAML (*YAML Ain't Markup Language*) | Formato de configuración legible. Todo lo que cambia entre sesiones va en archivos YAML |
