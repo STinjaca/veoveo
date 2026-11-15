@@ -82,9 +82,15 @@ class FuenteSimulada:
         return self.rng.integers(-self.ruido, self.ruido + 1, n).astype(np.int16)
 
     def decir(self, audio: np.ndarray, antes_ms: float = 250, despues_ms: float = 350):
+        """El ruido del salón se suma a toda la frase: con el micrófono activo nunca hay
+        ceros exactos, ni siquiera en las pausas entre palabras."""
+        n = int(TASA * antes_ms / 1000), int(TASA * despues_ms / 1000)
+        frase = np.concatenate([np.zeros(n[0], np.int16), audio, np.zeros(n[1], np.int16)])
+        ruido = self._ruido(len(frase) * 1000 / TASA)[:len(frase)]
+        mezcla = np.clip(frase.astype(np.int32) + ruido, -32768, 32767).astype(np.int16)
+        mezcla[mezcla == 0] = 1          # una suma que da cero exacto no es un mute
         with self._lock:
-            self._pendiente = np.concatenate(
-                [self._pendiente, self._ruido(antes_ms), audio, self._ruido(despues_ms)])
+            self._pendiente = np.concatenate([self._pendiente, mezcla])
             self.hablando.set()
 
     def bloques(self):

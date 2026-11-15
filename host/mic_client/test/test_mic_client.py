@@ -168,9 +168,9 @@ def test_remuestrear_a_16k():
 
 def test_prompt_con_los_nombres_del_catalogo_real():
     prompt = prompt_catalogo(cargar_catalogo(CATALOGO))
-    for palabra in ('taza', 'reloj despertador', 'cuchara de palo', 'nos rendimos'):
+    for palabra in ('taza', 'reloj despertador', 'cuchara de palo', 'nos rendimos',
+                    'jarra', 'olla'):                  # también reserva y práctica
         assert palabra in prompt
-    assert 'jarra' not in prompt and 'olla' not in prompt     # reserva y práctica no
 
 
 # --- MicClient de punta a punta, con transporte falso ---------------------------
@@ -258,3 +258,12 @@ def test_cliente_manual_desde_la_consola(cliente):
     t.recibir('/veoveo/mic_manual', {'turn_id': 'r2-t1', 'accion': 'fin'})
     t.esperar(lambda s: any(tp == ASR for tp, _ in s))
     assert t.salida[-1][1]['text'] == 'el dado'
+
+
+def test_fuente_simulada_sin_ceros_mientras_habla():
+    # Una frase con un silencio de ceros en medio (como las de `say`) no debe verse como
+    # un mute: el micrófono activo siempre tiene ruido.
+    f = FuenteSimulada()
+    f.decir(np.concatenate([voz(200), ceros(400), voz(200)]))
+    pendiente = f._pendiente
+    assert len(pendiente) > 0 and not np.any(pendiente == 0)

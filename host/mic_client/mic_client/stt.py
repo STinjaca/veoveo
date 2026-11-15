@@ -34,11 +34,10 @@ def a_float(bloques) -> np.ndarray:
 # [lp:prompt-catalogo]
 def prompt_catalogo(catalogo: dict) -> str:
     """initial_prompt para sesgar a Whisper hacia el vocabulario del juego: nombres y
-    sinónimos de los objetos de juego y las frases para rendirse."""
+    sinónimos de todos los objetos (también los de práctica y reserva, que también
+    se juegan) y las frases para rendirse."""
     palabras = []
     for o in catalogo.get('objects', []):
-        if o.get('rol', 'juego') != 'juego':
-            continue
         palabras.append(str(o.get('nombre', o.get('id', ''))).replace('_', ' '))
         palabras += [str(s) for s in o.get('sinonimos') or []]
     rendirse = (catalogo.get('comandos') or {}).get('rendirse') or []
@@ -67,7 +66,10 @@ class TranscriptorFaster(Transcriptor):
     """faster-whisper (CTranslate2) en CPU con int8: corre igual en el Mac y en Ubuntu."""
 
     def __init__(self, modelo: str = 'base'):
+        import warnings
         from faster_whisper import WhisperModel
+        # Su extractor de espectrograma avisa de desbordes inofensivos con numpy 2.
+        warnings.filterwarnings('ignore', category=RuntimeWarning, module='faster_whisper')
         self.nombre = f'faster-{modelo}'
         self.modelo = WhisperModel(modelo, device='cpu', compute_type='int8')
 
