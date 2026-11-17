@@ -63,9 +63,8 @@ QOS_STATE = QoSProfile(depth=1, reliability=ReliabilityPolicy.RELIABLE,
                        durability=DurabilityPolicy.TRANSIENT_LOCAL)
 FALLO = 'no sé qué es'          # el juez no lo reconoce y el LLM mock devuelve null
 AMBIGUO = 'el banano o la manzana'   # nombra dos objetos: el LLM mock lo marca ambiguo
-COMUNES = ('ts', 'sesion', 'curso', 'ronda', 'condicion', 'estado', 'tipo')
+COMUNES = ('ts', 'sesion', 'curso', 'ronda', 'modo', 'estado', 'tipo')
 MODOS = ('llm', 'guion')
-CONDICION_EVENTO = {'llm': 'L', 'guion': 'G'}   # transitorio
 
 
 class Harness(Node):
@@ -384,9 +383,9 @@ def verificar(events: list, session: dict, catalog=None) -> list:
                 and all(e.get(k) == v for k, v in campos.items())]
 
     # Un solo modo y un curso en toda la sesión; la práctica marcada.
-    check({(e.get('condicion'), e.get('curso')) for e in events}
-          == {(CONDICION_EVENTO[cond], session['curso'])},
+    check({(e.get('modo'), e.get('curso')) for e in events} == {(cond, session['curso'])},
           'modo o curso distintos de session.yaml')
+    check(not any('condicion' in e or 'bloque' in e for e in events), 'evento con condicion o bloque')
     check(all(e.get('practica') is True for e in por_ronda[0])
           and not any('practica' in e for r in range(1, 9) for e in por_ronda[r]),
           'práctica mal marcada')

@@ -337,8 +337,8 @@ function verificar(eventos, marcas) {
   const check = (ok, msg) => { if (!ok) { fallos.push(msg); } };
   const de = (tipo, f = () => true) => eventos.filter((e) => e.tipo === tipo && f(e));
 
-  check(eventos.every((e) => e.sesion === SESION && e.curso === 'CF6' && e.condicion === 'L'),
-    'sesión, curso o condición distintos de la sesión de prueba');
+  check(eventos.every((e) => e.sesion === SESION && e.curso === 'CF6' && e.modo === 'llm'),
+    'sesión, curso o modo distintos de la sesión de prueba');
 
   const ctrl = de('control').map((e) => `${e.cmd}/${e.quien}`);
   const esperados = ['start/operador', 'retirado/operador', 'veto_clue/operador',

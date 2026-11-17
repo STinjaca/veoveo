@@ -291,7 +291,7 @@ class SessionFSM:
             'sesion': self.cfg.sesion,
             'curso': self.cfg.curso,
             'ronda': r.numero if r else None,
-            'condicion': _CONDICION_EVENTO[self.cfg.modo],
+            'modo': self.cfg.modo,
             'estado': self.estado,
             'tipo': tipo,
         }

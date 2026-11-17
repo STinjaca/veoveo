@@ -131,8 +131,8 @@ def test_eventos_llevan_campos_comunes(catalogo_real):
     m, _ = make(catalogo_real)
     eff = hasta_escucha(m)
     t, = events(eff, 'turno')
-    assert {k: t[k] for k in ('sesion', 'curso', 'ronda', 'condicion', 'estado')} == {
-        'sesion': 'T', 'curso': 'C9', 'ronda': 1, 'condicion': 'G', 'estado': F.ESPERA_INTENTO}
+    assert {k: t[k] for k in ('sesion', 'curso', 'ronda', 'modo', 'estado')} == {
+        'sesion': 'T', 'curso': 'C9', 'ronda': 1, 'modo': 'guion', 'estado': F.ESPERA_INTENTO}
     assert 'practica' not in t
 
 
@@ -431,7 +431,7 @@ def test_ronda_de_practica_primero(catalogo_real):
     m.start()
     eff = m.barrido_listo(ve('taza'))
     assert (m.ronda.numero, m.ronda.modo, m.ronda.practica, m.ronda.objeto) == (0, 'llm', True, 'olla')
-    assert all(e['practica'] is True and e['condicion'] == 'L' for e in events(eff))
+    assert all(e['practica'] is True and e['modo'] == 'llm' for e in events(eff))
     pide, = of(eff, PedirPistas)                      # la práctica se juega en el mismo modo
     assert pide.objeto == 'olla' and m.estado == F.ELECCION
 
@@ -916,7 +916,8 @@ def test_toda_la_sesion_en_un_modo_con_la_practica_marcada(catalogo_real, modo):
         vistos.append((m.ronda.numero, m.ronda.modo, m.ronda.practica))
         evs += events(m.control('skip')) + events(m.control('retirado'))
     assert vistos == [(0, modo, True)] + [(n, modo, False) for n in (1, 2, 3)]
-    assert {(e['condicion'], e['curso']) for e in evs} == {({'llm': 'L', 'guion': 'G'}[modo], 'C9')}
+    assert {(e['modo'], e['curso']) for e in evs} == {(modo, 'C9')}
+    assert not any('condicion' in e or 'bloque' in e for e in evs)
     assert {e['ronda'] for e in evs if e.get('practica')} == {0}
 
 
