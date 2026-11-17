@@ -44,7 +44,7 @@ La consola manda los comandos de `/veoveo/control` que el diseño asigna a cada 
 
 <<<host/console/logica.js#comandos>>>
 
-Qué se puede tocar depende del estado. Por ejemplo, Reanudar solo en pausa, Vetar solo en la condición L con una pista del LLM, y Objeto retirado solo en Retiro:
+Qué se puede tocar depende del estado. Por ejemplo, Reanudar solo en pausa, Vetar solo con una pista del LLM, y Objeto retirado solo en Retiro:
 
 <<<host/console/logica.js#habilitados>>>
 
@@ -76,7 +76,7 @@ Un solo manejador de clics atiende todos los botones por su `data-cmd`, incluido
 | `test_fsm.py`, estado para la consola | Pistas y último juicio en el estado, la corrección del operador reflejada en el estado y el texto oculto de un puesto sin registro |
 | `make cierre-fase6` (`scripts/cierre_fase6.mjs`) | La consola real en Chrome sin ventana contra el juego completo |
 
-La prueba de cierre lanza el juego con rosbridge en el contenedor, con una sesión de prueba en la condición L (práctica y 3 rondas), y abre las dos vistas con playwright-core sobre el Chrome instalado. El script hace de tallerista y de operador con clics en los botones, y de clase por rosbridge, como lo hará el `mic_client`, con frases inventadas:
+La prueba de cierre lanza el juego con rosbridge en el contenedor, con una sesión de prueba en modo llm (práctica y 3 rondas), y abre las dos vistas con playwright-core sobre el Chrome instalado. El script hace de tallerista y de operador con clics en los botones, y de clase por rosbridge, como lo hará el `mic_client`, con frases inventadas:
 
 - Práctica con acierto; el operador confirma el retiro.
 - Ronda 1:

@@ -1,10 +1,10 @@
 """Frases del robot (config/frases.yaml): guion fijo y banco con semilla.
 
-- `guion`: una frase fija por momento. Es lo que dice el robot en la condición G,
-  siempre igual, salvo la reacción a un fallo que comparte algo con el objeto
+- `guion`: una frase fija por momento. Es lo que dice el robot en modo guion (solo
+  desarrollo sin red), siempre igual, salvo la reacción a un fallo que comparte algo con el objeto
   (plantilla del guion inteligente, core/guion.py).
 - `banco`: varias frases por momento, elegidas al azar con una semilla que se
-  registra. Es el respaldo de la condición LLM cuando su frase se filtra o no llega,
+  registra. Es el respaldo del modo llm cuando su frase se filtra o no llega,
   y la fuente de los momentos que el LLM no genera (coro, anuncio, pensando, timeout).
 
 docs/diseno.md § Expresividad del robot y § Configuración.

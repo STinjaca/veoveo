@@ -2,12 +2,11 @@
 
 Juego "Veo veo" para un salón de clase con el robot humanoide NAO V6 (Orion), desarrollado en el grupo Imagine de la Universidad de los Andes.
 
-El robot mira el salón, elige un objeto y da hasta tres pistas. Los estudiantes adivinan por turnos con un micrófono de mano. El sistema sirve a un estudio que compara dos condiciones entre cursos (cada curso juega una sola):
+El robot mira el salón, elige un objeto y da hasta tres pistas. Los estudiantes adivinan por turnos con un micrófono de mano. Un LLM genera la pista 1 a partir de la imagen del objeto y la pista 2 a partir de lo que la clase dijo sin acertar, juzga cada intento y el robot reacciona con frases generadas. El sistema sirve a un **estudio de factibilidad y descriptivo con un solo sistema**: si el juego aguanta un salón real, cómo lo percibe la clase y qué falla, sin condición de comparación.
 
-- **Guion inteligente (G):** reglas sobre el catálogo, sin red. La pista 2 es el atributo del objeto que más descarta lo que la clase ya dijo, y ante un fallo el robot dice lo que el objeto nombrado comparte con el escondido ("La manzana también es roja, pero no es").
-- **LLM (L):** un LLM genera la pista 1 a partir de la imagen del objeto y la pista 2 a partir de lo que la clase dijo sin acertar, y el robot reacciona a cada intento con frases generadas.
+El protocolo del juego es **fijo y determinista**: una máquina de estados controla la ronda y no hay un agente LLM libre. La nube (Gemini Flash) se usa para la visión durante el barrido, para juzgar los intentos y para las pistas y las reacciones. Si la red falla, el juego sigue con un respaldo determinista (pistas de la ficha o de la regla del guion inteligente, juez determinista y frases de un banco) y esas rondas quedan marcadas como degradadas. La voz a texto corre con Whisper local.
 
-Para que las dos condiciones sean comparables, el protocolo del juego es **fijo y determinista**: una máquina de estados controla la ronda y no hay un agente LLM libre. La nube (Gemini Flash) se usa para la visión durante el barrido, para juzgar los intentos y, en la condición LLM, para las pistas y las reacciones. Si la red falla, el juego sigue en modo degradado. La voz a texto corre con Whisper local.
+`session.yaml` tiene `modo: llm` (el del estudio) o `modo: guion`, solo para desarrollo sin red: el guion inteligente genera todas las frases.
 
 El diseño completo está en [`docs/diseno.md`](docs/diseno.md).
 

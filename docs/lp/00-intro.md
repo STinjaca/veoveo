@@ -4,12 +4,11 @@
 
 Veo veo es un juego para un salón de clase con el robot humanoide NAO V6 (Orion). El robot mira el salón, elige un objeto de un catálogo de diez y da hasta tres pistas. Los estudiantes adivinan por turnos con un micrófono de mano y el robot juzga cada intento.
 
-El sistema sirve a un estudio que compara dos condiciones entre cursos: cada curso juega una sola condición, en la ronda de práctica y en las 8 rondas.
+El sistema sirve a un estudio de factibilidad y descriptivo con un solo sistema, el del LLM, sin condición de comparación: si el juego aguanta un salón real, cómo lo percibe la clase y qué falla. Cada curso juega una ronda de práctica y 8 rondas.
 
-- **Guion inteligente (G):** reglas sobre el catálogo, sin red. La pista 1 (color) sale de la ficha; la pista 2 es el atributo de la ficha que más descarta lo que la clase ya dijo; y a un fallo el robot responde con lo que el objeto nombrado comparte con el escondido ("La manzana también es roja, pero no es").
-- **LLM (L):** la pista 1 la genera un LLM a partir de la imagen del objeto, la pista 2 la genera un LLM para descartar lo que la clase dijo sin acertar, y el robot reacciona a cada intento con la frase del juez.
+La pista 1 la genera un LLM a partir de la imagen del objeto, la pista 2 la genera un LLM para descartar lo que la clase dijo sin acertar, y el robot reacciona a cada intento con la frase del juez. La pista 3 (la letra inicial) siempre sale de la ficha. El protocolo es **fijo y determinista**: una máquina de estados controla la ronda y no hay un agente LLM que decida qué hacer. La nube (Gemini Flash) interviene en puntos acotados: detectar y describir objetos durante el barrido, juzgar cada intento, generar la pista 2 y las reacciones.
 
-La pista 3 (la letra inicial) siempre sale de la ficha. El juez de intentos, el cuerpo, los LED y los gestos son los mismos en las dos condiciones: solo cambia si las frases del robot salen de reglas o las redacta un LLM. Para que las dos condiciones sean comparables, el protocolo es **fijo y determinista**: una máquina de estados controla la ronda y no hay un agente LLM que decida qué hacer. La nube (Gemini Flash) interviene en puntos acotados: detectar y describir objetos durante el barrido, juzgar cada intento y, en la condición LLM, generar la pista 2 y las reacciones. Si la red falla, la ronda sigue en modo degradado.
+Si la red o el LLM fallan, la ronda sigue con un respaldo determinista: la pista 1 de la ficha (el color), la pista 2 del guion inteligente (el atributo de la ficha que más descarta lo que la clase ya dijo), el juez determinista y frases de un banco. Esas rondas quedan marcadas `degradado: true` y se reportan como incidentes. Con `modo: guion`, solo para desarrollo sin red, el guion inteligente genera todas las frases, incluida la reacción a un fallo con lo que el objeto nombrado comparte con el escondido ("La manzana también es roja, pero no es").
 
 ## Cómo leer este documento
 
@@ -27,8 +26,8 @@ El sistema se monta sobre un stack que ya funciona en el laboratorio: Mac, Docke
 | `mic_client` | Mac | Graba entre unmute y mute, pasa la voz a texto (STT, *speech-to-text*) con Whisper local y publica el texto |
 | Consola web | Mac (navegador) | Vistas del tallerista (pausar, repetir, saltar) y del operador (corregir) |
 | `rosbridge_server` | Docker | Puente WebSocket entre el host y ROS 2 |
-| `game_manager` | Docker | Máquina de estados, catálogo, turnos, condiciones, juez y temporizadores |
-| `vision_node` | Docker | Detección de objetos del catálogo; en la condición LLM, descripción del objeto y pista 1 |
+| `game_manager` | Docker | Máquina de estados, catálogo, turnos, modo, juez y temporizadores |
+| `vision_node` | Docker | Detección de objetos del catálogo; descripción del objeto y pista 1 |
 | `behavior_renderer` | Docker | Ejecuta planes JSON (*JavaScript Object Notation*) en el robot: habla, cabeza, brazo, LED |
 | `event_logger` | Docker | Un archivo JSONL (*JSON Lines*) por sesión, con un evento por línea |
 
@@ -56,7 +55,7 @@ El servicio `Detect` es el contrato entre el gestor y la visión. Con `target_id
 El `game_manager` recorre siempre los mismos estados:
 
 1. **Barrido:** el robot mira a la izquierda, al centro y a la derecha, y en cada pose pide detecciones.
-2. **Elección:** une las detecciones, elige al azar un objeto visible no usado y prepara sus tres pistas según la condición.
+2. **Elección:** une las detecciones, elige al azar un objeto visible no usado y prepara sus tres pistas.
 3. **Coro:** "Veo, veo" y "Una cosita", con pausas para que responda la clase.
 4. **Pista k**, **Espera intento** y **Juicio**, en ciclo: hasta tres pistas con hasta tres intentos cada una.
 5. **Revelar:** el robot nombra el objeto, lo mira y lo señala.
@@ -96,7 +95,7 @@ El LLM del juez responde con el objeto nombrado (un id del catálogo o nada), si
 | 3 | Renderer: `look_at`, `wait`, `plan_done` | Sí (con mock antes) |
 | 4 | `game_manager` | No |
 | 4b | Juez LLM-first, resiliencia y expresividad | No |
-| 4c | Guion inteligente frente a LLM: condición por sesión, pistas y latencia | No |
+| 4c | Guion inteligente y pistas del LLM: modo por sesión, pistas, respaldo y latencia | No |
 | 5 | `mic_client` y Whisper | No (micrófono real al final) |
 | 6 | Consola y rosbridge | No |
 | 7 | `event_logger` y piloto | El piloto, sí |
@@ -110,9 +109,8 @@ Sin acceso al robot ni a Vertex AI, primero se avanzan las fases que no los nece
 | *Append* | Modo de apertura de un archivo que escribe al final sin borrar lo que ya tenía |
 | CDN (*content delivery network*) | Red de servidores que entrega archivos estáticos como bibliotecas de JavaScript. La consola no la usa: roslibjs va en el repo |
 | Ceros digitales | Lo que entrega un micrófono silenciado por hardware: muestras exactamente en cero. Un micrófono activo siempre tiene algo de ruido, así que los ceros marcan el mute sin umbral de voz |
-| ClueLLM | Interfaz que genera la pista 2 de la condición LLM, solo con texto: rasgos del objeto, pista 1 e intentos fallidos |
+| ClueLLM | Interfaz que genera la pista 2 con un LLM, solo con texto: rasgos del objeto, pista 1 e intentos fallidos |
 | colcon | Herramienta que compila y prueba los paquetes de un workspace ROS 2 |
-| Condición G / L | Las dos condiciones del estudio: guion inteligente (reglas sobre el catálogo) y LLM (pistas y reacciones generadas). Cada sesión juega una sola, también en la práctica |
 | Curso | Grupo de estudiantes que juega una sesión. Se registra con un código, nunca con nombres |
 | DDS (*Data Distribution Service*) | Middleware de publicación y suscripción sobre el que corre ROS 2. Los nodos se descubren dentro del mismo `ROS_DOMAIN_ID` |
 | Determinista (juez) | El juez sin LLM: comandos, coincidencia exacta y similitud de cadenas. Corre en paralelo con el LLM y es su respaldo |
@@ -120,7 +118,7 @@ Sin acceso al robot ni a Vertex AI, primero se avanzan las fases que no los nece
 | Efecto | Lo que la máquina de estados le pide al nodo que haga: publicar un plan, abrir un turno, registrar un evento |
 | *Flush* / *fsync* | Vaciar el buffer del programa hacia el sistema operativo / forzar que el sistema operativo lo escriba en el disco |
 | FSM (*finite state machine*) | Máquina de estados finitos. En el texto se dice "máquina de estados"; FSM queda para nombres de código (`fsm.py`, `SessionFSM`) |
-| Guion inteligente | Módulo determinista de la condición G: plantilla de reacción con lo que comparten el objeto nombrado y el escondido, y pista 2 por regla |
+| Guion inteligente | Módulo determinista sobre el catálogo: pista 2 por regla (el respaldo en modo llm) y, en modo guion, plantilla de reacción con lo que comparten el objeto nombrado y el escondido |
 | Hilo (*thread*) | Ejecución en paralelo dentro de un mismo proceso. El juez llama al LLM en un hilo mientras calcula el determinista |
 | HTTP (*Hypertext Transfer Protocol*) | Protocolo de la web. `make consola` sirve la consola por HTTP para abrirla desde otro dispositivo |
 | *initial_prompt* | Texto que se le da a Whisper antes del audio para sesgar su vocabulario; en veoveo, los nombres y sinónimos del catálogo |
@@ -129,6 +127,7 @@ Sin acceso al robot ni a Vertex AI, primero se avanzan las fases que no los nece
 | LED | Diodo emisor de luz; aquí, los ojos del robot |
 | LLM (*large language model*) | Modelo de lenguaje grande. En veoveo es el juez de los intentos, restringido a los ids del catálogo, y genera las reacciones del robot |
 | Mock | Implementación falsa de un proveedor, para trabajar sin cámara, sin red o sin robot |
+| Modo | `modo` de `session.yaml`: `llm` es el sistema del estudio; `guion`, solo para desarrollo sin red, hace que el guion inteligente genere todas las frases |
 | Modo degradado | Lo que pasa cuando la red falla: decide el juez determinista, las frases salen del banco, la pista 2 sale de la regla del guion y la visión se reemplaza por la calibración. Los eventos llevan `degradado: true` |
 | NAOqi | Sistema del robot NAO que expone voz, motores, cámara y LED |
 | NAT (*network address translation*) | Traducción de direcciones de red. La red de Docker en el Mac pasa por NAT, que ya bloqueó el audio del driver del robot; por eso el micrófono corre en el host |

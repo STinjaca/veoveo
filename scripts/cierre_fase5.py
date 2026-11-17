@@ -4,7 +4,7 @@
     make cierre-fase5
 
 1. Lanza en el contenedor el juego sin robot con rosbridge (bridge:=true), con una
-   sesión de prueba en la condición G: práctica y una ronda.
+   sesión de prueba en modo llm (con el proveedor mock): práctica y una ronda.
 2. Corre en el Mac el mic_client de verdad: detector de ceros, Whisper (faster-whisper)
    y rosbridge. Solo la fuente de audio es simulada: un micrófono que, silenciado,
    entrega ceros, y que "habla" frases inventadas sintetizadas con `say`.
@@ -61,7 +61,7 @@ def session_de_prueba() -> str:
     import re
     s = (RAIZ / 'veoveo' / 'config' / 'session.yaml').read_text(encoding='utf-8')
     for clave, valor in [('sesion', SESION), ('n_puestos', '4'), ('rondas', '1'),
-                         ('sin_registro', '[]'), ('condicion', 'G'), ('curso', 'CF5')]:
+                         ('sin_registro', '[]'), ('modo', 'llm'), ('curso', 'CF5')]:
         s, n = re.subn(rf'^{clave}: .*$', f'{clave}: {valor}', s, flags=re.M)
         if n != 1:
             raise AssertionError(f'session.yaml sin {clave}')

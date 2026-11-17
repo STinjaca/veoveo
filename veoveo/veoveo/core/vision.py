@@ -33,7 +33,7 @@ class VisionProvider(ABC):
     @abstractmethod
     def clues(self, target_id: str, zone: str, frame: Any,
               box_2d: Optional[list], catalog: Catalog) -> dict:
-        """Descripción y pista 1 del objeto (condición LLM):
+        """Descripción y pista 1 del objeto (modo llm):
         {"rasgos": [...], "pista": "..."}."""
 # [/lp]
 

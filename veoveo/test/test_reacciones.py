@@ -113,7 +113,7 @@ def test_guion_incompleto_o_con_listas_falla():
 def test_en_guion_la_frase_es_fija_y_se_ignora_el_llm(filtro, banco):
     g = Guion({m: f'fija {m}' + (' {seat}' if m == 'anuncio' else '') for m in MOMENTOS})
     r = Reacciones(filtro, banco, g)
-    assert r.para('fallo', '¡Casi! Sigan.', modo='G') == {
+    assert r.para('fallo', '¡Casi! Sigan.', modo='guion') == {
         'texto': 'fija fallo', 'fuente': 'guion', 'filtrada': False, 'momento': 'fallo'}
-    assert r.para('anuncio', modo='G', seat=9)['texto'] == 'fija anuncio 9'
-    assert [r.para('acierto', modo='G')['texto'] for _ in range(5)] == ['fija acierto'] * 5
+    assert r.para('anuncio', modo='guion', seat=9)['texto'] == 'fija anuncio 9'
+    assert [r.para('acierto', modo='guion')['texto'] for _ in range(5)] == ['fija acierto'] * 5

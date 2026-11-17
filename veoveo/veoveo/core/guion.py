@@ -1,4 +1,5 @@
-"""Guion inteligente de la condición G (docs/diseno.md § game_manager › Guion inteligente).
+"""Guion inteligente (docs/diseno.md § game_manager › Guion inteligente): el respaldo de
+la pista 2 en modo llm y la fuente de todas las frases en modo guion.
 
 Reglas deterministas sobre el catálogo, sin red:
 

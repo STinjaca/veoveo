@@ -14,7 +14,7 @@ Los requisitos funcionales (RF) y no funcionales (RNF) son los de `docs/diseno.m
 |---|---|
 | RF7 | Juicio de cada intento: comandos deterministas, luego el LLM; el juez determinista en paralelo |
 | RNF1 | La reacción sale en la misma llamada del juez; el robot "piensa" mientras tanto |
-| RNF3 | LLM caído: decide el determinista y, en la condición LLM, la reacción sale del banco. Visión caída: elección por calibración y pista 1 de la ficha. Todo queda degradado, marcado y alertado |
+| RNF3 | LLM caído: decide el determinista y, en modo llm, la reacción sale del banco. Visión caída: elección por calibración y pista 1 de la ficha. Todo queda degradado, marcado y alertado |
 
 El contrato está en el diseño; aquí no se repite:
 
@@ -42,7 +42,7 @@ El contrato está en el diseño; aquí no se repite:
 | Corregir un veredicto no borra la marca de ronda degradada | La copia de la ronda es anterior al juicio degradado |
 | El filtro de reacciones incluye género y número de colores, nombres y formas, y letras en "la letra T", "con la T" o una mayúscula suelta (menos Y, O, A y E) | El LLM no repite el catálogo literal; "o" y "e" son conjunciones en español |
 | El banco tiene su propia semilla (`semilla_frases`), registrada en `preflight` y en cada `reaccion` del banco; el mock del LLM usa otra | Sesión reproducible sin que el mock altere la secuencia de frases del juego |
-| `config/frases.yaml` tiene una sección `guion` (una frase fija por momento) y una `banco` (varias); cómo arma sus frases cada condición se describe en el capítulo de la fase 4c | Las frases de las dos condiciones viven en un solo archivo y pasan por el mismo filtro |
+| `config/frases.yaml` tiene una sección `guion` (una frase fija por momento) y una `banco` (varias); cómo arma sus frases cada modo se describe en el capítulo de la fase 4c | Las frases del respaldo y del modo guion viven en un solo archivo y pasan por el mismo filtro |
 | Cada frase del robot es un evento `reaccion` con `momento`, también el coro, el anuncio y la espera | El registro permite reconstruir todo lo que dijo el robot |
 | Acciones nuevas y abstractas en los planes: `breathing`, `eyes_spin` y gestos con `play_animation` | `plans.py` no depende de SinfonIA; el renderer las traduce en la fase 3 |
 | La vida autónoma se implementa como respiración (`breathing`), no con `set_autonomous_state` | En SinfonIA, apagar la vida autónoma tarda más de 2 s y vuelve a Stand, y encenderla activa el modo `interactive`, que gira la cabeza hacia la gente |
@@ -113,7 +113,7 @@ El mock la cumple sin red:
 
 ### Reacciones
 
-En la condición LLM, la frase del juez pasa por este filtro; si se descarta, o si no hay frase, sale del banco (cómo se elige la frase en cada condición: capítulo de la fase 4c):
+En modo llm, la frase del juez pasa por este filtro; si se descarta, o si no hay frase, sale del banco (cómo se elige la frase en cada modo: capítulo de la fase 4c):
 
 <<<veoveo/veoveo/core/reacciones.py#filtro-reacciones>>>
 
@@ -156,9 +156,9 @@ El `unmute` pone al robot a escuchar y el `mute` lo pone a pensar mientras llega
 | `test_judge.py` | Normalización, comandos sin LLM, el LLM decide (incluida la negación), determinista registrado (exacto, similitud, último mencionado), respaldo por error, timeout, id inválido y JSON inválido, y el mock con el catálogo real |
 | `test_fsm.py` | Resiliencia (LLM y visión), ambiguo, reacciones (LLM, filtrada, banco, timeout) y `juez_llm` al corregir una transcripción |
 | `test_reacciones.py` | Filtro (nombres, sinónimos, colores con género y número, formas, materiales, letras, largo), todo el banco pasa el filtro, semilla reproducible |
-| `test_expresividad.py` | Las dos reglas del diseño sobre sesiones completas en G y L, barrido incluido |
+| `test_expresividad.py` | Las dos reglas del diseño sobre sesiones completas en modo llm y en modo guion, barrido incluido |
 
-Las dos reglas de expresividad se verifican sobre todos los planes. Para la primera se compara la forma de los planes sin el texto de `say`; el test también exige que lo dicho sí cambie entre G y L, para que la comparación tenga sentido:
+Las dos reglas de expresividad se verifican sobre todos los planes. Para la primera se compara la forma de los planes sin el texto de `say`; el test también exige que lo dicho sí cambie entre los dos modos, para que la comparación tenga sentido:
 
 <<<veoveo/test/test_expresividad.py#regla-vf>>>
 
@@ -166,9 +166,9 @@ Para la segunda, ningún plan anterior a Revelar puede señalar ni mirar la pose
 
 <<<veoveo/test/test_expresividad.py#regla-mirada>>>
 
-El test de la primera regla detecta una expresividad que dependa de la condición: con un gesto que solo acompaña a las pistas del LLM, falla. Por eso la sesión en L usa pistas del LLM distintas de la ficha, y en G un fallo nombra un objeto del mismo color, para que salga la plantilla del guion inteligente.
+El test de la primera regla detecta una expresividad que dependa de quién redacta las frases: con un gesto que solo acompaña a las pistas del LLM, falla. Por eso la sesión en modo llm usa pistas del LLM distintas de la ficha, y en modo guion un fallo nombra un objeto del mismo color, para que salga la plantilla del guion inteligente.
 
-Las **pruebas de cierre** (`make cierre-fase4` y `make cierre-fase7a`) juegan una sesión G y una L. En las dos:
+Las **pruebas de cierre** (`make cierre-fase4` y `make cierre-fase7a`) juegan una sesión en modo llm y una en modo guion. En las dos:
 
 - Cada intento llega con `unmute`, `mute` y `asr`.
 - Hay un intento ambiguo, una ronda con el juez LLM caído y una con la visión caída.
