@@ -41,7 +41,10 @@ REVELAR = 'revelar'
 RETIRO = 'retiro'
 FIN_SESION = 'fin_sesion'
 
-CONDICIONES = ('G', 'L')                     # guion inteligente | LLM
+MODO_LLM = 'llm'          # el sistema del estudio
+MODO_GUION = 'guion'      # solo desarrollo sin red ni Vertex; no es parte del estudio
+MODOS = (MODO_LLM, MODO_GUION)
+_CONDICION_EVENTO = {MODO_LLM: 'L', MODO_GUION: 'G'}   # transitorio
 CURSO_RE = re.compile(r'[A-Za-z0-9_-]{1,16}')  # un código, nunca un nombre
 
 ZONAS = ('izquierda', 'centro', 'derecha')
@@ -74,7 +77,7 @@ class Barrer:
 
 @dataclass
 class PedirPistas:
-    """Condición L: descripción del objeto y pista 1 al vision_node (en Elección)."""
+    """Modo llm: descripción del objeto y pista 1 al vision_node (en Elección)."""
     objeto: str
     zona: Optional[str]
     box_2d: Optional[list]
@@ -90,7 +93,7 @@ class Juzgar:
 
 @dataclass
 class GenerarPista2:
-    """Condición L: pista 2 con ClueLLM, al agotar los intentos de la pista 1."""
+    """Modo llm: pista 2 con ClueLLM, al agotar los intentos de la pista 1."""
     token: int
     objeto: str
     rasgos: list
@@ -128,10 +131,10 @@ class FsmConfig:
     sesion: str = 'S0'
     n_puestos: int = 25
     sin_registro: list = field(default_factory=list)
-    condicion: str = 'G'               # G = guion inteligente, L = LLM; una sola por sesión
+    modo: str = MODO_LLM               # llm en el estudio; guion solo para desarrollo sin red
     curso: str = ''                    # código del curso, sin nombres
     rondas: int = 8                    # rondas que cuentan (session.yaml)
-    practica: bool = True              # ronda de práctica antes, en la misma condición
+    practica: bool = True              # ronda de práctica antes, en el mismo modo
     intentos_por_pista: int = 3
     pistas: int = 3
     ronda_s: float = 210.0
@@ -139,8 +142,8 @@ class FsmConfig:
     pausa_coro_s: float = 2.0
 
     def __post_init__(self):
-        if self.condicion not in CONDICIONES:
-            raise ValueError(f'condicion debe ser G o L, no {self.condicion!r}')
+        if self.modo not in MODOS:
+            raise ValueError(f'modo debe ser llm o guion, no {self.modo!r}')
         if self.curso and not CURSO_RE.fullmatch(self.curso):
             raise ValueError(f'curso debe ser un código corto (letras, números, - y _), '
                              f'no {self.curso!r}')
@@ -155,7 +158,7 @@ class FsmConfig:
     # [lp:secuencia]
     def secuencia(self, hay_objeto_practica: bool = True) -> list:
         """[practica] por ronda: la práctica (True) y luego `rondas` rondas que cuentan.
-        Todas se juegan en la condición de la sesión."""
+        Todas se juegan en el modo de la sesión."""
         practica = [True] if self.practica and hay_objeto_practica else []
         return practica + [False] * self.rondas
     # [/lp]
@@ -163,11 +166,14 @@ class FsmConfig:
     @classmethod
     def from_session(cls, session: dict) -> 'FsmConfig':
         lim = session.get('limites') or {}
+        if 'condicion' in session:
+            raise ValueError('session.yaml: `condicion` ya no existe; usa `modo: llm` '
+                             '(o `modo: guion` solo para desarrollo sin red)')
         return cls(
             sesion=str(session.get('sesion', 'S0')),
             n_puestos=int(session.get('n_puestos', 25)),
             sin_registro=list(session.get('sin_registro') or []),
-            condicion=str(session.get('condicion', 'G')),
+            modo=str(session.get('modo', MODO_LLM)),
             curso=str(session.get('curso') or ''),
             rondas=session.get('rondas', 8),
             intentos_por_pista=int(lim.get('intentos_por_pista', 3)),
@@ -192,7 +198,7 @@ class Pista:
 class Ronda:
     """Todo lo que se reinicia en cada ronda. Se copia para poder corregir veredictos."""
     numero: int
-    condicion: str                       # G | L, la de la sesión
+    modo: str                            # llm | guion, el de la sesión
     practica: bool = False               # ronda de práctica (no cuenta)
     objeto: Optional[str] = None
     zona: Optional[str] = None
@@ -206,7 +212,7 @@ class Ronda:
     acierto: Optional[bool] = None
     motivo: Optional[str] = None
     degradada: bool = False              # alguna parte corrió en modo degradado (RNF3)
-    rasgos: list = field(default_factory=list)            # descripción del objeto (condición L)
+    rasgos: list = field(default_factory=list)            # descripción del objeto (modo llm)
     pista2_llm: bool = False             # la pista 2 la genera ClueLLM
     pista2_respaldo: Optional['Pista'] = None   # regla del guion si se veta la del LLM
     intentos_fallidos: list = field(default_factory=list)  # textos de la ronda, sin puestos sin registro
@@ -285,7 +291,7 @@ class SessionFSM:
             'sesion': self.cfg.sesion,
             'curso': self.cfg.curso,
             'ronda': r.numero if r else None,
-            'condicion': self.cfg.condicion,
+            'condicion': _CONDICION_EVENTO[self.cfg.modo],
             'estado': self.estado,
             'tipo': tipo,
         }
@@ -303,14 +309,14 @@ class SessionFSM:
         L: la del LLM filtrada, o el banco. `intento`: id del objeto nombrado. La
         plantilla repite lo que dijo el estudiante: en un puesto sin registro se dice,
         pero el evento se guarda sin texto."""
-        if self.cfg.condicion == 'G' and momento == FALLO:
+        if self.cfg.modo == MODO_GUION and momento == FALLO:
             texto, atributo = self.guion.reaccion_fallo(intento, self.ronda.objeto)
             if texto:
                 return [self._evento('reaccion', degradado=degradado,
                                      texto=None if sin_registro else texto,
                                      fuente='regla', filtrada=False, momento=momento,
                                      atributo=atributo, sin_registro=sin_registro)], texto
-        datos = self.reacciones.para(momento, texto_llm, modo=self.cfg.condicion, **fmt)
+        datos = self.reacciones.para(momento, texto_llm, modo=self.cfg.modo, **fmt)
         return [self._evento('reaccion', degradado=degradado, **datos)], datos['texto']
     # [/lp]
 
@@ -368,7 +374,7 @@ class SessionFSM:
             'pausado': self.pausado,
             'ronda': r.numero if r else None,
             'curso': self.cfg.curso,
-            'condicion': self.cfg.condicion,
+            'condicion': _CONDICION_EVENTO[self.cfg.modo],
             'practica': bool(r and r.practica),
             'k': r.k if r else 0,
             'intentos_en_pista': r.intentos_en_pista if r else 0,
@@ -423,7 +429,7 @@ class SessionFSM:
         self._ronda_idx = idx
         practica = self._rondas[idx]
         numero = idx if self._rondas[0] else idx + 1   # práctica = ronda 0
-        self.ronda = Ronda(numero=numero, condicion=self.cfg.condicion, practica=practica)
+        self.ronda = Ronda(numero=numero, modo=self.cfg.modo, practica=practica)
         self._tiempo_vencido = False
         self._ultimo_juicio = None
         self._esperando_pista2 = None
@@ -486,7 +492,7 @@ class SessionFSM:
         efectos.append(self._evento('eleccion', objeto=obj.id, zona=r.zona,
                                     visibles=sorted(visibles), metodo=metodo,
                                     degradado=bool(zonas_fallidas)))
-        if r.condicion == 'L':
+        if r.modo == MODO_LLM:
             if metodo == 'calibracion':
                 # Sin frame de la zona no hay pistas de visión: se usa la ficha.
                 return efectos + self._preparar_pistas(None, degradado=True)
@@ -497,9 +503,9 @@ class SessionFSM:
 
     def pistas_listas(self, clues: Optional[dict], error: Optional[str] = None,
                       ms: Optional[float] = None) -> list:
-        """Condición L: descripción {rasgos, pista} del vision_node. `None` si la visión
+        """Modo llm: descripción {rasgos, pista} del vision_node. `None` si la visión
         falló: las pistas salen de la ficha y quedan degradadas."""
-        if self.estado != ELECCION or self.ronda.condicion != 'L':
+        if self.estado != ELECCION or self.ronda.modo != MODO_LLM:
             return []
         if clues is None:
             efectos = self._degradar('vision', 'La visión no describió el objeto'
@@ -743,7 +749,7 @@ class SessionFSM:
             if r.k + 1 == 2:
                 if r.pista2_llm:
                     return self._pedir_pista2(reaccion)
-                return ([self._pista2_regla(degradado=r.condicion == 'L')]
+                return ([self._pista2_regla(degradado=r.modo == MODO_LLM)]
                         + self._decir_pista(2, tras_fallo=True, reaccion=reaccion))
             return self._decir_pista(r.k + 1, tras_fallo=True, reaccion=reaccion)
         return self._pasar_a_turno(tras_fallo=True, reaccion=reaccion)
@@ -751,7 +757,7 @@ class SessionFSM:
 
     # [lp:pista2]
     def _pedir_pista2(self, reaccion: Optional[str]) -> list:
-        """Condición L: la pista 2 se genera al agotar los intentos de la pista 1, con lo
+        """Modo llm: la pista 2 se genera al agotar los intentos de la pista 1, con lo
         que la clase dijo sin acertar. La ronda espera en Pista hasta `pista2_lista`."""
         r = self.ronda
         self.estado = PISTA
@@ -939,7 +945,7 @@ class SessionFSM:
     def _cmd_veto_clue(self, args) -> list:
         r = self.ronda
         k = int(args.get('k', r.k if r else 0))
-        if not r or r.condicion != 'L' or not 1 <= k <= len(r.pistas):
+        if not r or r.modo != MODO_LLM or not 1 <= k <= len(r.pistas):
             return []
         p = r.pistas[k - 1]
         if p.fuente != 'llm':

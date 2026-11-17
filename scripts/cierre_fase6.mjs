@@ -5,14 +5,14 @@
  *   make cierre-fase6            (compila en el contenedor y corre este script en el Mac)
  *
  * 1. Lanza en el contenedor `juego_sin_robot.launch.py bridge:=true` con una sesión de
- *    prueba en la condición L (práctica y 3 rondas) y publica rosbridge en el Mac.
+ *    prueba en modo llm (práctica y 3 rondas) y publica rosbridge en el Mac.
  * 2. Abre las dos vistas de la consola (host/console/index.html) en Chrome sin ventana,
  *    con Playwright, y hace clic en sus botones como el tallerista y el operador.
  * 3. "La clase" (este script, por rosbridge) responde los turnos como el mic_client:
  *    mic_event unmute y mute, y la transcripción en /veoveo/asr. Frases inventadas.
  * 4. Verifica en el JSONL del event_logger lo que hizo la consola.
  *
- * Guion (condición L):
+ * Guion (modo llm):
  *   0  práctica: acierto; el operador confirma el retiro
  *   1  el operador veta la pista 1; el tallerista pausa, reanuda y repite;
  *      el operador marca sin registro al puesto del turno; fallo;
@@ -73,7 +73,7 @@ function sessionDePrueba() {
     [/^n_puestos: .*$/m, 'n_puestos: 6'],
     [/^rondas: .*$/m, 'rondas: 3'],
     [/^sin_registro: .*$/m, 'sin_registro: []'],
-    [/^condicion: .*$/m, 'condicion: L'],
+    [/^modo: .*$/m, 'modo: llm'],
     [/^curso: .*$/m, 'curso: CF6'],
   ];
   for (const [re, nuevo] of cambios) {

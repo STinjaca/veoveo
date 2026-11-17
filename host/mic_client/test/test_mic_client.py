@@ -11,7 +11,7 @@ from mic_client.cliente import MicClient
 from mic_client.detector import DetectorCeros, DetectorManual
 from mic_client.fuentes import TASA, FuenteSimulada, remuestrear
 from mic_client.stt import (MODELO_POR_DEFECTO, TranscriptorFijo, a_float, cargar_catalogo,
-                            crear, elegir_backend, prompt_catalogo)
+                            crear, desde_config, elegir_backend, prompt_catalogo)
 from mic_client.turnos import ASR, MIC_EVENT, GestorTurnos, Publicar, Transcribir
 
 CATALOGO = Path(__file__).resolve().parents[3] / 'veoveo' / 'config' / 'catalog.yaml'
@@ -277,3 +277,15 @@ def test_backend_auto_y_modelos_por_defecto():
     assert MODELO_POR_DEFECTO == {'mlx': 'small', 'faster': 'base', 'openai': 'base'}
     with pytest.raises(ValueError, match='backend'):
         crear('vosk')
+
+
+def test_modelo_stt_desde_session_yaml():
+    import yaml
+    sesion = yaml.safe_load((CATALOGO.parent / 'session.yaml').read_text(encoding='utf-8'))
+    assert sesion['modelos']['stt'] == 'mlx-small'
+    assert desde_config('mlx-small', 'Darwin', 'arm64') == ('mlx', 'small')
+    assert desde_config('mlx-small', 'Linux', 'x86_64') == ('faster', 'base')
+    assert desde_config('faster-tiny', 'Darwin', 'arm64') == ('faster', 'tiny')
+    for malo in ('whisper-local', 'mlx', '', None):
+        with pytest.raises(ValueError, match='modelos.stt'):
+            desde_config(malo, 'Darwin', 'arm64')

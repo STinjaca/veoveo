@@ -22,12 +22,13 @@ from pathlib import Path
 from urllib.parse import urlparse
 
 from mic_client.detector import DetectorCeros, DetectorManual
-from mic_client.stt import a_float, cargar_catalogo, crear, prompt_catalogo
+from mic_client.stt import a_float, cargar_catalogo, crear, desde_config, prompt_catalogo
 from mic_client.turnos import GestorTurnos, Publicar, Transcribir
 
 log = logging.getLogger('mic_client')
 RAIZ = Path(__file__).resolve().parents[3]
 CATALOGO = RAIZ / 'veoveo' / 'config' / 'catalog.yaml'
+SESION = RAIZ / 'veoveo' / 'config' / 'session.yaml'
 
 
 class Rosbridge:
@@ -164,10 +165,13 @@ def main(argv=None):
     p.add_argument('--modo', choices=('ceros', 'manual'), default='ceros',
                    help='ceros: el micrófono silenciado entrega ceros digitales; '
                         'manual: el operador marca inicio y fin desde la consola')
-    p.add_argument('--backend', choices=('auto', 'faster', 'mlx', 'openai'), default='auto',
-                   help='auto: mlx en Apple Silicon, faster en lo demás')
+    p.add_argument('--backend', choices=('auto', 'faster', 'mlx', 'openai'), default=None,
+                   help='por defecto, modelos.stt de --sesion; auto: mlx en Apple Silicon, '
+                        'faster en lo demás')
     p.add_argument('--modelo', default=None,
                    help='tiny, base, small, medium… (por defecto: small en mlx, base en faster)')
+    p.add_argument('--sesion', type=Path, default=SESION,
+                   help='session.yaml de donde se lee modelos.stt si no se da --backend')
     p.add_argument('--dispositivo', default=None, help='nombre o índice del micrófono (sounddevice)')
     p.add_argument('--umbral-ceros', type=int, default=0,
                    help='amplitud máxima que cuenta como cero digital')
@@ -188,8 +192,16 @@ def main(argv=None):
     fuente = FuenteMicrofono(dispositivo)
     log.info('micrófono: %s (%d Hz)', fuente.nombre, fuente.tasa_disp)
     detector = DetectorCeros(umbral=a.umbral_ceros) if a.modo == 'ceros' else DetectorManual()
-    log.info('cargando Whisper (%s)…', a.backend)
-    transcriptor = crear(a.backend, a.modelo)
+    backend, modelo = a.backend, a.modelo
+    if backend is None:
+        import platform
+        import yaml
+        sesion = yaml.safe_load(a.sesion.read_text(encoding='utf-8')) or {}
+        stt = (sesion.get('modelos') or {}).get('stt')
+        backend, modelo_cfg = desde_config(stt, platform.system(), platform.machine())
+        modelo = modelo or modelo_cfg
+    log.info('cargando Whisper (%s)…', backend)
+    transcriptor = crear(backend, modelo)
     log.info('Whisper listo: %s', transcriptor.nombre)
     prompt = prompt_catalogo(cargar_catalogo(a.catalogo))
     transporte = Rosbridge(a.ws)

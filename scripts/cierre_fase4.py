@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
-"""Prueba de cierre del juego sin robot: una sesión G y una sesión L completas.
+"""Prueba de cierre del juego sin robot: una sesión en modo llm y una en modo guion.
 
 Corre dentro del contenedor aislado (`make cierre-fase4`), con el paquete ya
-compilado. Para cada condición escribe un session.yaml temporal (el instalado, con
-`condicion`, `curso` y `sesion` propios), lanza `juego_sin_robot.launch.py`
+compilado. Para cada modo escribe un session.yaml temporal (el instalado, con
+`modo`, `curso` y `sesion` propios), lanza `juego_sin_robot.launch.py`
 (event_logger, game_manager, vision_node mock y fake_renderer inmediato), juega la
 práctica y las 8 rondas, guarda /veoveo/events en JSONL y verifica los eventos.
 
@@ -11,7 +11,7 @@ Cada intento manda unmute, mute y la transcripción, como hará el mic_client. L
 fallas de red se simulan con parámetros de los nodos mock (servicio set_parameters):
 `mock_llm_falla` y `mock_clue_falla` en el game_manager y `mock_falla` en el vision_node.
 
-Sesión G (guion inteligente):
+Sesión guion (desarrollo sin red; el guion inteligente genera todas las frases):
     0: práctica → acierto en la pista 1
     1: ambiguo (el mismo puesto repite); fallo con un objeto del mismo color
        (plantilla), fallo sin objeto (frase fija) y acierto
@@ -22,7 +22,7 @@ Sesión G (guion inteligente):
     6: rendición
     7: visión caída → elección por calibración; saltar ronda
     8: pausa, corrección de transcripción y corrección de veredicto a acierto
-Sesión L (LLM):
+Sesión llm (el sistema del estudio):
     0: práctica → pista 1 del LLM y acierto
     1: pista 1 filtrada (nombra un objeto); 3 fallos, pista 2 del LLM con los
        intentos fallidos y acierto en la pista 2
@@ -64,7 +64,8 @@ QOS_STATE = QoSProfile(depth=1, reliability=ReliabilityPolicy.RELIABLE,
 FALLO = 'no sé qué es'          # el juez no lo reconoce y el LLM mock devuelve null
 AMBIGUO = 'el banano o la manzana'   # nombra dos objetos: el LLM mock lo marca ambiguo
 COMUNES = ('ts', 'sesion', 'curso', 'ronda', 'condicion', 'estado', 'tipo')
-CONDICIONES = ('G', 'L')
+MODOS = ('llm', 'guion')
+CONDICION_EVENTO = {'llm': 'L', 'guion': 'G'}   # transitorio
 
 
 class Harness(Node):
@@ -217,7 +218,7 @@ class Harness(Node):
 
 
 # [lp:guion]
-def jugar_g(h: Harness):
+def jugar_guion(h: Harness):
     gm, vn = '/game_manager', '/vision_node'
     # 0 · práctica: acierto en la pista 1
     t = h.turno(timeout=30)
@@ -270,7 +271,7 @@ def jugar_g(h: Harness):
     h.evento(lambda e: e['tipo'] == 'fin_sesion', 15, 'fin_sesion')
 
 
-def jugar_l(h: Harness):
+def jugar_llm(h: Harness):
     gm, vn = '/game_manager', '/vision_node'
     # 0 · práctica: pista 1 del LLM y acierto
     t = h.turno(timeout=30)
@@ -315,7 +316,7 @@ def jugar_l(h: Harness):
 
 
 def corregir(h: Harness, vetar: bool):
-    """Pausa y reanuda, veta la pista 1 (en L), falla, corrige la transcripción (sigue
+    """Pausa y reanuda, veta la pista 1 (modo llm), falla, corrige la transcripción (sigue
     siendo fallo), falla de nuevo y el operador corrige el veredicto a acierto."""
     t = h.turno()
     ronda = h.state.get('ronda')
@@ -339,27 +340,27 @@ def corregir(h: Harness, vetar: bool):
     h.retirar()
 
 
-JUGAR = {'G': jugar_g, 'L': jugar_l}
+JUGAR = {'guion': jugar_guion, 'llm': jugar_llm}
 
 # Revelar por ronda: (motivo, acierto, pistas, intentos). El ambiguo no cuenta.
 REVELAR = {
-    'G': {0: ('acierto', True, 1, 1), 1: ('acierto', True, 1, 3), 2: ('acierto', True, 3, 7),
+    'guion': {0: ('acierto', True, 1, 1), 1: ('acierto', True, 1, 3), 2: ('acierto', True, 3, 7),
           3: ('9_fallos', False, 3, 9), 4: ('acierto', True, 1, 2), 5: ('acierto', True, 2, 4),
           6: ('rendicion', False, 1, 1), 8: ('acierto', True, 1, 2)},
-    'L': {0: ('acierto', True, 1, 1), 1: ('acierto', True, 2, 4), 2: ('rendicion', False, 2, 4),
+    'llm': {0: ('acierto', True, 1, 1), 1: ('acierto', True, 2, 4), 2: ('rendicion', False, 2, 4),
           3: ('acierto', True, 2, 4), 5: ('acierto', True, 1, 2), 6: ('9_fallos', False, 3, 9),
           7: ('acierto', True, 3, 7), 8: ('acierto', True, 1, 1)},
 }
-SALTADA = {'G': 7, 'L': 4}
-DEGRADADAS = {'G': [2, 4, 7], 'L': [2, 4, 7]}
-JUEZ_CAIDO = {'G': 2, 'L': 7}
-CORREGIDA = {'G': 8, 'L': 5}
+SALTADA = {'guion': 7, 'llm': 4}
+DEGRADADAS = {'guion': [2, 4, 7], 'llm': [2, 4, 7]}
+JUEZ_CAIDO = {'guion': 2, 'llm': 7}
+CORREGIDA = {'guion': 8, 'llm': 5}
 
 
 def verificar(events: list, session: dict, catalog=None) -> list:
     """Devuelve la lista de fallos (vacía si todo está bien)."""
     fallos = []
-    cond = session['condicion']
+    cond = session['modo']
     sin_registro = session.get('sin_registro', [])
 
     def check(c, msg):
@@ -382,9 +383,10 @@ def verificar(events: list, session: dict, catalog=None) -> list:
         return [e for e in por_ronda[r] if e['tipo'] == tipo
                 and all(e.get(k) == v for k, v in campos.items())]
 
-    # Una sola condición y un curso en toda la sesión; la práctica marcada.
-    check({(e.get('condicion'), e.get('curso')) for e in events} == {(cond, session['curso'])},
-          'condición o curso distintos de session.yaml')
+    # Un solo modo y un curso en toda la sesión; la práctica marcada.
+    check({(e.get('condicion'), e.get('curso')) for e in events}
+          == {(CONDICION_EVENTO[cond], session['curso'])},
+          'modo o curso distintos de session.yaml')
     check(all(e.get('practica') is True for e in por_ronda[0])
           and not any('practica' in e for r in range(1, 9) for e in por_ronda[r]),
           'práctica mal marcada')
@@ -409,13 +411,13 @@ def verificar(events: list, session: dict, catalog=None) -> list:
     sal = SALTADA[cond]
     check(len(de(sal, 'ronda_saltada')) == 1 and not de(sal, 'revelar'), f'ronda {sal}: no quedó como saltada')
 
-    # Pistas: la 1 y la 3 de la ficha (G) o la 1 del LLM (L); la 2 por regla o del LLM.
+    # Pistas: la 1 y la 3 de la ficha (guion) o la 1 del LLM (llm); la 2 por regla o del LLM.
     pistas = {r: {e['k']: e for e in de(r, 'pista_generada')} for r in range(9)}
     reacciones = [e for e in events if e['tipo'] == 'reaccion']
     for r in range(9):
         if 3 in pistas[r]:
             check(pistas[r][3]['fuente'] == 'ficha', f'ronda {r}: pista 3 no es de la ficha')
-    if cond == 'G':
+    if cond == 'guion':
         for r in range(9):
             check(pistas[r].get(1, {}).get('fuente') == 'ficha', f'ronda {r}: pista 1 no es de la ficha')
             check(pistas[r].get(2, {}).get('fuente', 'regla') == 'regla', f'ronda {r}: pista 2 no es regla')
@@ -433,7 +435,7 @@ def verificar(events: list, session: dict, catalog=None) -> list:
               f'ronda 3: pista 2 {p2} != regla {esperada} (dichos {dichos})')
         check(len(dichos) >= 2, f'ronda 3: pocos objetos dichos con registro: {dichos}')
     else:
-        check(not {e['fuente'] for e in reacciones} & {'guion', 'regla'}, 'frase de guion en L')
+        check(not {e['fuente'] for e in reacciones} & {'guion', 'regla'}, 'frase de guion en modo llm')
         check(any(e['fuente'] == 'llm' and e['momento'] in ('fallo', 'acierto') for e in reacciones),
               'sin reacciones del LLM')
         check(pistas[0].get(1, {}).get('fuente') == 'llm', f'práctica: pista 1 {pistas[0].get(1)}')
@@ -464,12 +466,12 @@ def verificar(events: list, session: dict, catalog=None) -> list:
     check(not any(e['degradado'] for e in de(jc + 1, 'juez_llm')), f'ronda {jc + 1}: el LLM no se recuperó')
 
     # Ambiguo: el mismo puesto repite sin gastar intento.
-    amb = 1 if cond == 'G' else 8
+    amb = 1 if cond == 'guion' else 8
     check(len(de(amb, 'veredicto', resultado='ambiguo', metodo='llm')) == 1, f'ronda {amb}: sin ambiguo')
     seats = [e['seat'] for e in de(amb, 'turno')]
     check(len(seats) >= 2 and seats[0] == seats[1], f'ronda {amb}: el puesto no repitió {seats}')
 
-    if cond == 'G':
+    if cond == 'guion':
         check(len(de(4, 'veredicto', resultado='fallo', metodo='timeout')) == 1, 'ronda 4: sin veredicto timeout')
         lento = [e for e in de(4, 'juez_llm') if e['degradado']]
         check(len(lento) == 1 and 'sin respuesta' in (lento[0]['error'] or ''), f'ronda 4: juicio lento {lento}')
@@ -521,26 +523,26 @@ def verificar(events: list, session: dict, catalog=None) -> list:
     return fallos
 
 
-def session_de_prueba(cfg: Path, condicion: str, destino: Path) -> dict:
-    """session.yaml instalado, con la condición, el curso y el nombre de sesión de la prueba."""
+def session_de_prueba(cfg: Path, modo: str, destino: Path) -> dict:
+    """session.yaml instalado, con el modo, el curso y el nombre de sesión de la prueba."""
     import yaml
     with open(cfg / 'session.yaml', encoding='utf-8') as f:
         session = yaml.safe_load(f)
-    session.update(condicion=condicion, curso=f'C{condicion}', sesion=f'cierre-{condicion}')
+    session.update(modo=modo, curso=f'C{modo}', sesion=f'cierre-{modo}')
     destino.write_text(yaml.safe_dump(session, allow_unicode=True), encoding='utf-8')
     return session
 
 
-def correr_sesion(out: Path, seed: int, logs_dir: str, condicion: str, al_retirar=None):
-    """Lanza el juego sin robot, juega la sesión de `condicion` y devuelve
+def correr_sesion(out: Path, seed: int, logs_dir: str, modo: str, al_retirar=None):
+    """Lanza el juego sin robot, juega la sesión en `modo` y devuelve
     (eventos, fallos, segundos, session).
 
     `logs_dir` es el directorio del event_logger: debe ser uno nuevo por corrida,
     para no mezclar pruebas con los logs de sesiones reales."""
     cfg = Path(get_package_share_directory('veoveo')) / 'config'
     catalog = load_catalog(cfg / 'catalog.yaml')
-    session_file = Path(logs_dir) / f'session-{condicion}.yaml'
-    session = session_de_prueba(cfg, condicion, session_file)
+    session_file = Path(logs_dir) / f'session-{modo}.yaml'
+    session = session_de_prueba(cfg, modo, session_file)
 
     if not rclpy.ok():
         rclpy.init()
@@ -556,17 +558,17 @@ def correr_sesion(out: Path, seed: int, logs_dir: str, condicion: str, al_retira
     fallos = []
     try:
         h.iniciar()
-        JUGAR[condicion](h)
-        if condicion == 'G':
+        JUGAR[modo](h)
+        if modo == 'guion':
             lento = getattr(h, 'lento', None)
             # El juez lento tarda ~llm_timeout_s (2 s); mientras tanto el estado debe seguir
             # publicándose (cada 1 s): si el juicio bloqueara el nodo, no llegaría ninguno.
             if not lento or lento['s'] < 1.8 or lento['estados'] < 1:
-                fallos.append(f'[G] ronda 4: el juicio lento bloqueó el nodo o no tardó: {lento}')
+                fallos.append(f'[guion] ronda 4: el juicio lento bloqueó el nodo o no tardó: {lento}')
             else:
                 print(f"   juicio lento: {lento['s']:.1f} s, {lento['estados']} estados publicados mientras tanto")
     except AssertionError as e:
-        fallos.append(f'[{condicion}] el guion se detuvo: {e}')
+        fallos.append(f'[{modo}] el guion de la prueba se detuvo: {e}')
     finally:
         h.spin_for(0.5)
         os.killpg(proc.pid, signal.SIGINT)
@@ -594,13 +596,13 @@ def resumen(events: list, out) -> str:
 
 
 def main() -> int:
-    ap = argparse.ArgumentParser(description='Prueba de cierre: sesiones G y L sin robot')
+    ap = argparse.ArgumentParser(description='Prueba de cierre: sesiones llm y guion sin robot')
     ap.add_argument('--out-dir', default='logs')
     ap.add_argument('--seed', type=int, default=4)
-    ap.add_argument('--condiciones', nargs='+', default=list(CONDICIONES), choices=CONDICIONES)
+    ap.add_argument('--modos', nargs='+', default=list(MODOS), choices=MODOS)
     args = ap.parse_args()
     fallos = []
-    for cond in args.condiciones:
+    for cond in args.modos:
         out = Path(args.out_dir) / f'cierre-fase4-{cond}.jsonl'
         out.parent.mkdir(parents=True, exist_ok=True)
         logs_dir = tempfile.mkdtemp(prefix=f'veoveo-cierre4-{cond}-')
@@ -613,7 +615,7 @@ def main() -> int:
         for f_ in fallos:
             print(f'  - {f_}')
         return 1
-    print('\nOK: prueba de cierre superada (sesiones ' + ' y '.join(args.condiciones) + ').')
+    print('\nOK: prueba de cierre superada (sesiones ' + ' y '.join(args.modos) + ').')
     rclpy.shutdown()
     return 0
 

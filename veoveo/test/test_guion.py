@@ -104,14 +104,14 @@ def test_pista2_tiene_al_menos_un_atributo_para_todo_el_kit(catalogo_real, guion
 
 # --- En la máquina de estados -------------------------------------------------------
 
-def jugar_ronda(catalog, condicion, intentos):
+def jugar_ronda(catalog, modo, intentos):
     m = SessionFSM(catalog, Judge(catalog, MockJudgeLLM(catalog, banco_test())),
-                   FsmConfig(n_puestos=5, condicion=condicion, rondas=1, practica=False),
+                   FsmConfig(n_puestos=5, modo=modo, rondas=1, practica=False),
                    clock=lambda: 0.0, rng=random.Random(0),
                    reacciones=Reacciones(FiltroReacciones(catalog), banco_test(),
                                          Guion(GUION_TEST)))
     eff = m.start() + m.barrido_listo({'izquierda': [Detection('taza', True, [1, 2, 3, 4])]})
-    if condicion == 'L':
+    if modo == 'llm':
         eff = m.pistas_listas({'rasgos': ['brillante'], 'pista': 'Brilla mucho.'})
     todos = list(eff)
     for texto in intentos:
@@ -144,7 +144,7 @@ def eventos(efectos, tipo):
 
 def test_ronda_g_reacciona_con_la_plantilla_y_arma_la_pista2_por_regla(catalogo_real):
     # Taza: roja, de plástico, para tomar. Pelota: roja. Banano: nada en común. Jarra: de plástico.
-    m, efs = jugar_ronda(catalogo_real, 'G', ['la pelota', 'el banano', 'la jarra'])
+    m, efs = jugar_ronda(catalogo_real, 'guion', ['la pelota', 'el banano', 'la jarra'])
     reac = [(r['fuente'], r['texto'], r.get('atributo')) for r in eventos(efs, 'reaccion')
             if r['momento'] == 'fallo']
     assert reac == [('regla', 'La pelota también es roja, pero no es.', 'color'),
@@ -162,7 +162,7 @@ def test_ronda_g_reacciona_con_la_plantilla_y_arma_la_pista2_por_regla(catalogo_
 
 
 def test_ronda_l_no_usa_la_plantilla(catalogo_real):
-    _, efs = jugar_ronda(catalogo_real, 'L', ['la pelota', 'el banano', 'la jarra'])
+    _, efs = jugar_ronda(catalogo_real, 'llm', ['la pelota', 'el banano', 'la jarra'])
     fuentes = {r['fuente'] for r in eventos(efs, 'reaccion') if r['momento'] == 'fallo'}
     assert fuentes <= {'llm', 'banco'}
     g2, = [g for g in eventos(efs, 'pista_generada') if g['k'] == 2]
@@ -172,7 +172,7 @@ def test_ronda_l_no_usa_la_plantilla(catalogo_real):
 def test_puesto_sin_registro_no_cuenta_para_la_regla(catalogo_real):
     """Como en L, lo de un puesto sin registro no se guarda ni alimenta la pista 2."""
     m = SessionFSM(catalogo_real, Judge(catalogo_real, MockJudgeLLM(catalogo_real, banco_test())),
-                   FsmConfig(n_puestos=5, sin_registro=[1], condicion='G', rondas=1,
+                   FsmConfig(n_puestos=5, sin_registro=[1], modo='guion', rondas=1,
                              practica=False),
                    clock=lambda: 0.0, rng=random.Random(0))
     m.start()

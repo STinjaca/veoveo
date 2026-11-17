@@ -2,7 +2,7 @@
 """Prueba de cierre de la fase 7a: el event_logger guarda la sesión completa en JSONL.
 
 Corre dentro del contenedor aislado (`make cierre-fase7a`). Juega las mismas
-sesiones G y L que la prueba de cierre del juego (scripts/cierre_fase4.py), con el
+sesiones (modo llm y modo guion) que la prueba de cierre del juego (scripts/cierre_fase4.py), con el
 event_logger escribiendo en un directorio nuevo, y verifica cada archivo
 `<logs_dir>/<sesion>.jsonl` que dejó el logger:
 
@@ -23,7 +23,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-from cierre_fase4 import CONDICIONES, correr_sesion, resumen, verificar  # noqa: E402
+from cierre_fase4 import MODOS, correr_sesion, resumen, verificar  # noqa: E402
 
 from ament_index_python.packages import get_package_share_directory  # noqa: E402
 from veoveo.core.catalog import load_catalog  # noqa: E402
@@ -54,7 +54,7 @@ def main() -> int:
     fallos = []
     tipos = set()
 
-    for cond in CONDICIONES:
+    for cond in MODOS:
         out = Path(f'logs/cierre-fase7a-arnes-{cond}.jsonl')
         out.parent.mkdir(parents=True, exist_ok=True)
         flush_ok = []

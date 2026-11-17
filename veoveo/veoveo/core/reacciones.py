@@ -120,12 +120,12 @@ class Reacciones:
         self.guion = guion or guion_por_defecto()
 
     # [lp:reacciones-para]
-    def para(self, momento: str, texto_llm: Optional[str] = None, modo: str = 'L',
+    def para(self, momento: str, texto_llm: Optional[str] = None, modo: str = 'llm',
              **fmt) -> dict:
         """Campos del evento reaccion: texto, fuente (guion | llm | banco), filtrada,
-        momento y, para el banco, semilla e índice. En Guion la frase es siempre la fija
-        y la del LLM se ignora; en LLM, la del LLM filtrada, con respaldo del banco."""
-        if modo == 'G':
+        momento y, para el banco, semilla e índice. En modo guion la frase es siempre la fija
+        y la del LLM se ignora; en modo llm, la del LLM filtrada, con respaldo del banco."""
+        if modo == 'guion':
             return {'texto': self.guion.texto(momento, **fmt), 'fuente': FUENTE_GUION,
                     'filtrada': False, 'momento': momento}
         filtrada, motivo = False, None

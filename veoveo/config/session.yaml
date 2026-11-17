@@ -1,7 +1,7 @@
 sesion: S1
 n_puestos: 25
 sin_registro: [7, 18]
-condicion: G                   # G = guion inteligente, L = LLM; una sola por sesión (curso)
+modo: llm                      # llm en el estudio; guion solo para desarrollo sin red
 curso: C1                      # código del curso, sin nombres
 rondas: 8                      # rondas que cuentan, después de la de práctica
 limites:
@@ -14,7 +14,7 @@ modelos:
   provider: mock            # mock (sin red) | genai (AI Studio en desarrollo, Vertex AI en sesión)
   vision: gemini-flash      # nombre exacto según lo disponible en Vertex AI
   juez: gemini-flash
-  stt: whisper-local        # tamaño del modelo por definir en el piloto
+  stt: mlx-small            # mlx-small en el Mac, faster-base en Ubuntu; se revisa con voces reales
 juez:
   similitud_umbral: 0.8     # Levenshtein normalizado; valor inicial, se calibra en el piloto
   llm_timeout_s: 2          # sin respuesta: veredicto determinista marcado para revisión

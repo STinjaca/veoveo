@@ -139,6 +139,22 @@ def elegir_backend(sistema: str, maquina: str) -> str:
 # [/lp]
 
 
+# [lp:stt-config]
+def desde_config(valor: str, sistema: str, maquina: str) -> tuple:
+    """(backend, modelo) a partir de `modelos.stt` de session.yaml, como `mlx-small`.
+    mlx solo corre en Apple Silicon: en otra máquina se usa el backend automático con
+    su modelo por defecto (faster-base en el portátil Ubuntu), sin cambiar la config."""
+    backend, _, modelo = str(valor or '').partition('-')
+    if backend not in BACKENDS or not modelo:
+        raise ValueError(f'modelos.stt debe ser <backend>-<modelo> con backend en {BACKENDS}, '
+                         f'como mlx-small; no {valor!r}')
+    if backend == 'mlx' and elegir_backend(sistema, maquina) != 'mlx':
+        backend = elegir_backend(sistema, maquina)
+        return backend, MODELO_POR_DEFECTO[backend]
+    return backend, modelo
+# [/lp]
+
+
 def crear(backend: str = 'auto', modelo=None) -> Transcriptor:
     import platform
     if backend == 'auto':
