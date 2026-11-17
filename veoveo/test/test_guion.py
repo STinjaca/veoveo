@@ -1,4 +1,4 @@
-"""Guion inteligente (condición G): reacción a un fallo y pista 2 por regla."""
+"""Guion inteligente (respaldo en modo llm, todo en modo guion): reacción a un fallo y pista 2 por regla."""
 
 import itertools
 import random

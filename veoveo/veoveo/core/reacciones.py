@@ -51,7 +51,7 @@ def menciona_letra(texto: str, letras: set) -> Optional[str]:
 
 # [lp:filtro-pistas]
 class FiltroPistas:
-    """Pistas generadas (condición LLM): se descartan si contienen un nombre, un
+    """Pistas generadas por el LLM: se descartan si contienen un nombre, un
     sinónimo o la letra inicial de cualquier objeto del catálogo."""
 
     def __init__(self, catalog: Catalog):

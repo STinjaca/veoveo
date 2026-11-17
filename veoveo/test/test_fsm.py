@@ -82,7 +82,7 @@ def fallar(m, texto='no sé qué es'):
 
 def siguiente_turno(m, eff, pista2='Piensen en otra cosa.'):
     """Desde los efectos de un fallo, ejecuta planes hasta tener el turno abierto.
-    En la condición L responde la pista 2 si la piden."""
+    En modo llm responde la pista 2 si la piden."""
     while not m._escuchando:
         pide = of(eff, F.GenerarPista2)
         eff = m.pista2_lista(pide[0].token, pista2, {'ms': 7}) if pide else done(m, eff)
@@ -436,7 +436,7 @@ def test_ronda_de_practica_primero(catalogo_real):
     assert pide.objeto == 'olla' and m.estado == F.ELECCION
 
 
-# --- Condición Visión ---------------------------------------------------------
+# --- Pistas según el modo ------------------------------------------------------
 
 def test_guion_las_tres_pistas_de_la_ficha_sin_pedir_vision(catalogo_real):
     m, _ = make(catalogo_real, modo='guion')
@@ -704,7 +704,7 @@ def test_vision_caida_en_una_zona_elige_con_la_calibracion(catalogo_real):
     assert len(of(eff, Alerta)) == 1 and m.ronda.degradada
 
 
-def test_vision_caida_en_v_usa_pistas_de_ficha_sin_pedirlas(catalogo_real):
+def test_vision_caida_en_modo_llm_usa_pistas_de_ficha_sin_pedirlas(catalogo_real):
     m, _ = make_degradable(catalogo_real, modo='llm')
     m.start()
     fallidas = {z: 'falla simulada' for z in ('izquierda', 'centro', 'derecha')}
@@ -722,6 +722,38 @@ def test_pistas_de_vision_caidas_degradan(catalogo_real):
     eff = m.pistas_listas(None, error='Detect sin respuesta')
     assert [g['degradado'] for g in events(eff, 'pista_generada')][:1] == [True]
     assert 'Detect sin respuesta' in of(eff, Alerta)[0].mensaje
+
+
+def test_modo_llm_sin_red_cae_entero_al_respaldo(catalogo_real):
+    """Modo llm con la visión, el juez LLM y ClueLLM caídos: pista 1 de la ficha,
+    pista 2 por la regla del guion, reacciones del banco y juez determinista, todo
+    con degradado: true. La ronda se juega igual."""
+    m, _ = make_degradable(catalogo_real, falla='error', modo='llm')
+    m.start()
+    m.barrido_listo(ve('taza'))
+    eff = m.pistas_listas(None, error='sin red')
+    p1 = events(eff, 'pista_generada')[0]
+    assert (p1['k'], p1['fuente'], p1['texto'], p1['degradado']) == (1, 'ficha', 'roja', True)
+    eff = done(m, eff)
+    eff = done(m, eff)
+    eff = done(m, eff)
+    evs = []
+    for i, texto in enumerate(('la pelota', 'el banano', 'la gorra')):
+        eff = fallar(m, texto)
+        evs += events(eff)
+        if i < 2:
+            eff = siguiente_turno(m, eff)
+    # Sin descripción del objeto no se llama a ClueLLM: la pista 2 sale de la regla.
+    assert of(eff, F.GenerarPista2) == [] and m.ronda.k == 2
+    p2, = [e for e in evs if e['tipo'] == 'pista_generada']
+    assert (p2['k'], p2['fuente'], p2['degradado']) == (2, 'regla', True)
+    assert p2['descartados'] and p2['atributo'] in ('forma', 'material', 'uso')
+    vers = [e for e in evs if e['tipo'] == 'veredicto']
+    assert len(vers) == 3 and all(v['metodo'] in ('exacto', 'similitud') and v['degradado']
+                                  and v['revision'] for v in vers)     # juez determinista
+    reacs = [e for e in evs if e['tipo'] == 'reaccion' and e['momento'] == 'fallo']
+    assert reacs and all(r['fuente'] == 'banco' and r['degradado'] for r in reacs)
+    assert m.ronda.degradada and m.ronda.pistas[1].fuente == 'regla'
 
 
 def test_corregir_no_borra_la_degradacion(catalogo_real):
@@ -882,7 +914,7 @@ def test_timeout_tiene_su_reaccion(catalogo_real):
     assert reac[0]['texto'] == 'guion de timeout' and plan(eff).datos['reaccion'] == 'guion de timeout'
 
 
-# --- Condición por sesión ----------------------------------------------------------
+# --- Modo por sesión ---------------------------------------------------------------
 
 def test_secuencia_practica_y_ocho_rondas():
     assert FsmConfig().secuencia() == [True] + [False] * 8
@@ -967,6 +999,7 @@ def test_snapshot_lleva_puestos_pistas_y_ultimo_juicio(catalogo_real):
     m, _ = make(catalogo_real, modo='llm')
     s = m.snapshot()
     assert (s['n_puestos'], s['sin_registro'], s['pistas'], s['ultimo_juicio']) == (5, [4], [], None)
+    assert s['modo'] == 'llm' and 'condicion' not in s
     hasta_escucha(m, clues={'rasgos': ['brillante'], 'pista': 'Brilla mucho.'})
     p1, p3 = m.snapshot()['pistas']                 # la pista 2 de ClueLLM aún no existe
     assert (p1['k'], p1['fuente'], p1['texto'], p1['dicha']) == (1, 'llm', 'Brilla mucho.', True)

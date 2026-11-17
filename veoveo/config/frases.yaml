@@ -3,8 +3,8 @@
 # y NUNCA nombres, sinónimos, colores, formas, materiales ni letras de objetos del
 # catálogo (test_reacciones.py lo verifica). {seat} = número de puesto.
 
-# Condición G (guion inteligente): una frase fija por momento, siempre la misma. Un fallo
-# que comparte color, forma o material con el objeto usa la plantilla de core/guion.py.
+# Modo guion (solo desarrollo sin red): una frase fija por momento, siempre la misma. Un
+# fallo que comparte color, forma o material con el objeto usa la plantilla de core/guion.py.
 guion:
   coro: "¡Atentos todos!"
   anuncio: "Puesto {seat}, ¿qué es?"
@@ -14,7 +14,7 @@ guion:
   ambiguo: "Dime solo una cosa, por favor."
   timeout: "Sigamos con el siguiente."
 
-# Condición LLM: varias frases por momento, elegidas al azar con una semilla que queda
+# Modo llm (el del estudio): varias frases por momento, elegidas al azar con una semilla que queda
 # en el registro. Son la fuente de coro, anuncio, pensando y timeout, y el respaldo de
 # fallo, acierto y ambiguo cuando la frase del LLM se filtra o no llega.
 banco:

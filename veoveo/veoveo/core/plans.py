@@ -17,7 +17,7 @@ Las nuevas, que el renderer implementa en la fase 3: `look_at`, `wait`,
 - `{"type": "eyes_spin", "color", "s"}`: ojos girando mientras piensa.
 
 Expresividad (docs/diseno.md § Expresividad del robot). Dos reglas que prueba
-`test_expresividad.py`: las plantillas no dependen de la condición (V o F), y antes
+`test_expresividad.py`: las plantillas no dependen del modo (llm o guion), y antes
 de Revelar ningún plan mira (`look_at`) ni señala (`point_at`) el objeto. La
 respiración se apaga antes de mover la cabeza o el brazo y se enciende al quedar
 esperando (turno abierto, juez pensando, Retiro).

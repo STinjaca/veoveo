@@ -44,7 +44,6 @@ FIN_SESION = 'fin_sesion'
 MODO_LLM = 'llm'          # el sistema del estudio
 MODO_GUION = 'guion'      # solo desarrollo sin red ni Vertex; no es parte del estudio
 MODOS = (MODO_LLM, MODO_GUION)
-_CONDICION_EVENTO = {MODO_LLM: 'L', MODO_GUION: 'G'}   # transitorio
 CURSO_RE = re.compile(r'[A-Za-z0-9_-]{1,16}')  # un código, nunca un nombre
 
 ZONAS = ('izquierda', 'centro', 'derecha')
@@ -374,7 +373,7 @@ class SessionFSM:
             'pausado': self.pausado,
             'ronda': r.numero if r else None,
             'curso': self.cfg.curso,
-            'condicion': _CONDICION_EVENTO[self.cfg.modo],
+            'modo': self.cfg.modo,
             'practica': bool(r and r.practica),
             'k': r.k if r else 0,
             'intentos_en_pista': r.intentos_en_pista if r else 0,

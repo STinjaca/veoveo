@@ -1,4 +1,4 @@
-"""Interfaz ClueLLM (pista 2 de la condición LLM) y su implementación mock.
+"""Interfaz ClueLLM (pista 2 generada en modo llm) y su implementación mock.
 
 Solo texto, sin imagen: recibe los rasgos del objeto que describió la visión en
 Elección, la pista 1 ya dicha y los intentos fallidos de la clase, y devuelve una

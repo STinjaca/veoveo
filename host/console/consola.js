@@ -86,7 +86,7 @@
     indicador('logger', ctx.loggerVivo, ctx.loggerVivo ? 'logger: vivo' : 'logger: no responde');
 
     const v = opts.vista === 'operador' ? L.vistaOperador(estado) : L.vistaTallerista(estado);
-    ['estado', 'ronda', 'condicion', 'pista', 'puesto', 'intentos', 'tiempo'].forEach((c) => {
+    ['estado', 'ronda', 'modo', 'pista', 'puesto', 'intentos', 'tiempo'].forEach((c) => {
       poner(c, v[c]);
     });
     raiz.querySelector('.aviso').hidden = !v.pausado;

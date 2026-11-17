@@ -9,7 +9,7 @@ const CONECTADO = { conectado: true, loggerVivo: true };
 
 function estado(extra) {
   return Object.assign({
-    estado: 'espera_intento', pausado: false, ronda: 1, curso: 'C1', condicion: 'L',
+    estado: 'espera_intento', pausado: false, ronda: 1, curso: 'C1', modo: 'llm',
     practica: false, k: 1, intentos_en_pista: 1, fallos: 2, seat: 3, turn_id: 't7',
     objeto: 'cuchara_de_palo', tiempo_restante_s: 125.4, n_puestos: 5, sin_registro: [2],
     pistas: [
@@ -77,7 +77,8 @@ test('en plena ronda: pausar, no reanudar; vetar en L si hay pista del LLM', () 
   assert.equal(p.pause, false);
   assert.equal(p.resume, true);
   assert.equal(p.repeat, false);
-  assert.equal(L.habilitados(estado({ condicion: 'G' }), CONECTADO).veto_clue, false);
+  const sinLlm = [{ k: 1, tipo: 'color', texto: 'roja', fuente: 'ficha', dicha: true }];
+  assert.equal(L.habilitados(estado({ pistas: sinLlm }), CONECTADO).veto_clue, false);
   assert.equal(L.habilitados(estado({ ultimo_juicio: null }), CONECTADO).fix_verdict, false);
 });
 
@@ -93,7 +94,7 @@ test('retiro: solo retirado (y terminar); fin de sesión: nada', () => {
 test('la vista del tallerista no tiene el objeto ni las pistas', () => {
   const v = L.vistaTallerista(estado());
   assert.deepEqual(v, {
-    estado: 'Espera intento', ronda: 'Ronda 1', condicion: 'LLM (L)', pista: '1 de 3',
+    estado: 'Espera intento', ronda: 'Ronda 1', modo: 'LLM', pista: '1 de 3',
     puesto: '3', intentos: '1 en esta pista · 2 fallos', tiempo: '2:05', pausado: false,
   });
   assert.ok(!JSON.stringify(v).includes('cuchara'));
@@ -108,7 +109,7 @@ test('la vista del operador agrega objeto, pistas vetables, juicio y puestos', (
   assert.equal(v.juicio.turn_id, 't6');
   assert.deepEqual(v.puestos.map((p) => [p.seat, p.sinRegistro, p.actual]),
     [[1, false, false], [2, true, false], [3, false, true], [4, false, false], [5, false, false]]);
-  assert.equal(L.vistaOperador(estado({ condicion: 'G' })).pistas[0].vetable, false);
+  assert.equal(L.vistaTallerista(estado({ modo: 'guion' })).modo, 'Guion (desarrollo)');
 });
 
 test('registrarEvento guarda alertas y veredictos para revisión, y los marca al corregir', () => {

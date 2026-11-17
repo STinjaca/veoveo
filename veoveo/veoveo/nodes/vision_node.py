@@ -6,7 +6,7 @@ junto con el proveedor `genai` y la adaptación del `context_node` de Peña.
 El frame, cuando lo haya, se queda en memoria y nunca se escribe a disco (RNF4).
 
 - `target_id` vacío: detección de la zona → `detections_json`.
-- `target_id` con valor (condición LLM): descripción y pista 1 del objeto,
+- `target_id` con valor (modo llm): descripción y pista 1 del objeto,
   `{rasgos, pista}` → `clues_json`, usando la caja de la última detección de ese
   objeto en esa zona.
 """

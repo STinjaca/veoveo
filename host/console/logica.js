@@ -95,8 +95,7 @@
     h.retirado = st.estado === 'retiro';
     h.fix_verdict = activo && Boolean(st.ultimo_juicio);
     h.fix_transcript = h.fix_verdict;
-    h.veto_clue = activo && st.condicion === 'L'
-      && (st.pistas || []).some((p) => p.fuente === 'llm');
+    h.veto_clue = activo && (st.pistas || []).some((p) => p.fuente === 'llm');
     h.no_record = st.estado !== 'fin_sesion';
     return h;
   }
@@ -120,6 +119,9 @@
   }
   // [/lp]
 
+  // Modo de la sesión: llm es el del estudio; guion, solo desarrollo sin red.
+  const MODOS = { llm: 'LLM', guion: 'Guion (desarrollo)' };
+
   function mmss(s) {
     if (s === null || s === undefined) {
       return '—';
@@ -132,7 +134,7 @@
   /** Lo que ve el tallerista. Nunca incluye el objeto elegido ni las pistas por decir. */
   function vistaTallerista(st) {
     if (!st) {
-      return { estado: 'Sin estado', ronda: '—', condicion: '—', pista: '—', puesto: '—',
+      return { estado: 'Sin estado', ronda: '—', modo: '—', pista: '—', puesto: '—',
         intentos: '—', tiempo: '—', pausado: false };
     }
     let ronda = '—';
@@ -142,7 +144,7 @@
     return {
       estado: ESTADOS[st.estado] || st.estado,
       ronda,
-      condicion: st.condicion === 'L' ? 'LLM (L)' : 'Guion (G)',
+      modo: MODOS[st.modo] || st.modo || '—',
       pista: st.k ? `${st.k} de 3` : '—',
       puesto: st.seat === null || st.seat === undefined ? '—' : String(st.seat),
       intentos: `${st.intentos_en_pista || 0} en esta pista · ${st.fallos || 0} fallos`,
@@ -165,7 +167,7 @@
     return Object.assign(v, {
       objeto: st.objeto ? st.objeto.replace(/_/g, ' ') : '—',
       pistas: (st.pistas || []).map((p) => Object.assign({}, p, {
-        vetable: st.condicion === 'L' && p.fuente === 'llm',
+        vetable: p.fuente === 'llm',
       })),
       juicio: st.ultimo_juicio || null,
       puestos,

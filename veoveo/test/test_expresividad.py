@@ -1,8 +1,9 @@
 """Las dos reglas de expresividad (docs/diseno.md § Expresividad del robot), verificadas
 sobre todos los planes de sesiones completas, barrido incluido:
 
-1. La expresividad es la misma en guion inteligente (G) y LLM (L): para la misma
-   ronda simulada, los planes son idénticos si se ignora el texto de `say`.
+1. El cuerpo, los LED y los gestos son fijos: no dependen de quién redacta las frases.
+   Para la misma ronda simulada en modo llm y en modo guion, los planes son idénticos
+   si se ignora el texto de `say`.
 2. Antes de Revelar, ningún plan mira (look_at) ni señala (point_at) el objeto.
 """
 
@@ -42,7 +43,7 @@ def cargar(nombre):
 
 
 def jugar(catalog, modo, seed=3, rondas=2):
-    """Juega `rondas` rondas de una condición y devuelve [(ronda, objeto, plan_dict)]."""
+    """Juega `rondas` rondas en un modo y devuelve [(ronda, objeto, plan_dict)]."""
     cal = cargar('calibration.yaml')
     vision = MockVisionProvider(os.path.join(CONFIG, 'mock_vision.yaml'))
     reloj = [0.0]
@@ -132,7 +133,7 @@ def test_misma_expresividad_en_guion_y_llm(catalogo_real):
     assert [o for _, o, _ in l_] == [o for _, o, _ in g]      # mismas rondas y objetos
     dichos = lambda planes: [a.get('text') for _, _, p in planes for a in p['actions']]  # noqa: E731
     assert dichos(l_) != dichos(g)                             # lo que se dice sí cambia
-    assert any('también es' in (t or '') for t in dichos(g))   # G usó la plantilla
+    assert any('también es' in (t or '') for t in dichos(g))   # el guion usó la plantilla
     assert [sin_textos(p) for _, _, p in l_] == [sin_textos(p) for _, _, p in g]
 
 
