@@ -62,7 +62,7 @@ El nodo es una sola función. Un error de disco (lleno, sin permisos) se reporta
 - El archivo se puede leer con el escritor todavía abierto (flush por línea).
 - Puestos sin registro, eventos incompletos o de tipo desconocido, mensajes que no son JSON y nombres de sesión peligrosos (`../../etc/passwd`).
 
-La **prueba de cierre** es `make cierre-fase7a` (`scripts/cierre_fase7a.py`). Juega las mismas dos sesiones, G y L, que `make cierre-fase4`, con el `event_logger` escribiendo en un directorio nuevo, y verifica el archivo que dejó el logger para cada sesión:
+La **prueba de cierre** es `make cierre-fase7a` (`scripts/cierre_fase7a.py`). Juega las mismas dos sesiones, en modo llm y en modo guion, que `make cierre-fase4`, con el `event_logger` escribiendo en un directorio nuevo, y verifica el archivo que dejó el logger para cada sesión:
 
 - Cada línea es un objeto JSON y no hubo mensajes inválidos.
 - Trae los mismos eventos, en el mismo orden, que recibió el arnés de la prueba: no se pierde ni se duplica nada.

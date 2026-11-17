@@ -14,7 +14,7 @@ Los requisitos funcionales (RF) y no funcionales (RNF) son los de `docs/diseno.m
 | RF6 | Hasta tres intentos por pista, con la lista de rotación de puestos |
 | RF7 | Juicio de cada intento dentro de la ronda (el juez, en el capítulo de la fase 4b) |
 | RF8 | Revelar por acierto, rendición, 9 fallos o 3,5 minutos |
-| RF9 | Ronda de práctica y 8 rondas de la sesión (la condición: capítulo de la fase 4c) |
+| RF9 | Ronda de práctica y 8 rondas de la sesión (el modo: capítulo de la fase 4c) |
 | RF10, RF11 | Lado del gestor de los comandos de la consola (la consola es la fase 6) |
 | RF12 | Eventos con los campos comunes en `/veoveo/events` |
 | RNF2 | La visión solo se pide en Barrido y Elección |
@@ -47,7 +47,7 @@ Las decisiones que siguen son solo de implementación:
 
 ### Eventos propios de esta fase
 
-Además de los campos comunes (`ts`, `sesion`, `ronda`, `condicion`, `estado`, `tipo`):
+Además de los campos comunes (`ts`, `sesion`, `curso`, `ronda`, `modo`, `estado`, `tipo`):
 
 | `tipo` | Campos propios |
 |---|---|
@@ -78,7 +78,7 @@ En Elección se une lo visto en las tres zonas, se excluyen los usados y se sort
 
 <<<veoveo/veoveo/core/fsm.py#eleccion>>>
 
-Las pistas dependen de la condición de la ronda; se describen en el capítulo de la fase 4c.
+Las pistas dependen del modo de la sesión y de las fallas; se describen en el capítulo de la fase 4c.
 
 La ronda avanza con los `plan_done`. Solo cuenta el plan que la máquina de estados está esperando:
 
@@ -140,11 +140,11 @@ El barrido avanza con los `plan_done` de sus propios planes `look_at`; la detecc
 
 Los tests de la máquina de estados se comprobaron rompiendo el código a propósito (sin pausa, error de uno en los intentos, unmute que no cancela la espera): cada cambio hace fallar al menos un test.
 
-La **prueba de cierre** es `make cierre-fase4`. Lanza el juego en el contenedor con la configuración real (30 s y 3,5 min) y juega dos sesiones completas, una por condición, cada una con la práctica y las 8 rondas. Inicia cada sesión con `{cmd: start}`, como el operador, cuando el `game_manager` y el `event_logger` ya están conectados. Guarda `/veoveo/events` en `logs/cierre-fase4-G.jsonl` y `logs/cierre-fase4-L.jsonl` y verifica lo que quedó en cada archivo. Este es el guion de las dos sesiones:
+La **prueba de cierre** es `make cierre-fase4`. Lanza el juego en el contenedor con la configuración real (30 s y 3,5 min) y juega dos sesiones completas, una en modo llm y otra en modo guion, cada una con la práctica y las 8 rondas. Inicia cada sesión con `{cmd: start}`, como el operador, cuando el `game_manager` y el `event_logger` ya están conectados. Guarda `/veoveo/events` en `logs/cierre-fase4-llm.jsonl` y `logs/cierre-fase4-guion.jsonl` y verifica lo que quedó en cada archivo. Este es el guion de las dos sesiones:
 
 <<<scripts/cierre_fase4.py#guion>>>
 
-La verificación revisa los campos comunes y el `ts` de cada evento, la condición y el curso de la sesión, tres `barrido_zona` y una `eleccion` por ronda, el `revelar` esperado de cada ronda (motivo, acierto, pistas e intentos), el `timeout`, la ronda saltada, el veto, la corrección del operador, la pausa, que no se repitan objetos ni se use la reserva, la alerta de calibración al iniciar, el offset `-05:00` de los `ts` y que los puestos sin registro no guarden texto. Las verificaciones de ambigüedad y de rondas degradadas se describen en el capítulo de la fase 4b, y las de cada condición en el de la fase 4c. La prueba pasa con distintas semillas, y falla si se altera el archivo JSONL (*JSON Lines*, un evento por línea): por ejemplo, si se quita el `timeout`, se cambia un conteo o se quita un campo común.
+La verificación revisa los campos comunes y el `ts` de cada evento, el modo y el curso de la sesión, tres `barrido_zona` y una `eleccion` por ronda, el `revelar` esperado de cada ronda (motivo, acierto, pistas e intentos), el `timeout`, la ronda saltada, el veto, la corrección del operador, la pausa, que no se repitan objetos ni se use la reserva, la alerta de calibración al iniciar, el offset `-05:00` de los `ts` y que los puestos sin registro no guarden texto. Las verificaciones de ambigüedad y de rondas degradadas se describen en el capítulo de la fase 4b, y las de cada condición en el de la fase 4c. La prueba pasa con distintas semillas, y falla si se altera el archivo JSONL (*JSON Lines*, un evento por línea): por ejemplo, si se quita el `timeout`, se cambia un conteo o se quita un campo común.
 
 **Lo que no cubre:**
 

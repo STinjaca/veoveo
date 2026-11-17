@@ -25,7 +25,7 @@ El contrato (tópicos y orden de los mensajes) está en `docs/diseno.md` § `mic
 | Si llega `{turn_id, cerrar: true}`, se descarta lo grabado; si Whisper ya está transcribiendo, el resultado se ignora | El `game_manager` cierra turnos al saltar, al vencer los 30 s o al corregir un veredicto. Un `asr` tardío no debe juzgarse |
 | Whisper corre en un hilo propio, un intento a la vez; el audio y los turnos, en otro | La lectura del micrófono no se detiene mientras se transcribe. El modelo se carga una sola vez al arrancar |
 | Tres backends: mlx-whisper (GPU de Apple Silicon), faster-whisper (CTranslate2 en CPU) y openai-whisper (el de Peña). `--backend auto` elige mlx en Apple Silicon y faster en lo demás | faster-whisper corre igual en el portátil Ubuntu del laboratorio (RNF6); en el Mac, mlx es varias veces más rápido con el mismo resultado |
-| Modelo por defecto: small con mlx y base con faster | Con voz sintética, small reconoce más objetos; en CPU tarda cerca de 1 s, que sumado al juez se come el presupuesto de 3 s de RNF1. La elección es provisional hasta medir con voces reales |
+| `modelos.stt: mlx-small` en `session.yaml`; fuera de Apple Silicon se usa faster-base. `--backend` y `--modelo` lo reemplazan | Con voz sintética, small reconoce más objetos; en CPU tarda cerca de 1 s, que sumado al juez se come el presupuesto de 3 s de RNF1. La elección es provisional hasta medir con voces reales |
 | `initial_prompt` con los nombres y sinónimos de todo el catálogo y las frases para rendirse | Sesga a Whisper hacia el vocabulario del juego, como pide el diseño |
 | El transporte (rosbridge) se inyecta | Los tests usan un transporte falso; el cliente real usa roslibpy |
 | El texto transcrito no se imprime en el log salvo con `--verbose` | El terminal del Mac también es un lugar donde podría quedar lo que dijo un puesto sin registro |
@@ -75,7 +75,9 @@ Con openai-whisper, la llamada queda como la de Peña, más el `initial_prompt`:
 
 <<<host/mic_client/mic_client/stt.py#prompt-catalogo>>>
 
-El backend y el modelo se eligen según la máquina:
+El backend y el modelo salen de `modelos.stt` en `session.yaml`, y se ajustan a la máquina: la misma configuración sirve en el Mac y en el portátil Ubuntu (RNF6):
+
+<<<host/mic_client/mic_client/stt.py#stt-config>>>
 
 <<<host/mic_client/mic_client/stt.py#elegir-backend>>>
 
