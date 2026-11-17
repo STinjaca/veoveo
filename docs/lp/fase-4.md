@@ -144,7 +144,7 @@ La **prueba de cierre** es `make cierre-fase4`. Lanza el juego en el contenedor 
 
 <<<scripts/cierre_fase4.py#guion>>>
 
-La verificación revisa los campos comunes y el `ts` de cada evento, el modo y el curso de la sesión, tres `barrido_zona` y una `eleccion` por ronda, el `revelar` esperado de cada ronda (motivo, acierto, pistas e intentos), el `timeout`, la ronda saltada, el veto, la corrección del operador, la pausa, que no se repitan objetos ni se use la reserva, la alerta de calibración al iniciar, el offset `-05:00` de los `ts` y que los puestos sin registro no guarden texto. Las verificaciones de ambigüedad y de rondas degradadas se describen en el capítulo de la fase 4b, y las de cada condición en el de la fase 4c. La prueba pasa con distintas semillas, y falla si se altera el archivo JSONL (*JSON Lines*, un evento por línea): por ejemplo, si se quita el `timeout`, se cambia un conteo o se quita un campo común.
+La verificación revisa los campos comunes y el `ts` de cada evento, el modo y el curso de la sesión, tres `barrido_zona` y una `eleccion` por ronda, el `revelar` esperado de cada ronda (motivo, acierto, pistas e intentos), el `timeout`, la ronda saltada, el veto, la corrección del operador, la pausa, que no se repitan objetos ni se use la reserva, la alerta de calibración al iniciar, el offset `-05:00` de los `ts` y que los puestos sin registro no guarden texto. Las verificaciones de ambigüedad y de rondas degradadas se describen en el capítulo de la fase 4b, y las de cada modo en el de la fase 4c. La prueba pasa con distintas semillas, y falla si se altera el archivo JSONL (*JSON Lines*, un evento por línea): por ejemplo, si se quita el `timeout`, se cambia un conteo o se quita un campo común.
 
 **Lo que no cubre:**
 
