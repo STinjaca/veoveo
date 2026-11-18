@@ -241,13 +241,14 @@ def jugar_guion(h: Harness):
         h.intentar(h.turno(), texto)
     h.fallar_y_seguir(6)
     h.retirar()
-    # 4 · 30 s sin unmute y, con el juez lento, acierto sin bloquear el nodo
+    # 4 · 30 s sin unmute y, con el juez lento, acierto sin bloquear el nodo. El intento
+    # nombra dos objetos para que vaya al LLM; al vencer, el respaldo toma el último.
     h.turno()
     print('   ronda 4: esperando el timeout de 30 s sin unmute...', flush=True)
     t = h.turno(timeout=40)
     h.param(gm, 'mock_llm_falla', 'lento')
     n0, t0 = len(h.state_t), time.monotonic()
-    h.intentar(t, h.respuesta())
+    h.intentar(t, f'{h.otros(1)[0]}, no, {h.respuesta()}')
     h.evento(lambda e: (e['tipo'] == 'veredicto' and e['ronda'] == 4
                         and e['resultado'] == 'acierto'), 15, 'el veredicto lento de la ronda 4')
     h.lento = {'s': time.monotonic() - t0,
@@ -401,10 +402,18 @@ def verificar(events: list, session: dict, catalog=None) -> list:
                       for k in ('juez_llm', 'pista2', 'vision')),
           f'preflight sin un resultado por servicio: {pre}')
 
-    # Cada intento juzgado (incluida la re-evaluación de una transcripción) pasa por el juez LLM.
+    # Juez híbrido: un intento con un solo candidato lo decide la comparación local
+    # (via local, sin juez_llm); los demás pasan por el LLM (un juez_llm por cada uno,
+    # incluida la re-evaluación de una transcripción), aunque falle y decida el respaldo.
     for r in range(9):
         juzgados = [e for e in de(r, 'veredicto') if e['metodo'] not in ('comando', 'timeout', 'operador')]
-        check(len(de(r, 'juez_llm')) == len(juzgados), f'ronda {r}: juez_llm != intentos juzgados')
+        check(all(e.get('via') in ('local', 'llm') for e in juzgados), f'ronda {r}: veredicto sin via')
+        al_llm = [e for e in juzgados if e['via'] == 'llm' or e['degradado']]
+        check(len(de(r, 'juez_llm')) == len(al_llm), f'ronda {r}: juez_llm != intentos que fueron al LLM')
+    locales = [e for e in events if e['tipo'] == 'veredicto' and e.get('via') == 'local'
+               and not e['degradado'] and not e['revision']]
+    check(locales and all(e['metodo'] in ('exacto', 'similitud') for e in locales),
+          'ningún veredicto decidido por la comparación local')
 
     for r, exp in REVELAR[cond].items():
         rev = de(r, 'revelar')
@@ -463,7 +472,14 @@ def verificar(events: list, session: dict, catalog=None) -> list:
     jc = JUEZ_CAIDO[cond]
     jl = de(jc, 'juez_llm')
     check(jl and all(e['degradado'] and e['error'] for e in jl), f'ronda {jc}: juez_llm no degradado')
-    check(all(e['degradado'] and e['revision'] for e in de(jc, 'veredicto')), f'ronda {jc}: veredictos sin degradar')
+    deg = [e for e in de(jc, 'veredicto') if e['degradado']]
+    check(deg and all(e['revision'] and e['via'] == 'local' for e in deg),
+          f'ronda {jc}: veredictos del respaldo {deg}')
+    # Un determinista sin degradar solo puede ser de un puesto sin registro (para revisión).
+    check(all(e['degradado'] or e['revision'] for e in de(jc, 'veredicto', metodo='determinista')),
+          f'ronda {jc}: veredicto determinista sin degradar ni revisión')
+    check(all(not e['degradado'] for e in de(jc, 'veredicto', resultado='acierto')),
+          f'ronda {jc}: el acierto con un solo candidato no debía depender del LLM')
     check(len([e for e in de(jc, 'alerta') if 'juez LLM' in e['mensaje']]) == 1, f'ronda {jc}: alerta LLM != 1')
     check(not any(e['degradado'] for e in de(jc + 1, 'juez_llm')), f'ronda {jc + 1}: el LLM no se recuperó')
 

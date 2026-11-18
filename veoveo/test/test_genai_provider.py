@@ -167,7 +167,7 @@ def test_juez_pide_json_con_esquema_temperatura_cero_y_razonamiento(catalog, pro
 def test_juez_registra_modelo_version_ms_y_error(catalog, prompts):
     c, _ = cliente([ErrorApi(503)], costo_s=0.6)
     judge = Judge(catalog, GenaiJudgeLLM(c, 'gemini-lite', prompts['juez']), llm_timeout_s=5)
-    j = judge.judge('la taza', 'taza')
+    j = judge.judge('la pelota o la taza', 'taza')
     judge.close()
     assert j.veredicto.degradado and j.veredicto.revision and j.veredicto.metodo == 'exacto'
     info = j.juez_llm
@@ -178,7 +178,7 @@ def test_juez_registra_modelo_version_ms_y_error(catalog, prompts):
 def test_juez_con_id_fuera_del_catalogo_cae_al_respaldo(catalog, prompts):
     c, _ = cliente(['{"objeto": "jirafa", "ambiguo": false, "reaccion": "x"}'])
     judge = Judge(catalog, GenaiJudgeLLM(c, 'm', prompts['juez']))
-    j = judge.judge('la pelota', 'taza')
+    j = judge.judge('la pelota o la muñeca', 'taza')
     judge.close()
     assert j.veredicto.degradado and 'fuera del catálogo' in j.juez_llm['error']
 

@@ -1,8 +1,9 @@
 """Juez determinista: comandos, coincidencia exacta y similitud de cadenas.
 
-Desde la fase 4b no decide los intentos (decide el LLM): corre en paralelo para
-medir el acuerdo y es el respaldo si el LLM no responde a tiempo
-(docs/diseno.md § game_manager › Juez de intentos, pasos 2 y 4).
+Es la comparación local del juez híbrido: si encuentra un solo candidato, decide
+sin llamar a la nube; si no encuentra ninguno o encuentra varios, decide el LLM.
+También es el respaldo si el LLM no responde a tiempo, y el único juez de los
+puestos sin registro (docs/diseno.md § game_manager › Juez de intentos).
 """
 
 from dataclasses import dataclass, field
@@ -21,10 +22,13 @@ class Determinista:
     metodo: Optional[str]          # exacto | similitud | None
     score: Optional[float] = None
     mencionados: list = field(default_factory=list)   # ids nombrados exactamente, en orden
+    # Objetos distintos que la comparación local encontró: los mencionados exactamente
+    # o, si no hay, los que pasan el umbral de similitud. Uno solo → decide local.
+    candidatos: list = field(default_factory=list)
 
     def como_dict(self) -> dict:
         return {'objeto': self.objeto, 'metodo': self.metodo, 'score': self.score,
-                'mencionados': list(self.mencionados)}
+                'mencionados': list(self.mencionados), 'candidatos': list(self.candidatos)}
 
 
 def _find(tokens: list, phrase: list) -> int:
@@ -68,11 +72,12 @@ class JuezDeterminista:
                 fin_por_obj[obj_id] = max(fin_por_obj.get(obj_id, -1), pos + len(term))
         if fin_por_obj:
             mencionados = sorted(fin_por_obj, key=fin_por_obj.get)
-            return Determinista(mencionados[-1], EXACTO, None, mencionados)
+            return Determinista(mencionados[-1], EXACTO, None, mencionados, mencionados)
         # [/lp]
         # [lp:similitud]
         # Similitud: ventanas del intento con el mismo nº de palabras que el término.
         best_score, best_id = 0.0, None
+        sobre_umbral = {}
         for obj_id, term in self._terms:
             n = len(term)
             objetivo = ' '.join(term)
@@ -80,7 +85,10 @@ class JuezDeterminista:
                 s = similarity(' '.join(tokens[i:i + n]), objetivo)
                 if s > best_score:
                     best_score, best_id = s, obj_id
+                if s >= self.umbral:
+                    sobre_umbral[obj_id] = max(sobre_umbral.get(obj_id, 0.0), s)
         if best_id is not None and best_score >= self.umbral:
-            return Determinista(best_id, SIMILITUD, best_score)
+            candidatos = sorted(sobre_umbral, key=sobre_umbral.get, reverse=True)
+            return Determinista(best_id, SIMILITUD, best_score, candidatos=candidatos)
         # [/lp]
         return Determinista(None, None, best_score if best_id else None)

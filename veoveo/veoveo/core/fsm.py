@@ -725,7 +725,7 @@ class SessionFSM:
                 info['respuesta_cruda'] = None
             efectos.append(self._evento('juez_llm', **info))
         efectos.append(self._evento('veredicto', resultado=v.resultado, metodo=v.metodo,
-                                    turn_id=self.turn_id,
+                                    via=v.via, turn_id=self.turn_id,
                                     objeto=None if sin_reg else v.objeto, ms_juez=v.ms_juez,
                                     degradado=v.degradado, revision=v.revision))
         return efectos
@@ -973,7 +973,7 @@ class SessionFSM:
             efectos.append(self._evento('juez_llm', corrige_turno=j['turn_id'], **juicio.juez_llm))
         j['texto'] = nuevo
         resultado = FALLO if v.resultado == AMBIGUO else v.resultado
-        return efectos + self._corregir(resultado, v.metodo)
+        return efectos + self._corregir(resultado, v.metodo, via=v.via)
 
     def _cmd_fix_verdict(self, args) -> list:
         if not self._ultimo_juicio or args.get('resultado') not in (ACIERTO, FALLO, RENDICION):
@@ -981,12 +981,12 @@ class SessionFSM:
         return self._corregir(args['resultado'], METODO_OPERADOR)
 
     # [lp:corregir]
-    def _corregir(self, resultado: str, metodo: str) -> list:
+    def _corregir(self, resultado: str, metodo: str, via: Optional[str] = None) -> list:
         """Corrige el último veredicto. Si cambia, el robot pide perdón y la ronda
         sigue desde el estado correcto. Si el objeto ya se reveló, solo se registra
         (no tiene sentido seguir jugando con la respuesta dicha)."""
         j = self._ultimo_juicio
-        efectos = [self._evento('veredicto', resultado=resultado, metodo=metodo,
+        efectos = [self._evento('veredicto', resultado=resultado, metodo=metodo, via=via,
                                 corrige_turno=j['turn_id'], ms_juez=0)]
         j['metodo'], j['revision'] = metodo, False      # el operador ya lo revisó
         if resultado == j['resultado']:
