@@ -1024,3 +1024,12 @@ def test_snapshot_no_muestra_el_texto_de_un_puesto_sin_registro(catalogo_real):
     fallar(m, 'la gorra')
     j = m.snapshot()['ultimo_juicio']
     assert j['texto'] is None and j['resultado'] == 'fallo'
+
+
+def test_barrido_zona_registra_modelo_y_version_de_la_deteccion(catalog):
+    m, _ = make(catalog)
+    m.start()
+    eff = m.barrido_listo(ve('taza'), info_vision={'modelo': 'gemini-x',
+                                                   'version_prompt': 'deteccion-v1'})
+    for e in events(eff, 'barrido_zona'):
+        assert e['modelo'] == 'gemini-x' and e['version_prompt'] == 'deteccion-v1'

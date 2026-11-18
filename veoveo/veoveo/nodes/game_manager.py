@@ -321,7 +321,9 @@ class GameManager(Node):
         if b is None or b['i'] < len(b['pasos']) or b['pendientes']:
             return
         self._barrido = None
-        self._run(self.fsm.barrido_listo(b['resultados'], b['ms'], b['fallidas']))
+        v = self.providers.vision
+        info = {'modelo': v.modelo_deteccion, 'version_prompt': v.version_deteccion}
+        self._run(self.fsm.barrido_listo(b['resultados'], b['ms'], b['fallidas'], info))
 
     def _pedir_pistas(self, e: PedirPistas):
         if not self.cli_detect.service_is_ready():

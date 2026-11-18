@@ -440,9 +440,10 @@ class SessionFSM:
     # -------------------------------------------------- barrido y elección
 
     def barrido_listo(self, resultados: dict, ms_vision: Optional[dict] = None,
-                      fallidas: Optional[dict] = None) -> list:
+                      fallidas: Optional[dict] = None, info_vision: Optional[dict] = None) -> list:
         """`resultados`: {zona: [Detection]}. `fallidas`: {zona: error} de las zonas
-        donde la visión falló. Une las zonas y elige el objeto."""
+        donde la visión falló. `info_vision`: {modelo, version_prompt} de la detección,
+        para el registro. Une las zonas y elige el objeto."""
         if self.estado != BARRIDO:
             return []
         ms_vision = ms_vision or {}
@@ -454,7 +455,8 @@ class SessionFSM:
             vistos = [d.id for d in dets if d.visible]
             efectos.append(self._evento('barrido_zona', zona=zona, detectados=vistos,
                                         ms_vision=ms_vision.get(zona),
-                                        degradado=zona in fallidas, error=fallidas.get(zona)))
+                                        degradado=zona in fallidas, error=fallidas.get(zona),
+                                        **(info_vision or {})))
             for d in dets:
                 if d.visible and d.id not in visibles:
                     visibles[d.id] = (zona, d.box_2d)
