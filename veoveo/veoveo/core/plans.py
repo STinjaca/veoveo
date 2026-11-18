@@ -227,6 +227,10 @@ class PlanBuilder:
         return [say(FRASES['perdon'] + FRASES['correccion_fallo'].format(**nombre)),
                 leds(LED_NORMAL)]
 
+    def _muletilla(self, d: dict) -> list:
+        """Solo voz: los LEDs de pensando siguen girando."""
+        return [say(d['texto'])]
+
     def _postura(self, d: dict) -> list:
         """Sentarse apaga antes la respiración, que solo corre de pie."""
         if d['nombre'] == 'Sit':

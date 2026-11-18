@@ -10,6 +10,7 @@ limites:
   ronda_s: 210
   espera_unmute_s: 30
   pausa_coro_s: 2
+  muletilla_s: 2            # sin juicio a los 2 s del mute: muletilla (una por turno)
 modelos:
   provider: mock            # mock (sin red) | genai (AI Studio en desarrollo, Vertex AI en sesión; ver docs/gcp.md)
   # Un modelo por interfaz; nombres exactos según lo disponible en AI Studio o Vertex AI.

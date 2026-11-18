@@ -63,6 +63,28 @@ def load_frases(path, semilla: Optional[int] = None) -> tuple:
     return Guion(d.get('guion') or {}), BancoFrases(d.get('banco') or {}, semilla)
 
 
+class Muletillas:
+    """Frases cortas para cubrir la espera del juez (sección `muletillas`).
+    Usa la semilla del banco, con su propio generador: elegir una muletilla no
+    cambia las frases que siguen en el banco."""
+
+    def __init__(self, frases: list, semilla: int = 0):
+        if not frases or not all(isinstance(f, str) and f.strip() for f in frases):
+            raise BancoError('muletillas: hace falta una lista de frases')
+        self.frases = list(frases)
+        self.semilla = semilla
+        self._rng = random.Random(f'muletillas-{semilla}')
+
+    def elegir(self) -> tuple:
+        """(texto, índice)."""
+        i = self._rng.randrange(len(self.frases))
+        return self.frases[i], i
+
+
+def load_muletillas(path, semilla: int = 0) -> Muletillas:
+    return Muletillas(_leer(path).get('muletillas') or [], semilla)
+
+
 def load_banco(path, semilla: Optional[int] = None) -> BancoFrases:
     return BancoFrases(_leer(path).get('banco') or {}, semilla)
 

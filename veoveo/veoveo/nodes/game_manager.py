@@ -32,7 +32,7 @@ from veoveo_interfaces.srv import Detect
 
 from veoveo.core.catalog import load_catalog
 from veoveo.core.clue_llm import GeneradorPista2
-from veoveo.core.frases import load_frases
+from veoveo.core.frases import load_frases, load_muletillas
 from veoveo.core.reacciones import FiltroReacciones, Reacciones, load_prohibidas
 from veoveo.core.fsm import (AbrirTurno, Alerta, Barrer, CerrarTurno, Evento, FsmConfig,
                              GenerarPista2, Juzgar, MedirTemperatura, PedirPistas, Plan,
@@ -111,9 +111,10 @@ class GameManager(Node):
         self.semilla_frases = banco.semilla
         prohibidas = load_prohibidas(cfg_dir / 'filtros.yaml')
         reacciones = Reacciones(FiltroReacciones(catalog, prohibidas=prohibidas), banco, guion)
+        muletillas = load_muletillas(cfg_dir / 'frases.yaml', banco.semilla)
         self.fsm = SessionFSM(catalog, judge, FsmConfig.from_session(session),
                               clock=time.monotonic, rng=rng, zonas_objetos=zonas_objetos,
-                              reacciones=reacciones)
+                              reacciones=reacciones, muletillas=muletillas)
         self._aplicar_falla_mock(self.get_parameter('mock_llm_falla').value)
         self._aplicar_falla_mock(self.get_parameter('mock_clue_falla').value, 'clue_llm')
         self.add_on_set_parameters_callback(self._on_set_parameters)
@@ -489,6 +490,8 @@ class GameManager(Node):
                     b['fallidas'][zona] = f'sin respuesta en {self.detect_timeout} s'
                     b['ms'][zona] = round((ahora - t0) * 1000)
             self._barrido_quizas_terminar()
+        for turn_id, ms in self.latencia.muletillas_vencidas(self.fsm.cfg.muletilla_s):
+            efectos = list(efectos) + self.fsm.muletilla(turn_id, ms)
         if efectos:
             self._run(efectos)
         else:

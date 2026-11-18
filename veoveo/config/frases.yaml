@@ -44,3 +44,12 @@ banco:
   timeout:
     - "¿Quién se anima? Sigamos."
     - "Nadie habló, pasemos al siguiente."
+
+# Muletillas: si pasan limites.muletilla_s (2 s) desde el mute y el juez aún no
+# respondió, el robot dice una (una vez por turno), sin cambiar los LEDs de pensando.
+# Se eligen con la misma semilla del banco (evento muletilla).
+muletillas:
+  - "Mmm, déjame pensar."
+  - "A ver, a ver..."
+  - "Un momentito..."
+  - "Estoy pensando..."

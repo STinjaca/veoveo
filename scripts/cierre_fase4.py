@@ -395,6 +395,10 @@ def verificar(events: list, session: dict, catalog=None) -> list:
         check(len(de(r, 'eleccion')) == 1, f'ronda {r}: eleccion != 1')
         check(len(de(r, 'control', cmd='retirado')) == 1, f'ronda {r}: control retirado != 1')
 
+    # Muletilla: solo cuando el juicio tarda (ronda 4 del modo guion, juez lento).
+    mul = [e['ronda'] for e in events if e['tipo'] == 'muletilla']
+    check(mul == ([4] if cond == 'guion' else []), f'muletillas en rondas {mul}')
+
     # Postura y temperatura: una lectura de las piernas por ronda (fuente mock).
     for r in range(9):
         temp = de(r, 'temperatura')
@@ -497,6 +501,8 @@ def verificar(events: list, session: dict, catalog=None) -> list:
 
     if cond == 'guion':
         check(len(de(4, 'veredicto', resultado='fallo', metodo='timeout')) == 1, 'ronda 4: sin veredicto timeout')
+        mul = de(4, 'muletilla')
+        check(len(mul) == 1 and mul[0]['ms'] >= 2000, f'ronda 4: muletilla del juicio lento {mul}')
         lento = [e for e in de(4, 'juez_llm') if e['degradado']]
         check(len(lento) == 1 and 'sin respuesta' in (lento[0]['error'] or ''), f'ronda 4: juicio lento {lento}')
 

@@ -23,7 +23,7 @@ from dataclasses import dataclass, field
 from typing import Callable, Optional
 
 from veoveo.core.catalog import Catalog
-from veoveo.core.frases import BancoFrases, banco_por_defecto, guion_por_defecto
+from veoveo.core.frases import BancoFrases, Muletillas, banco_por_defecto, guion_por_defecto
 from veoveo.core.guion import GuionInteligente
 from veoveo.core.judge import ACIERTO, AMBIGUO, FALLO, RENDICION, Judge
 from veoveo.core.reacciones import FiltroPistas, FiltroReacciones, Reacciones
@@ -147,6 +147,7 @@ class FsmConfig:
     espera_unmute_s: float = 30.0
     pausa_coro_s: float = 2.0
     temperatura_alerta_c: float = 68.0  # alerta al operador desde aquí (piernas)
+    muletilla_s: float = 2.0           # desde el mute sin juicio: el robot dice una muletilla
 
     def __post_init__(self):
         if self.modo not in MODOS:
@@ -188,6 +189,7 @@ class FsmConfig:
             ronda_s=float(lim.get('ronda_s', 210)),
             espera_unmute_s=float(lim.get('espera_unmute_s', 30)),
             pausa_coro_s=float(lim.get('pausa_coro_s', 2)),
+            muletilla_s=float(lim.get('muletilla_s', 2)),
             temperatura_alerta_c=float((session.get('robot') or {}).get(
                 'temperatura_alerta_c', 68)),
         )
@@ -235,7 +237,8 @@ class SessionFSM:
                  clock: Callable[[], float] = time.monotonic,
                  rng: Optional[random.Random] = None,
                  zonas_objetos: Optional[dict] = None,
-                 reacciones: Optional[Reacciones] = None):
+                 reacciones: Optional[Reacciones] = None,
+                 muletillas: Optional[Muletillas] = None):
         self.catalog = catalog
         self.judge = judge
         self.cfg = config
@@ -246,6 +249,7 @@ class SessionFSM:
         self.reacciones = reacciones or Reacciones(FiltroReacciones(catalog), banco_por_defecto(),
                                                    guion_por_defecto())
         self.filtro_pistas = FiltroPistas(catalog)
+        self.muletillas = muletillas or Muletillas(['Mmm, déjame pensar.'])
         self.guion = GuionInteligente(catalog)
         self._pista2_token = 0
         self._esperando_pista2: Optional[int] = None   # token de la pista 2 pendiente
@@ -646,6 +650,20 @@ class SessionFSM:
             self._deadline_unmute = None
             return self._salida([self._plan('escuchando', avanza=False)])
         return []
+    # [/lp]
+
+    # [lp:muletilla-fsm]
+    def muletilla(self, turn_id: str, ms: int) -> list:
+        """El juez tarda: el robot dice una muletilla corta, sin tocar los LEDs de
+        pensando (el plan solo tiene `say`). Solo para el turno actual, sin pausa."""
+        if (self.pausado or turn_id != self.turn_id
+                or self.estado not in (ESPERA_INTENTO, JUICIO)):
+            return []
+        texto, indice = self.muletillas.elegir()
+        return self._salida([
+            self._evento('muletilla', turn_id=turn_id, ms=ms, texto=texto, indice=indice,
+                         semilla=self.muletillas.semilla),
+            self._plan('muletilla', avanza=False, texto=texto)])
     # [/lp]
 
     # [lp:mic-mute]
