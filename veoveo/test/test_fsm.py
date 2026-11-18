@@ -574,6 +574,27 @@ def test_vetar_pista_dicha_la_cambia_por_la_ficha(catalogo_real):
     assert m.plan_done(p.plan_id) == []              # no avanza
 
 
+def test_vetar_pista1_durante_el_coro_dice_la_ficha(catalogo_real):
+    """La pista 1 existe desde Elección: el operador la ve y la puede vetar en el coro.
+    Vetada antes de decirla, el robot dice la de la ficha y no hay corrección en voz alta."""
+    m, _ = make(catalogo_real, modo='llm')
+    m.start()
+    m.barrido_listo(ve('taza'))
+    eff = m.pistas_listas({'rasgos': ['roja'], 'pista': 'Brilla como un rubí.'})
+    assert m.estado == F.CORO
+    p1, = [p for p in m.snapshot()['pistas'] if p['k'] == 1]
+    assert (p1['fuente'], p1['dicha'], p1['texto']) == ('llm', False, 'Brilla como un rubí.')
+    coro = plan(eff)
+    eff = m.control('veto_clue', {'k': 1})
+    vet, = events(eff, 'pista_vetada')
+    assert (vet['k'], vet['texto_original']) == (1, 'Brilla como un rubí.')
+    assert of(eff, Plan) == [] and m.estado == F.CORO      # sin corrección: aún no se dijo
+    eff = m.plan_done(coro.plan_id)
+    pista = plan(eff)
+    assert pista.tipo == 'pista' and pista.datos['texto'] == 'roja'
+    assert m.ronda.pistas[0].fuente == 'ficha'
+
+
 # --- Turnos, puestos sin registro y control -----------------------------------
 
 def test_puesto_sin_registro_no_guarda_texto(catalogo_real):
