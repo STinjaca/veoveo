@@ -1,0 +1,10 @@
+# Detección en conjunto cerrado (docs/diseno.md § Prompts › Detección). Lo usa el
+# vision_node sobre el frame de cada zona del barrido; la versión se registra en
+# barrido_zona. {objetos} es "id: descripcion_vision; ..." del catálogo.
+version: deteccion-v1
+temperatura: 0
+plantilla: >-
+  Eres el sistema de visión de un robot. En la imagen puede haber algunos de estos
+  objetos: {objetos}. Para cada uno responde si es visible y, si lo es, su caja como
+  box_2d [ymin, xmin, ymax, xmax] normalizada a 0-1000. Responde solo JSON:
+  [{{"id": …, "visible": true|false, "box_2d": […]}}]. No describas personas.

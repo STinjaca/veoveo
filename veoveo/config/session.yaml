@@ -11,9 +11,17 @@ limites:
   espera_unmute_s: 30
   pausa_coro_s: 2
 modelos:
-  provider: mock            # mock (sin red) | genai (AI Studio en desarrollo, Vertex AI en sesión)
-  vision: gemini-flash      # nombre exacto según lo disponible en Vertex AI
-  juez: gemini-flash
+  provider: mock            # mock (sin red) | genai (AI Studio en desarrollo, Vertex AI en sesión; ver docs/gcp.md)
+  # Un modelo por interfaz; nombres exactos según lo disponible en AI Studio o Vertex AI.
+  vision: gemini-3.8-flash        # detección en el barrido (con imagen)
+  pista1: gemini-3.8-flash        # descripción y pista 1 en Elección (con imagen)
+  pista2: gemini-3.5-flash-lite   # ClueLLM, sin imagen
+  juez: gemini-3.5-flash-lite     # veredicto y reacción de cada intento
+  razonamiento:             # thinking_level de Gemini por interfaz (minimal | low | medium | high); vacío = el del modelo
+    vision: low             # gemini-3.8-flash no acepta minimal
+    pista1: low
+    pista2: minimal
+    juez: minimal
   stt: mlx-small            # mlx-small en el Mac, faster-base en Ubuntu; se revisa con voces reales
 juez:
   similitud_umbral: 0.8     # Levenshtein normalizado; valor inicial, se calibra en el piloto

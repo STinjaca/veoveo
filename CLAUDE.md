@@ -14,7 +14,7 @@ Juego "Veo veo" para un salón de clase con el robot NAO V6 (Orion), en el grupo
 
 - Mac (Apple Silicon) → Docker (imagen amd64 bajo Rosetta) → ROS 2 Jazzy → `naoqi_bringup2_SinfonIA` → NAOqi en Orion. Los tópicos del robot están bajo `/nao`.
 - Python, paquetes `ament_python`.
-- Nube: Gemini Flash en Vertex AI. Se usa para la visión en el barrido, la descripción del objeto y la pista 1 (en Elección), el juez de intentos, la pista 2 y las reacciones del robot.
+- Nube: Gemini (SDK `google-genai`, versión fija en `veoveo/requirements-genai.txt`), por AI Studio en desarrollo y por Vertex AI en sesión. Se usa para la visión en el barrido, la descripción del objeto y la pista 1 (en Elección), el juez de intentos, la pista 2 y las reacciones del robot, con un modelo por interfaz en `session.yaml`.
 - STT: Whisper **local en el Mac**, fuera de Docker.
 - Host ↔ ROS 2: `rosbridge_server` en Docker; `roslibpy` (mic_client) y `roslibjs` (consola) en el host.
 - Código base que se reutiliza:
@@ -92,12 +92,12 @@ El juez es **LLM-first**, con un juez determinista de respaldo:
 - **Separar la lógica de ROS.** `veoveo/core/` es Python puro (FSM, juez, catálogo, plantillas de planes) y se prueba con `pytest` sin ROS. Los nodos son wrappers delgados.
 - La FSM recibe el tiempo inyectado (un reloj falso en los tests) para probar timeouts sin `sleep`.
 - Cada evento se emite con los campos comunes `ts, sesion, curso, ronda, modo, estado, tipo`. Los tipos están en `docs/diseno.md` § Registro de datos.
-- Credenciales de Vertex por variables de entorno o el mecanismo de Murillo. Nunca en el repo.
-- El modelo de Gemini es un parámetro de configuración, no está hardcodeado.
+- Credenciales de Gemini solo por variables de entorno, en `.env` (ver `.env.example` y `docs/gcp.md`). Nunca en el repo, en logs ni en eventos: los errores pasan por `sanear`.
+- Los modelos de Gemini son configuración, no código: `modelos.vision`, `modelos.pista1`, `modelos.pista2` y `modelos.juez`, más `modelos.razonamiento.<interfaz>` (thinking level).
 - **Proveedores intercambiables.** `core/` define tres interfaces: `VisionProvider` (detect, clues), `JudgeLLM` (resolve) y `ClueLLM` (generar, la pista 2). `config/session.yaml` elige la implementación con `provider: mock | genai`:
   - `mock`: detecciones y pistas desde `config/mock_vision.yaml`; el juez LLM decide con el juez determinista y reacciona con el banco, y ClueLLM arma la pista 2 con un rasgo que la pista 1 no usó. Todos aceptan fallas inyectadas (es el modo sin red, RNF3).
-  - `genai`: SDK `google-genai`, con backend AI Studio (`GOOGLE_API_KEY`) en desarrollo o Vertex (`vertexai=True`, proyecto del lab) en sesión.
-  - Mientras no haya acceso a Vertex, se desarrolla con `mock`. No se meten imágenes del salón ni de estudiantes en AI Studio.
+  - `genai` (`core/genai_provider.py`): SDK `google-genai`. El backend sale del entorno: AI Studio con `GOOGLE_API_KEY` en desarrollo, o Vertex AI con `GOOGLE_GENAI_USE_ENTERPRISE=true`, `GOOGLE_CLOUD_PROJECT`, `GOOGLE_CLOUD_LOCATION` y ADC en sesión. Cada llamada pide JSON con esquema, temperatura 0 y el plazo `juez.llm_timeout_s`; los 503 y 504 se reintentan dentro de ese plazo.
+  - Los tests normales usan `mock` y nunca llaman a la red. Las pruebas reales llevan la marca `gemini` (`make test-gemini`). No se meten imágenes del salón ni de estudiantes en AI Studio.
 
 ## Estructura propuesta
 
@@ -106,9 +106,10 @@ Todo vive en `ros2_naoqi_ws/src/veoveo/`. colcon encuentra los dos paquetes ROS 
 ```
 ros2_naoqi_ws/src/veoveo/  # raíz del repo git, aquí va este CLAUDE.md
 veoveo/                    # ament_python
-  veoveo/core/             # fsm.py, judge.py, determinista.py, judge_llm.py, guion.py, clue_llm.py, catalog.py, plans.py, reacciones.py, frases.py, prompts.py, latencia.py, event_log.py, providers.py, text.py, vision.py (sin ROS)
+  veoveo/core/             # fsm.py, judge.py, determinista.py, judge_llm.py, guion.py, clue_llm.py, catalog.py, plans.py, reacciones.py, frases.py, prompts.py, latencia.py, event_log.py, providers.py, genai_provider.py, text.py, vision.py (sin ROS)
   veoveo/nodes/            # game_manager.py, vision_node.py, behavior_renderer.py, event_logger.py, fake_renderer.py
-  config/                  # catalog.yaml, calibration.yaml, session.yaml, mock_vision.yaml, prompts/
+  config/                  # catalog.yaml, calibration.yaml, session.yaml, mock_vision.yaml, prompts/ (deteccion, pista1, pista2, juez)
+  requirements-genai.txt   # google-genai con versión fija
   launch/                  # juego_sin_robot.launch.py
   test/
 veoveo_interfaces/         # ament_cmake, srv/Detect.srv
@@ -116,8 +117,9 @@ host/
   mic_client/              # roslibpy + sounddevice + Whisper (faster-whisper o mlx); entorno en .venv (make mic-deps)
   console/                 # HTML estático + roslibjs (vendor/), logica.js probada con node --test
 docker/compose.yaml        # entorno de desarrollo aislado (proyecto compose `veoveo`)
-scripts/                   # pruebas de cierre (cierre_fase4.py, cierre_fase5.py, cierre_fase6.mjs, cierre_fase7a.py) y medir_stt.py
+scripts/                   # pruebas de cierre (cierre_fase4.py, cierre_fase5.py, cierre_fase6.mjs, cierre_fase7a.py), medir_stt.py, probar_gemini.py e imagen_prueba.py (datos/objetos_prueba.png)
 docs/diseno.md
+docs/gcp.md                # AI Studio, Vertex AI e instalación del SDK en el portátil Ubuntu
 docs/lp/                   # literate programming: 00-intro.md, fase-<n>.md, build_lp.py
 ```
 
@@ -126,6 +128,7 @@ docs/lp/                   # literate programming: 00-intro.md, fase-<n>.md, bui
 - `fake_renderer`: se suscribe a `/veoveo/plan`, imprime las acciones y publica `plan_done` después de un tiempo estimado por número de palabras.
 - Los intentos se mandan a mano: `ros2 topic pub --once /veoveo/asr std_msgs/String "{data: '{...}'}"`.
 - `vision_node` en modo `mock`: lee detecciones desde un YAML para elegir objetos sin cámara ni nube.
+- Gemini real: `make genai-deps` instala el SDK en el volumen `veoveo_pydeps`; `make probar-gemini` hace una llamada por interfaz y reporta latencia, calidad y cuántos intentos dieron 429, 503, 504 o vencieron (`ARGS="--repeticiones 8 --pausa 4 --timeout 15"`); `make test-gemini` corre las pruebas reales. Credenciales en `docs/gcp.md`.
 - Todo junto: `ros2 launch veoveo juego_sin_robot.launch.py` (args `speed`, `seed`, `autostart`). La sesión se inicia con `{cmd: start}` en `/veoveo/control`; `autostart:=true` es solo para pruebas. Los avisos de unmute van a `/veoveo/mic_event` y la confirmación del retiro es `{cmd: retirado}` en `/veoveo/control`.
 - Modo: `modo: llm` en `session.yaml` es el del estudio (con `provider: mock` corre sin red). `modo: guion` hace que el guion inteligente genere todas las frases, sin LLM; es solo para desarrollo y no forma parte del estudio.
 - Prueba de cierre de la fase 4, reproducible: `make cierre-fase4` (`scripts/cierre_fase4.py`), con una sesión en cada modo.
@@ -137,7 +140,7 @@ docs/lp/                   # literate programming: 00-intro.md, fase-<n>.md, bui
 
 En esta máquina corren otros proyectos ROS 2 (por ejemplo `double3_ros2`). El desarrollo de veoveo **nunca** toca sus contenedores, redes, volúmenes ni el `build/`, `install/` y `log/` del workspace compartido.
 
-- `docker/compose.yaml` define un proyecto compose propio (`name: veoveo`) con la imagen `sinfonia-ros2:jazzy` ya construida (`pull_policy: never`). Todo lo que crea lleva el prefijo `veoveo`: contenedores `veoveo-ros-run-*`, red `veoveo_default` y volúmenes `veoveo_build`, `veoveo_install` y `veoveo_log`.
+- `docker/compose.yaml` define un proyecto compose propio (`name: veoveo`) con la imagen `sinfonia-ros2:jazzy` ya construida (`pull_policy: never`). Todo lo que crea lleva el prefijo `veoveo`: contenedores `veoveo-ros-run-*`, red `veoveo_default` y volúmenes `veoveo_build`, `veoveo_install`, `veoveo_log` y `veoveo_pydeps` (el SDK de Gemini, en `PYTHONPATH`; la imagen compartida no se modifica).
 - Solo se monta este repo, en `/workspace/veoveo_ws/src/veoveo`. `build/`, `install/` y `log/` viven en los volúmenes nombrados, así que los builds son incrementales y no ensucian el workspace compartido.
 - Red: bridge propia del proyecto, sin `network_mode`, igual que el compose de `robotica-social`, que tampoco lo define.
 - Dominio DDS propio: `ROS_DOMAIN_ID=${VEOVEO_ROS_DOMAIN_ID:-17}`. `robotica-social` usa 0 y `double3_ros2` usa 42. Se cambia en `.env` (ver `.env.example`).
@@ -158,7 +161,7 @@ En esta máquina corren otros proyectos ROS 2 (por ejemplo `double3_ros2`). El d
 - Desarrollo en el Mac. La máquina de la sesión real se decide después; las dos deben funcionar (RNF6).
 
 **Pendientes**
-- Versión de Gemini Flash disponible en el proyecto de Vertex del laboratorio y su costo por sesión.
+- Versión de Gemini Flash disponible en el proyecto de Vertex del laboratorio, su costo por sesión y su latencia. En AI Studio (nivel gratis), Flash-Lite tarda de 3 a 6 s de mediana: con `juez.llm_timeout_s: 2`, casi todo cae al respaldo. Medir otra vez en Vertex antes de fijar el plazo.
 - Micrófono: modelo y si al silenciarlo entrega ceros digitales. El respaldo es un botón en la consola del operador.
 - Si `say` de `naoqi_speech` bloquea o solo encola. Hay que confirmarlo en Orion porque de eso depende `plan_done`.
 - Ajustar la propuesta a CREA, que decía STT en la nube.
@@ -241,7 +244,7 @@ Cada fase termina con una prueba. Las marcadas con 🤖 necesitan a Orion.
 | 6 | Consola + rosbridge | Vistas de tallerista y operador contra `fake_renderer` (`make cierre-fase6`) | Pausar, corregir veredicto y vetar pista en plena ronda | **cerrada sin robot** (tag `fase-6-mock`; capítulo `docs/lp/fase-6.md`; prueba en Orion pendiente para `fase-6`) |
 | 5 | `mic_client` + Whisper | Latencia STT y WER con frases inventadas sintetizadas (`make medir-stt`); el `mic_client` real con audio simulado contra el juego (`make cierre-fase5`) | Latencia de mute a voz con el micrófono real | **cerrada sin robot** (tag `fase-5-mock`; capítulo `docs/lp/fase-5.md`; medición con el micrófono real pendiente para `fase-5`) |
 | 3 🤖 | Renderer: `look_at`, `wait`, `plan_done` | Código y tests con publishers mockeados | Coro + pista + revelar sin frases pisadas | pendiente |
-| 2 🤖 | `vision_node` | `provider: mock` (detección, descripción y pista 1); prompts con AI Studio y fotos propias (opcional) | Detectar los 10 objetos desde las 3 poses | parcial: Detect + mock hechos en fase 4; falta proveedor genai y validar prompts |
+| 2 🤖 | `vision_node` + proveedor `genai` | Proveedor genai con un modelo por interfaz, plazo y reintentos, preflight real, cámara en el `vision_node`; `make probar-gemini` con AI Studio y la imagen de prueba | Detectar los 10 objetos desde las 3 poses | **cerrada sin robot** (tag `fase-2`; capítulo `docs/lp/fase-2.md`; prueba en Orion y medición en Vertex pendientes) |
 | 1 🤖 | `look_at` + `point_at` | — | 3 poses de cabeza y señalar un punto medido con cinta | pendiente |
 | 7b 🤖 | Piloto | — | Sesión completa con compañeros del laboratorio | pendiente |
 

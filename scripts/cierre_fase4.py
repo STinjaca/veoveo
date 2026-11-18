@@ -397,6 +397,9 @@ def verificar(events: list, session: dict, catalog=None) -> list:
     pre = [e for e in events if e['tipo'] == 'preflight']
     check(len(pre) == 1 and pre[0]['resultado'] == 'omitido' and pre[0]['provider'] == 'mock',
           f'preflight != 1 omitido: {pre}')
+    check(pre and all(set(pre[0].get(k) or {}) == {'ok', 'detalle'}
+                      for k in ('juez_llm', 'pista2', 'vision')),
+          f'preflight sin un resultado por servicio: {pre}')
 
     # Cada intento juzgado (incluida la re-evaluación de una transcripción) pasa por el juez LLM.
     for r in range(9):

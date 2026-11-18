@@ -4,6 +4,7 @@
 # Secretos y configuración local (nunca al repo: es público)
 .env
 **/config/local.yaml
+.secrets/
 
 # Datos de sesión
 logs/

@@ -29,7 +29,7 @@ docs/
 
 ## Estado
 
-En desarrollo. Las sesiones de estudio completas, en guion inteligente y en LLM, corren sin robot ni red, con proveedores mock, y su registro queda en JSONL. La consola web del tallerista y del operador y el `mic_client` (micrófono y Whisper local) funcionan contra ese juego. Faltan el proveedor Gemini y el renderer real, y las pruebas con el robot y el micrófono definitivo. El plan por fases está en `CLAUDE.md`.
+En desarrollo. Las sesiones completas en modo llm corren sin robot ni red con proveedores mock, y su registro queda en JSONL; el modo guion es solo para desarrollo. El proveedor Gemini (`modelos.provider: genai`) funciona con AI Studio, y la consola web del tallerista y del operador y el `mic_client` (micrófono y Whisper local) funcionan contra el juego. Faltan el renderer real, la medición en Vertex AI y las pruebas con el robot y el micrófono definitivo. El plan por fases está en `CLAUDE.md`.
 
 ## Tests
 
@@ -52,6 +52,8 @@ make cierre-fase4  # sesión completa sin robot (9 rondas) y verificación de ev
 make cierre-fase7a # la misma sesión, verificando el JSONL del event_logger
 make cierre-fase6  # la consola en Chrome sin ventana contra el juego (necesita Node y Chrome)
 make cierre-fase5  # el mic_client con audio simulado contra el juego (necesita make mic-deps)
+make probar-gemini # una llamada real por interfaz a Gemini: latencia, 429/503/504 y calidad (necesita .env)
+make test-gemini   # pruebas reales contra Gemini (make test no las corre)
 ```
 
 El `mic_client` tiene su propio entorno de Python: `make mic-deps` lo crea en `host/mic_client/.venv`. Con el juego y rosbridge corriendo (`make juego-consola`), `make mic` lo conecta al micrófono por defecto; `make medir-stt` compara los modelos de Whisper.
@@ -66,8 +68,8 @@ El entorno usa un proyecto compose propio (`docker/compose.yaml`, `name: veoveo`
 
 El repo es público: no se commitean credenciales, IPs del robot ni datos de participantes.
 
-- `.env.example` → copiar a `.env` (claves de AI Studio o Vertex AI).
-- `veoveo/config/local.example.yaml` → copiar a `veoveo/config/local.yaml` (IP del robot, rosbridge, proyecto de Vertex).
+- `.env.example` → copiar a `.env` (key de AI Studio o proyecto y credenciales de Vertex AI; paso a paso en `docs/gcp.md`).
+- `veoveo/config/local.example.yaml` → copiar a `veoveo/config/local.yaml` (IP del robot y rosbridge).
 
 Los dos archivos reales están en `.gitignore`. Sin red ni credenciales, `modelos.provider: mock` en `session.yaml` hace que el juego funcione sin nube.
 

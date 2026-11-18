@@ -78,6 +78,9 @@ class MockClueLLM(ClueLLM):
         pista = f'Fíjense en esto: es {nuevo}.' if nuevo else 'Piensen en algo que no han dicho.'
         return parse_pista(json.dumps({'pista': pista}, ensure_ascii=False))
 
+    def preflight(self):
+        return True, 'omitido: proveedor mock'
+
 
 @dataclass
 class ResultadoPista:
