@@ -8,7 +8,4 @@ robot:
 rosbridge:
   host: "<HOST>"
   port: 9090
-vertex:
-  project: "<PROYECTO_VERTEX>"
-  location: "<REGION>"
 logs_dir: logs
