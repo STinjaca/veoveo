@@ -17,6 +17,7 @@ import queue
 import random
 import threading
 import time
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 import rclpy
@@ -183,22 +184,31 @@ class GameManager(Node):
     # [lp:preflight]
     def _preflight(self) -> list:
         """Verifica la conexión antes de iniciar (RNF3): avisa, no bloquea.
-        Con provider mock se salta y se registra."""
-        llm_ok, llm_det = self.providers.judge_llm.preflight()
-        vision_ok = self.cli_detect.service_is_ready()
-        vision_det = 'servicio /veoveo/detect disponible' if vision_ok else 'sin /veoveo/detect'
-        if self.providers.nombre == 'mock':
+
+        Con provider genai hace una llamada real mínima por servicio (juez, pista 2 y
+        visión), en paralelo para que todo tome lo de la más lenta. La visión también
+        exige el servicio /veoveo/detect. Con provider mock se salta y se registra."""
+        p = self.providers
+        with ThreadPoolExecutor(max_workers=3, thread_name_prefix='preflight') as pool:
+            fut = {'juez_llm': pool.submit(p.judge_llm.preflight),
+                   'pista2': pool.submit(p.clue_llm.preflight),
+                   'vision': pool.submit(p.vision.preflight)}
+            servicios = {k: f.result() for k, f in fut.items()}
+        if not self.cli_detect.service_is_ready():
+            ok, det = servicios['vision']
+            servicios['vision'] = (False, f'sin /veoveo/detect; {det}')
+        if p.nombre == 'mock':
             resultado = 'omitido'
         else:
-            resultado = 'ok' if (llm_ok and vision_ok) else 'fallo'
-        efectos = [self.fsm.evento('preflight', provider=self.providers.nombre,
+            resultado = 'ok' if all(ok for ok, _ in servicios.values()) else 'fallo'
+        campos = {k: {'ok': ok, 'detalle': det} for k, (ok, det) in servicios.items()}
+        efectos = [self.fsm.evento('preflight', provider=p.nombre,
                                    semilla_frases=self.semilla_frases,
-                                   resultado=resultado, juez_llm={'ok': llm_ok, 'detalle': llm_det},
-                                   vision={'ok': vision_ok, 'detalle': vision_det})]
-        if resultado == 'fallo' or not vision_ok:
-            efectos.append(Alerta(f'Verificación previa: juez LLM: {llm_det}; '
-                                  f'visión: {vision_det}. '
-                                  'La sesión puede iniciar en modo degradado.'))
+                                   resultado=resultado, **campos)]
+        fallan = [f'{k}: {det}' for k, (ok, det) in servicios.items() if not ok]
+        if fallan:
+            efectos.append(Alerta('Verificación previa: ' + '; '.join(fallan)
+                                  + '. La sesión puede iniciar en modo degradado.'))
         return efectos
     # [/lp]
 
