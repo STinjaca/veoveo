@@ -115,6 +115,12 @@ class CerrarTurno:
 
 
 @dataclass
+class MedirTemperatura:
+    """Al entrar a Retiro: el nodo lee la temperatura de las piernas y responde con
+    temperatura_medida."""
+
+
+@dataclass
 class Evento:
     datos: dict
 
@@ -140,6 +146,7 @@ class FsmConfig:
     ronda_s: float = 210.0
     espera_unmute_s: float = 30.0
     pausa_coro_s: float = 2.0
+    temperatura_alerta_c: float = 68.0  # alerta al operador desde aquí (piernas)
 
     def __post_init__(self):
         if self.modo not in MODOS:
@@ -181,6 +188,8 @@ class FsmConfig:
             ronda_s=float(lim.get('ronda_s', 210)),
             espera_unmute_s=float(lim.get('espera_unmute_s', 30)),
             pausa_coro_s=float(lim.get('pausa_coro_s', 2)),
+            temperatura_alerta_c=float((session.get('robot') or {}).get(
+                'temperatura_alerta_c', 68)),
         )
 
 
@@ -419,13 +428,15 @@ class SessionFSM:
         if self.estado != INICIO:
             return []
         self._rondas = self._plan_rondas()
-        return self._salida(self._nueva_ronda())
+        # El robot se pone de pie al iniciar la sesión (se sentó al terminar la anterior).
+        return self._salida([self._plan('postura', avanza=False, nombre='Stand')]
+                            + self._nueva_ronda())
 
     def _nueva_ronda(self) -> list:
         idx = 0 if self.ronda is None else self._ronda_idx + 1
         if idx >= len(self._rondas):
             self.estado = FIN_SESION
-            return [self._evento('fin_sesion')]
+            return [self._evento('fin_sesion'), self._plan_sentarse()]
         self._ronda_idx = idx
         practica = self._rondas[idx]
         numero = idx if self._rondas[0] else idx + 1   # práctica = ronda 0
@@ -581,7 +592,7 @@ class SessionFSM:
         elif self.estado == REVELAR:
             self.usados.add(r.objeto)
             self.estado = RETIRO
-            efectos = []
+            efectos = [MedirTemperatura()]
         else:
             efectos = []
         return self._salida(efectos)
@@ -929,7 +940,7 @@ class SessionFSM:
         self._esperando_pista2 = None
         self._plan_esperado = None
         self.estado = RETIRO
-        return efectos
+        return efectos + [MedirTemperatura()]
     # [/lp]
 
     def _cmd_retirado(self, args) -> list:
@@ -941,7 +952,27 @@ class SessionFSM:
         self._esperando_pista2 = None
         self._plan_esperado = None
         self.estado = FIN_SESION
-        return efectos + [self._evento('fin_sesion')]
+        return efectos + [self._evento('fin_sesion'), self._plan_sentarse()]
+
+    # [lp:postura-temperatura]
+    def _plan_sentarse(self) -> 'Plan':
+        """Al terminar la sesión el robot se sienta: descansa los motores de las piernas."""
+        return self._plan('postura', avanza=False, nombre='Sit')
+
+    def temperatura_medida(self, lectura) -> list:
+        """Evento `temperatura` de la ronda y alerta si las piernas pasan el umbral."""
+        if self.ronda is None:
+            return []
+        u = self.cfg.temperatura_alerta_c
+        efectos = [self._evento('temperatura', max_c=lectura.max_c,
+                                articulacion=lectura.articulacion, fuente=lectura.fuente,
+                                umbral_c=u, error=lectura.error)]
+        if lectura.max_c is not None and lectura.max_c >= u:
+            efectos.append(Alerta(f'Temperatura de las piernas: {lectura.max_c:.0f} °C en '
+                                  f'{lectura.articulacion} (umbral {u:.0f} °C). Considera una '
+                                  'pausa con el robot sentado.'))
+        return self._salida(efectos)
+    # [/lp]
 
     def _cmd_no_record(self, args) -> list:
         seat = args.get('seat', self.seat)

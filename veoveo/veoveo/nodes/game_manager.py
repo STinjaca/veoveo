@@ -35,9 +35,12 @@ from veoveo.core.clue_llm import GeneradorPista2
 from veoveo.core.frases import load_frases
 from veoveo.core.reacciones import FiltroReacciones, Reacciones, load_prohibidas
 from veoveo.core.fsm import (AbrirTurno, Alerta, Barrer, CerrarTurno, Evento, FsmConfig,
-                             GenerarPista2, Juzgar, PedirPistas, Plan, SessionFSM)
+                             GenerarPista2, Juzgar, MedirTemperatura, PedirPistas, Plan,
+                             SessionFSM)
 from veoveo.core.judge import Judge
 from veoveo.core.latencia import MedidorLatencia
+from veoveo.core.temperatura import FUENTES as FUENTES_TEMPERATURA
+from veoveo.core.temperatura import LectorDiagnostics, MockTemperatura
 from veoveo.core.plans import PlanBuilder
 from veoveo.core.providers import load_session, make_providers
 from veoveo.core.vision import Detection
@@ -79,6 +82,8 @@ class GameManager(Node):
         self.declare_parameter('mock_llm_falla', '')
         self.declare_parameter('mock_clue_falla', '')   # '' | 'error' | 'lento' | 'pista_con_letra'
         self.declare_parameter('semilla_frases', -1)   # -1 = al azar; queda en el registro
+        # Solo con robot.temperatura_fuente: mock: °C que reporta (pruebas de la alerta).
+        self.declare_parameter('mock_temperatura_c', 40.0)
 
         cfg_dir = self.get_parameter('config_dir').value or str(
             Path(get_package_share_directory('veoveo')) / 'config')
@@ -129,6 +134,7 @@ class GameManager(Node):
         self.create_subscription(String, '/veoveo/control', self._on_control, 10)
         self.create_subscription(String, '/veoveo/plan_progress', self._on_plan_progress, 10)
         self.latencia = MedidorLatencia(time.monotonic)
+        self.temperatura = self._fuente_temperatura(session.get('robot') or {})
         self.cli_detect = self.create_client(Detect, '/veoveo/detect')
 
         # [lp:gm-hilos]
@@ -150,6 +156,28 @@ class GameManager(Node):
             # Margen para que renderer, mic y logger alcancen a suscribirse.
             self._start_timer = self.create_timer(
                 float(self.get_parameter('autostart_delay_s').value), self._autostart)
+
+    # [lp:fuente-temperatura]
+    def _fuente_temperatura(self, robot: dict):
+        """`robot.temperatura_fuente` de session.yaml: `mock` (por defecto) o
+        `diagnostics` (DiagnosticArray de naoqi_driver2; hay que encender su
+        convertidor `diag` en el bringup y verificarlo en Orion)."""
+        fuente = str(robot.get('temperatura_fuente') or 'mock')
+        if fuente not in FUENTES_TEMPERATURA:
+            raise ValueError(f'robot.temperatura_fuente={fuente!r} no es uno de '
+                             f'{FUENTES_TEMPERATURA}')
+        if fuente == 'mock':
+            return MockTemperatura([float(self.get_parameter('mock_temperatura_c').value)])
+        from diagnostic_msgs.msg import DiagnosticArray
+        lector = LectorDiagnostics()
+        topic = str(robot.get('diagnostics_topic') or '/diagnostics')
+        self.create_subscription(
+            DiagnosticArray, topic,
+            lambda m: lector.actualizar(
+                (s.name, {kv.key: kv.value for kv in s.values}) for s in m.status), 1)
+        self.get_logger().info(f'temperatura de las piernas desde {topic}')
+        return lector
+    # [/lp]
 
     def _load_calibration(self, path: Path) -> dict:
         """Carga la calibración. Los problemas se anotan para emitirlos como evento
@@ -177,6 +205,12 @@ class GameManager(Node):
     def _on_set_parameters(self, params):
         from rcl_interfaces.msg import SetParametersResult
         for p in params:
+            if p.name == 'mock_temperatura_c':
+                if not isinstance(self.temperatura, MockTemperatura):
+                    return SetParametersResult(successful=False,
+                                               reason='mock_temperatura_c solo aplica con mock')
+                self.temperatura.valores = [float(p.value)]
+                continue
             cual = {'mock_llm_falla': 'judge_llm', 'mock_clue_falla': 'clue_llm'}.get(p.name)
             if cual and not self._aplicar_falla_mock(p.value, cual):
                 return SetParametersResult(successful=False,
@@ -251,6 +285,8 @@ class GameManager(Node):
                 self._trabajos.put(e)
             elif isinstance(e, Juzgar):
                 self._trabajos.put(e)
+            elif isinstance(e, MedirTemperatura):
+                self._run(self.fsm.temperatura_medida(self.temperatura.leer()))
             elif isinstance(e, Alerta):
                 self.get_logger().warning(e.mensaje)
                 self._publicar_evento(self.fsm.evento('alerta', mensaje=e.mensaje).datos)

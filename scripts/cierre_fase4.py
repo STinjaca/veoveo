@@ -395,6 +395,12 @@ def verificar(events: list, session: dict, catalog=None) -> list:
         check(len(de(r, 'eleccion')) == 1, f'ronda {r}: eleccion != 1')
         check(len(de(r, 'control', cmd='retirado')) == 1, f'ronda {r}: control retirado != 1')
 
+    # Postura y temperatura: una lectura de las piernas por ronda (fuente mock).
+    for r in range(9):
+        temp = de(r, 'temperatura')
+        check(len(temp) == 1 and temp[0]['fuente'] == 'mock' and temp[0]['max_c'] is not None,
+              f'ronda {r}: temperatura {temp}')
+
     pre = [e for e in events if e['tipo'] == 'preflight']
     check(len(pre) == 1 and pre[0]['resultado'] == 'omitido' and pre[0]['provider'] == 'mock',
           f'preflight != 1 omitido: {pre}')
