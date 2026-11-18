@@ -161,6 +161,35 @@ def test_determinista_lista_los_mencionados_en_orden(catalog):
     assert j.juez_llm['veredicto_determinista']['mencionados'] == ['taza', 'pelota']
 
 
+# --- Puestos sin registro: nunca van al LLM ----------------------------------
+
+@pytest.mark.parametrize('text, resultado, objeto', [
+    ('es la taza', 'acierto', 'taza'),
+    ('la pelota', 'fallo', 'pelota'),
+])
+def test_sin_registro_decide_local(catalog, text, resultado, objeto):
+    spy = SpyLLM(resp('muneca'))
+    v = judge_con(catalog, spy).judge(text, 'taza', solo_local=True).veredicto
+    assert (v.resultado, v.objeto, v.via, v.revision) == (resultado, objeto, 'local', False)
+    assert spy.calls == []
+
+
+@pytest.mark.parametrize('text', ['la taza o la pelota', 'el recipiente del café'])
+def test_sin_registro_sin_decision_local_es_fallo_para_revision(catalog, text):
+    spy = SpyLLM(resp('taza'))
+    j = judge_con(catalog, spy).judge(text, 'taza', solo_local=True)
+    v = j.veredicto
+    assert (v.resultado, v.objeto, v.via, v.revision, v.degradado) == (
+        'fallo', None, 'local', True, False)
+    assert spy.calls == [] and j.juez_llm is None and j.reaccion_llm is None
+
+
+def test_sin_registro_sin_red_decide_igual(catalog):
+    spy = SpyLLM(exc=ConnectionError('sin red'))
+    v = judge_con(catalog, spy).judge('es la taza', 'taza', solo_local=True).veredicto
+    assert (v.resultado, v.via, v.degradado) == ('acierto', 'local', False) and spy.calls == []
+
+
 # --- Respaldo: el LLM falla o no responde ------------------------------------
 
 def test_llm_caido_decide_la_comparacion_local_degradado_y_para_revision(catalog):

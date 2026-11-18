@@ -354,7 +354,7 @@ class GameManager(Node):
             except queue.Empty:
                 return
             if isinstance(e, Juzgar):
-                juicio = self.fsm.judge.judge(e.texto, e.objeto)
+                juicio = self.fsm.judge.judge(e.texto, e.objeto, solo_local=e.solo_local)
                 with self._lock:
                     efectos = self.fsm.juicio_listo(e.turn_id, juicio)
                     if efectos:

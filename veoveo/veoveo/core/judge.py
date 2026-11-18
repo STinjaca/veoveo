@@ -8,6 +8,9 @@
    reacción. Si falla o no responde dentro de `juez.llm_timeout_s`, decide la
    comparación local: el veredicto queda degradado y para revisión.
 5. Si el LLM marca el intento como ambiguo, el resultado es `ambiguo`.
+
+Los puestos sin registro (`solo_local`) nunca llegan al LLM: si la comparación
+local no decide, el intento cuenta como fallido y para revisión.
 """
 
 import time
@@ -74,7 +77,8 @@ class Judge:
     def _por_objeto(self, objeto, target_id):
         return ACIERTO if objeto == target_id else FALLO
 
-    def judge(self, text: str, target_id: str) -> Juicio:
+    def judge(self, text: str, target_id: str, solo_local: bool = False) -> Juicio:
+        """`solo_local`: puesto sin registro, nunca se llama al LLM."""
         t0 = self.clock()
         norm = self.det.norm(text)
 
@@ -90,6 +94,11 @@ class Judge:
             # Un solo candidato: decide la comparación local, sin red.
             v = Verdict(self._por_objeto(det.objeto, target_id), det.metodo, det.objeto,
                         norm, ms(), det.score, via=VIA_LOCAL)
+            return Juicio(v, None, None)
+        if solo_local:
+            # Puesto sin registro: su texto nunca sale a la nube.
+            v = Verdict(FALLO, det.metodo or DETERMINISTA, None, norm, ms(), det.score,
+                        revision=True, via=VIA_LOCAL)
             return Juicio(v, None, None)
         # [/lp]
 

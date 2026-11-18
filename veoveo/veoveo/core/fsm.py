@@ -88,6 +88,7 @@ class Juzgar:
     turn_id: str
     texto: str
     objeto: str
+    solo_local: bool = False      # puesto sin registro: nunca se llama al LLM
 
 
 @dataclass
@@ -661,7 +662,7 @@ class SessionFSM:
                                 texto=None if sin_reg else text, sin_registro=sin_reg, **campos)]
         self.estado = JUICIO
         self._juicio_pendiente = (turn_id, text, sin_reg)
-        return self._salida(efectos + [Juzgar(turn_id, text, self.ronda.objeto)])
+        return self._salida(efectos + [Juzgar(turn_id, text, self.ronda.objeto, sin_reg)])
 
     def juicio_listo(self, turn_id: str, juicio) -> list:
         """Resultado del juez para el intento pendiente. Si la ronda ya cambió (salto,
@@ -703,7 +704,8 @@ class SessionFSM:
         if not pide:
             return efectos
         resto = [e for e in efectos if not isinstance(e, Juzgar)]
-        return resto + self.juicio_listo(turn_id, self.judge.judge(text, pide[0].objeto))
+        return resto + self.juicio_listo(
+            turn_id, self.judge.judge(text, pide[0].objeto, solo_local=pide[0].solo_local))
     # [/lp]
 
     # [lp:ambiguo]
@@ -967,7 +969,7 @@ class SessionFSM:
             return []
         nuevo = args['texto']
         efectos = [self._evento('transcripcion_corregida', antes=j['texto'], despues=nuevo)]
-        juicio = self.judge.judge(nuevo, self.ronda.objeto)
+        juicio = self.judge.judge(nuevo, self.ronda.objeto, solo_local=j['sin_registro'])
         v = juicio.veredicto
         if juicio.juez_llm is not None:     # cada llamada al LLM queda registrada
             efectos.append(self._evento('juez_llm', corrige_turno=j['turn_id'], **juicio.juez_llm))

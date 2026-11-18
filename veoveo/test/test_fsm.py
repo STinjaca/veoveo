@@ -1063,3 +1063,20 @@ def test_veredicto_registra_via(catalogo_real):
     eff = siguiente_turno(m, eff)
     eff = m.asr(m.turn_id, 'la pelota')
     assert events(eff, 'veredicto')[0]['via'] == 'local'
+
+
+def test_puesto_sin_registro_nunca_pide_al_llm(catalogo_real):
+    """Sin registro: el efecto Juzgar va con solo_local, y aunque el LLM esté caído
+    el intento se decide sin degradar; si no decide, es fallo para revisión."""
+    m, _ = make_degradable(catalogo_real, falla='error', modo='llm')
+    hasta_escucha(m)
+    m.control('no_record', {'seat': m.seat})
+    pide = of(m.asr_recibida(m.turn_id, 'la taza o la pelota'), F.Juzgar)
+    assert pide and pide[0].solo_local
+    eff = m.juicio_listo(m.turn_id, m.judge.judge('la taza o la pelota', 'taza', solo_local=True))
+    ver, = events(eff, 'veredicto')
+    assert (ver['resultado'], ver['via'], ver['revision'], ver['degradado']) == (
+        'fallo', 'local', True, False)
+    assert events(eff, 'juez_llm') == [] and 'llm' not in m.ronda.alertas
+    reac = [e for e in events(eff, 'reaccion') if e['momento'] == 'fallo']
+    assert reac and reac[0]['fuente'] == 'banco'
