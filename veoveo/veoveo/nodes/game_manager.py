@@ -33,7 +33,7 @@ from veoveo_interfaces.srv import Detect
 from veoveo.core.catalog import load_catalog
 from veoveo.core.clue_llm import GeneradorPista2
 from veoveo.core.frases import load_frases
-from veoveo.core.reacciones import FiltroReacciones, Reacciones
+from veoveo.core.reacciones import FiltroReacciones, Reacciones, load_prohibidas
 from veoveo.core.fsm import (AbrirTurno, Alerta, Barrer, CerrarTurno, Evento, FsmConfig,
                              GenerarPista2, Juzgar, PedirPistas, Plan, SessionFSM)
 from veoveo.core.judge import Judge
@@ -74,7 +74,8 @@ class GameManager(Node):
         self.declare_parameter('autostart', False)   # solo para pruebas; en sesión, cmd start
         self.declare_parameter('autostart_delay_s', 1.0)
         self.declare_parameter('detect_timeout_s', 10.0)
-        # Solo con modelos.provider: mock: inyecta fallas del LLM en pruebas ('' | 'error' | 'lento').
+        # Solo con modelos.provider: mock: inyecta fallas del LLM en pruebas
+        # ('' | 'error' | 'lento' | 'bloqueo').
         self.declare_parameter('mock_llm_falla', '')
         self.declare_parameter('mock_clue_falla', '')   # '' | 'error' | 'lento' | 'pista_con_letra'
         self.declare_parameter('semilla_frases', -1)   # -1 = al azar; queda en el registro
@@ -103,7 +104,8 @@ class GameManager(Node):
         guion, banco = load_frases(cfg_dir / 'frases.yaml',
                                    None if semilla_frases < 0 else semilla_frases)
         self.semilla_frases = banco.semilla
-        reacciones = Reacciones(FiltroReacciones(catalog), banco, guion)
+        prohibidas = load_prohibidas(cfg_dir / 'filtros.yaml')
+        reacciones = Reacciones(FiltroReacciones(catalog, prohibidas=prohibidas), banco, guion)
         self.fsm = SessionFSM(catalog, judge, FsmConfig.from_session(session),
                               clock=time.monotonic, rng=rng, zonas_objetos=zonas_objetos,
                               reacciones=reacciones)

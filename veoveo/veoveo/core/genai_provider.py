@@ -27,7 +27,7 @@ from typing import Any, Optional
 
 from veoveo.core.catalog import Catalog
 from veoveo.core.clue_llm import ClueLLM, PistaRespuesta, parse_pista
-from veoveo.core.judge_llm import JudgeLLM, LLMRespuesta, parse_respuesta
+from veoveo.core.judge_llm import BloqueoSeguridad, JudgeLLM, LLMRespuesta, parse_respuesta
 from veoveo.core.prompts import Prompt, objetos_para_deteccion, objetos_para_prompt
 from veoveo.core.vision import Detection, VisionProvider
 
@@ -41,6 +41,19 @@ MIN_SERVIDOR_MS = 10_000  # plazo mínimo que acepta la API en X-Server-Timeout
 
 class GenaiError(RuntimeError):
     """Falla de configuración o de una llamada a Gemini. El mensaje ya va saneado."""
+
+
+class GenaiBloqueo(GenaiError, BloqueoSeguridad):
+    """El filtro de seguridad de Gemini bloqueó la pregunta o la respuesta."""
+
+
+# Filtros de seguridad del proveedor (filtro de tono): el umbral más estricto, porque
+# el público son estudiantes de colegio. Nombres de google.genai.types.HarmCategory.
+CATEGORIAS_SEGURIDAD = ('HARM_CATEGORY_HARASSMENT', 'HARM_CATEGORY_HATE_SPEECH',
+                        'HARM_CATEGORY_SEXUALLY_EXPLICIT', 'HARM_CATEGORY_DANGEROUS_CONTENT')
+UMBRAL_SEGURIDAD = 'BLOCK_LOW_AND_ABOVE'
+# finish_reason que indican un bloqueo por contenido, no una falla.
+MOTIVOS_BLOQUEO = {'SAFETY', 'BLOCKLIST', 'PROHIBITED_CONTENT', 'SPII'}
 
 
 def _verdadero(valor: Optional[str]) -> bool:
@@ -85,6 +98,23 @@ class Imagen:
         self.mime = mime
 
 
+def _nombre(valor) -> str:
+    return str(getattr(valor, 'name', valor) or '')
+
+
+def motivo_bloqueo(respuesta) -> Optional[str]:
+    """Texto del bloqueo de seguridad de una respuesta del SDK, o None."""
+    feedback = getattr(respuesta, 'prompt_feedback', None)
+    razon = _nombre(getattr(feedback, 'block_reason', None))
+    if razon and razon != 'BLOCKED_REASON_UNSPECIFIED':
+        return f'pregunta bloqueada ({razon})'
+    for c in getattr(respuesta, 'candidates', None) or []:
+        fin = _nombre(getattr(c, 'finish_reason', None))
+        if fin in MOTIVOS_BLOQUEO:
+            return f'respuesta bloqueada ({fin})'
+    return None
+
+
 # [lp:transporte]
 class TransporteGenai:
     """La única clase que toca el SDK. `generar` devuelve el texto de la respuesta.
@@ -113,10 +143,15 @@ class TransporteGenai:
             response_json_schema=esquema,
             thinking_config=t.ThinkingConfig(thinking_level=razonamiento) if razonamiento
             else None,
+            safety_settings=[t.SafetySetting(category=c, threshold=UMBRAL_SEGURIDAD)
+                             for c in CATEGORIAS_SEGURIDAD],
             http_options=t.HttpOptions(timeout=max(MIN_SERVIDOR_MS, timeout_ms),
                                        retry_options=t.HttpRetryOptions(attempts=1)))
         r = self._cliente.models.generate_content(model=modelo, contents=contenidos,
                                                   config=config)
+        bloqueo = motivo_bloqueo(r)
+        if bloqueo:
+            raise GenaiBloqueo(bloqueo)
         if not r.text:
             motivo = getattr((r.candidates or [None])[0], 'finish_reason', None)
             raise GenaiError(f'respuesta vacía (finish_reason={motivo})')

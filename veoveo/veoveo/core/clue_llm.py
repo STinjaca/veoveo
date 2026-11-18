@@ -13,6 +13,7 @@ from concurrent.futures import TimeoutError as FutureTimeout
 from dataclasses import dataclass
 from typing import Optional
 
+from veoveo.core.judge_llm import BloqueoSeguridad
 from veoveo.core.text import normalize
 
 
@@ -103,15 +104,20 @@ class GeneradorPista2:
         futuro = self._pool.submit(self.llm.generar, objeto_id, list(rasgos), pista1,
                                    list(intentos_fallidos))
         texto = crudo = error = None
+        bloqueada = False
         try:
             r = futuro.result(timeout=self.timeout)
             texto, crudo = r.pista, r.crudo
         except FutureTimeout:
             error = f'sin respuesta en {self.timeout} s'
+        except BloqueoSeguridad as e:
+            error, bloqueada = f'bloqueada por el filtro de seguridad: {e}', True
         except Exception as e:  # noqa: BLE001 — la ronda sigue con la ficha (RNF3)
             error = f'{type(e).__name__}: {e}'
         info = {'modelo': self.llm.modelo, 'version_prompt': self.llm.version_prompt,
                 'respuesta_cruda': crudo, 'ms': round((self.clock() - t0) * 1000, 1),
                 'error': error}
+        if bloqueada:
+            info['bloqueada'] = True
         return ResultadoPista(texto, info)
 # [/lp]

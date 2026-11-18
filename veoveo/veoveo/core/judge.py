@@ -21,7 +21,7 @@ from typing import Optional
 
 from veoveo.core.catalog import Catalog
 from veoveo.core.determinista import JuezDeterminista
-from veoveo.core.judge_llm import JudgeLLM, LLMRespuestaInvalida
+from veoveo.core.judge_llm import BloqueoSeguridad, JudgeLLM, LLMRespuestaInvalida
 from veoveo.core.text import DEFAULT_MULETILLAS
 
 ACIERTO = 'acierto'
@@ -57,6 +57,7 @@ class Juicio:
     veredicto: Verdict
     reaccion_llm: Optional[str]  # frase propuesta por el LLM (sin filtrar), o None
     juez_llm: Optional[dict]     # campos del evento juez_llm; None si no se llamó al LLM
+    tono: bool = False           # el filtro de seguridad del proveedor bloqueó la respuesta
 # [/lp]
 
 
@@ -105,12 +106,15 @@ class Judge:
         # [lp:llm-paralelo]
         futuro = self._pool.submit(self.llm.resolve, text, target_id, self.catalog.terms())
         error = resp = None
+        bloqueo = False
         try:
             resp = futuro.result(timeout=self.timeout)
             if resp.objeto is not None and resp.objeto not in self.catalog:
                 raise LLMRespuestaInvalida(f'id fuera del catálogo: {resp.objeto!r}')
         except FutureTimeout:
             error = f'sin respuesta en {self.timeout} s'
+        except BloqueoSeguridad as e:
+            error, bloqueo = f'bloqueada por el filtro de seguridad: {e}', True
         except Exception as e:  # noqa: BLE001 — la ronda no se detiene por la red (RNF3)
             error = f'{type(e).__name__}: {e}'
         # [/lp]
@@ -119,15 +123,17 @@ class Judge:
                 'respuesta_cruda': None if error else resp.crudo, 'ms': round(ms(), 1),
                 'ambiguo': None if error else resp.ambiguo,
                 'veredicto_determinista': det.como_dict(), 'acuerdo': None,
-                'degradado': error is not None, 'error': error}
+                'degradado': error is not None and not bloqueo, 'error': error}
 
         # [lp:respaldo]
         if error is not None:
-            # Respaldo: decide la comparación local; degradado y para revisión.
+            # Respaldo: decide la comparación local y el veredicto queda para revisión.
+            # Un bloqueo de seguridad no es una falla de red: no queda degradado, y la
+            # reacción sale del banco con motivo tono.
             resultado = self._por_objeto(det.objeto, target_id) if det.objeto else FALLO
             v = Verdict(resultado, det.metodo or DETERMINISTA, det.objeto, norm, ms(),
-                        det.score, error, degradado=True, revision=True, via=VIA_LOCAL)
-            return Juicio(v, None, info)
+                        det.score, error, degradado=not bloqueo, revision=True, via=VIA_LOCAL)
+            return Juicio(v, None, info, tono=bloqueo)
         # [/lp]
 
         info['acuerdo'] = (not resp.ambiguo) and resp.objeto == det.objeto

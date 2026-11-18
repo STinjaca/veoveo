@@ -2,12 +2,18 @@
 
 docs/diseno.md § Expresividad del robot: una reacción del LLM se descarta si
 menciona un nombre, sinónimo, color, forma, material o letra de cualquier objeto
-del catálogo, o si pasa de 12 palabras. En ese caso, y cuando el LLM no responde,
-la frase sale del banco (config/frases.yaml). Cada reacción se registra con su fuente.
+del catálogo, o si pasa de 12 palabras. Además pasa por el filtro de tono: una lista
+de palabras prohibidas (config/filtros.yaml) y los filtros de seguridad del proveedor.
+En esos casos, y cuando el LLM no responde, la frase sale del banco
+(config/frases.yaml). Cada reacción se registra con su fuente; las descartadas por
+tono llevan motivo_filtro: tono.
 """
 
 import re
+from pathlib import Path
 from typing import Optional
+
+import yaml
 
 from veoveo.core.catalog import Catalog
 from veoveo.core.frases import BancoFrases, Guion, guion_por_defecto
@@ -20,6 +26,17 @@ VACIAS = {'de', 'del', 'con', 'y', 'o', 'a', 'en', 'la', 'el', 'las', 'los', 'un
 FUENTE_LLM = 'llm'
 FUENTE_BANCO = 'banco'
 FUENTE_GUION = 'guion'
+MOTIVO_TONO = 'tono'
+
+
+def load_prohibidas(path) -> list:
+    """`palabras_prohibidas` de config/filtros.yaml."""
+    with open(Path(path), encoding='utf-8') as f:
+        d = yaml.safe_load(f) or {}
+    palabras = d.get('palabras_prohibidas')
+    if not isinstance(palabras, list) or not all(isinstance(p, str) for p in palabras):
+        raise ValueError(f'{path}: palabras_prohibidas debe ser una lista de textos')
+    return palabras
 
 
 def _sin_muletillas(texto: str) -> str:
@@ -73,8 +90,11 @@ class FiltroPistas:
 
 class FiltroReacciones:
 
-    def __init__(self, catalog: Catalog, max_palabras: int = MAX_PALABRAS):
+    def __init__(self, catalog: Catalog, max_palabras: int = MAX_PALABRAS,
+                 prohibidas: Optional[list] = None):
         self.max_palabras = max_palabras
+        # Filtro de tono: frases normalizadas, en palabra completa.
+        self.prohibidas = sorted({_sin_muletillas(p) for p in prohibidas or []} - {''})
         frases = set()        # nombres, sinónimos y colores (pueden tener varias palabras)
         palabras = set()      # palabras de forma y material
         for o in catalog.objects:
@@ -94,10 +114,13 @@ class FiltroReacciones:
 
     # [lp:filtro-reacciones]
     def revisar(self, texto: str) -> tuple:
-        """(ok, motivo). `motivo` explica por qué se descartó."""
+        """(ok, motivo). `motivo` explica por qué se descartó; `tono` si tiene una
+        palabra prohibida (se revisa primero: es lo más grave)."""
+        norm = f' {_sin_muletillas(texto)} '
+        if any(f' {p} ' in norm for p in self.prohibidas):
+            return False, MOTIVO_TONO
         if len(texto.split()) > self.max_palabras:
             return False, f'más de {self.max_palabras} palabras'
-        norm = f' {_sin_muletillas(texto)} '
         for f in self.frases:
             if f' {f} ' in norm:
                 return False, f'menciona "{f}"'
@@ -121,15 +144,16 @@ class Reacciones:
 
     # [lp:reacciones-para]
     def para(self, momento: str, texto_llm: Optional[str] = None, modo: str = 'llm',
-             **fmt) -> dict:
+             tono: bool = False, **fmt) -> dict:
         """Campos del evento reaccion: texto, fuente (guion | llm | banco), filtrada,
         momento y, para el banco, semilla e índice. En modo guion la frase es siempre la fija
-        y la del LLM se ignora; en modo llm, la del LLM filtrada, con respaldo del banco."""
+        y la del LLM se ignora; en modo llm, la del LLM filtrada, con respaldo del banco.
+        `tono`: el filtro de seguridad del proveedor bloqueó la respuesta del LLM."""
         if modo == 'guion':
             return {'texto': self.guion.texto(momento, **fmt), 'fuente': FUENTE_GUION,
                     'filtrada': False, 'momento': momento}
-        filtrada, motivo = False, None
-        if texto_llm:
+        filtrada, motivo = (True, MOTIVO_TONO) if tono else (False, None)
+        if texto_llm and not tono:
             ok, motivo = self.filtro.revisar(texto_llm)
             if ok:
                 return {'texto': texto_llm.strip(), 'fuente': FUENTE_LLM, 'filtrada': False,

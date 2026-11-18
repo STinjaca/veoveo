@@ -303,7 +303,7 @@ class SessionFSM:
     # [lp:reaccion]
     def _reaccion(self, momento: str, texto_llm: Optional[str] = None,
                   degradado: bool = False, intento: Optional[str] = None,
-                  sin_registro: bool = False, **fmt) -> tuple:
+                  sin_registro: bool = False, tono: bool = False, **fmt) -> tuple:
         """(efectos, texto): elige la frase y registra el evento. G: plantilla del guion
         inteligente para un fallo que comparte algo con el elegido, o la frase fija.
         L: la del LLM filtrada, o el banco. `intento`: id del objeto nombrado. La
@@ -316,7 +316,7 @@ class SessionFSM:
                                      texto=None if sin_registro else texto,
                                      fuente='regla', filtrada=False, momento=momento,
                                      atributo=atributo, sin_registro=sin_registro)], texto
-        datos = self.reacciones.para(momento, texto_llm, modo=self.cfg.modo, **fmt)
+        datos = self.reacciones.para(momento, texto_llm, modo=self.cfg.modo, tono=tono, **fmt)
         return [self._evento('reaccion', degradado=degradado, **datos)], datos['texto']
     # [/lp]
 
@@ -689,7 +689,8 @@ class SessionFSM:
         if v.resultado != RENDICION:
             ev, reaccion = self._reaccion(v.resultado, juicio.reaccion_llm, degradado=v.degradado,
                                           intento=v.objeto if v.resultado == FALLO else None,
-                                          sin_registro=sin_reg)
+                                          sin_registro=sin_reg,
+                                          tono=getattr(juicio, 'tono', False))
             efectos += ev
         if v.resultado == AMBIGUO:
             efectos += self._repetir_puesto(reaccion)
@@ -778,6 +779,7 @@ class SessionFSM:
         r = self.ronda
         info = dict(info or {})
         ms = info.pop('ms', None)
+        bloqueada = info.pop('bloqueada', False)    # filtro de seguridad: como filtrada
         efectos = []
         regla = self._calcular_pista2_regla()     # respaldo, y reemplazo si se veta
         filtrada = degradado = False
@@ -787,9 +789,11 @@ class SessionFSM:
         else:
             p2 = regla
             p2.texto_generado = texto or None
-            filtrada = bool(texto)
-            degradado = not texto
+            filtrada = bool(texto) or bloqueada
+            degradado = not texto and not bloqueada
             extra = {'atributo': regla.tipo, 'descartados': regla.descartados}
+            if bloqueada:
+                extra['motivo_filtro'] = 'tono'
             if degradado:
                 efectos += self._degradar('pista2', 'La pista 2 del LLM no llegó'
                                           + (f" ({info.get('error')})" if info.get('error') else '')

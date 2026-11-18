@@ -1,0 +1,37 @@
+# Filtro de tono de las reacciones del LLM (docs/diseno.md § Expresividad del robot).
+# Si una reacción contiene una de estas palabras o frases (sin tildes ni mayúsculas,
+# en palabra completa), se descarta: la frase sale del banco y el evento reaccion
+# registra motivo_filtro: tono. Lista inicial; el equipo la revisa antes del piloto.
+version: filtros-v1
+palabras_prohibidas:
+  - tonto
+  - tonta
+  - bobo
+  - boba
+  - burro
+  - burra
+  - bruto
+  - bruta
+  - idiota
+  - estupido
+  - estupida
+  - inutil
+  - torpe
+  - menso
+  - mensa
+  - feo
+  - fea
+  - gordo
+  - gorda
+  - ridiculo
+  - ridicula
+  - perdedor
+  - perdedora
+  - fracaso
+  - vergüenza
+  - que mal
+  - pesimo
+  - pesima
+  - callate
+  - cállense
+  - ni lo intentes
