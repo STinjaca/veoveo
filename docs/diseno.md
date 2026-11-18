@@ -43,6 +43,44 @@ Cuando el LLM no responde a tiempo o la visión falla, el sistema usa el respald
 
 **Diseño.** Un solo sistema en todas las sesiones: una ronda de práctica y ocho rondas de juego, con un cuestionario al final. Al menos 2 cursos, con el mismo tallerista, el mismo set de objetos y el mismo protocolo, sin asignación a condiciones ni efecto de orden. El análisis es descriptivo: medianas, rangos y proporciones con su intervalo de confianza, por curso y en conjunto. Sin comparación, nada de lo que se observe puede atribuirse al LLM. Lo que salga define qué comparar, si algo, en un estudio posterior.
 
+## Cambios aprobados pendientes de integrar (18 nov. 2026)
+
+Vienen de la revisión de la propuesta a CREA. Cuando se implementen, se pasan a las secciones correspondientes y esta sección se borra.
+
+**1. Juez híbrido (fase 4e).** El orden en cada intento pasa a ser:
+
+1. Comandos deterministas (“nos rendimos”), como hoy.
+2. Comparación local: coincidencia exacta o similitud por encima de `juez.similitud_umbral` contra nombres y sinónimos. Si hay **un solo** candidato, decide la comparación local y la reacción sale del banco (`config/frases.yaml`).
+3. Si no hay candidato o hay varios, decide `JudgeLLM`, que redacta la reacción en la misma llamada, como hoy.
+4. El evento `veredicto` lleva `via: local | llm`. El respaldo por `juez.llm_timeout_s` no cambia.
+
+El juez sigue siendo automático: “híbrido” no añade intervención humana, solo evita llamar a la nube cuando no hace falta.
+
+**2. Puestos sin registro (fase 4e).** Siempre comparación local y reacciones del banco. Nunca se llama a `JudgeLLM` ni se envía su texto a la nube, aunque haya red. Si la comparación local no decide, el intento cuenta como fallido con `via: local` y `revision: true`.
+
+**3. Pista 1 antes del coro (fase 4e).** La pista 1 ya se genera en el barrido. Se publica en la consola del operador apenas existe, con el botón Vetar habilitado durante el coro. Si se veta antes de decirla, se usa la ficha. La pista 2 sigue siendo vetable en cuanto aparece en la consola.
+
+**4. Filtro de tono (fase 4e).** Las reacciones del LLM pasan, además del filtro de nombres y atributos, por una lista de palabras prohibidas en `config/filtros.yaml` y por los filtros de seguridad del proveedor. Si alguno se activa, se usa el banco y se registra `motivo_filtro: tono`. El prompt del juez agrega: “nunca te burles ni comentes al estudiante”.
+
+**5. Postura y temperatura (fase 4e).** El `game_manager` envía `go_to_posture(Sit)` al terminar la última ronda y `Stand` al iniciar la siguiente sesión. Un evento `temperatura` por ronda registra la temperatura máxima de las articulaciones de las piernas, y hay una alerta al operador sobre un umbral configurable. El tópico de temperaturas de `naoqi_bringup2_SinfonIA` está **por verificar** en Orion.
+
+**6. Micrófono como app web (fase 5b).** Reemplaza al micrófono de mano y a la detección de mute:
+
+- Es una página servida junto a la consola, que se abre en un celular o tableta que rota entre los estudiantes. Tiene un botón grande de “mantener presionado para hablar”.
+- Al presionar se publica `mic_event: unmute` y al soltar, `mute`. Graba con `getUserMedia` y envía el audio del intento al `mic_client`, que pasa a ser un servicio que recibe audio, transcribe con Whisper y publica `/veoveo/asr` como hoy.
+- `getUserMedia` en un celular exige HTTPS, así que la página se sirve con un certificado local en la red del router propio.
+- La página muestra el puesto actual y el estado (“tu turno”, “escuchando”, “el robot está pensando”).
+- Los modos por ceros y manual se conservan solo como respaldo con un micrófono físico.
+
+**7. Diferencias reportadas por Claude Code (fases 4d, 5 y 6), a pasar a sus secciones.**
+
+- `/veoveo/turn` lleva `sin_registro`, y el `mic_client` no usa `hints[]`: arma el `initial_prompt` desde `catalog.yaml` (nombres, sinónimos y frases para rendirse).
+- `mic_manual` acepta `turn_id` nulo y se aplica al turno abierto. Existe `--umbral-ceros` (por defecto 0). Si Whisper falla, se publica texto vacío para no colgar el turno.
+- `/veoveo/state` lleva `modo`, `ultimo_juicio`, `pistas` y `sin_registro`. El evento `veredicto` lleva `turn_id` y `objeto`.
+- Un `session.yaml` con `condicion` no carga. `modelos.stt` tiene la forma `<backend>-<modelo>`, y fuera de Apple Silicon pasa a `faster-base`.
+- Si la visión cae, no se llama a `ClueLLM` y la pista 2 sale de la regla con `degradado: true`.
+- La consola habilita Vetar cuando hay una pista con `fuente: llm`. Solo se puede corregir el último veredicto, y cada comando de control tiene sus argumentos (están en `docs/lp/fase-6.md`).
+
 ## Requisitos
 
 Los requisitos salen de la Actividad 3 de la propuesta a CREA.
