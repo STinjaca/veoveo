@@ -7,6 +7,25 @@ import pytest
 sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), '..')))
 
 from veoveo.core.catalog import catalog_from_dict, load_catalog  # noqa: E402
+
+
+# Las pruebas reales contra Gemini (marca `gemini`) solo corren con --gemini
+# (make test-gemini): necesitan red, credenciales en el entorno y el SDK.
+def pytest_addoption(parser):
+    parser.addoption('--gemini', action='store_true', help='corre las pruebas reales con Gemini')
+
+
+def pytest_configure(config):
+    config.addinivalue_line('markers', 'gemini: llamada real a Gemini (make test-gemini)')
+
+
+def pytest_collection_modifyitems(config, items):
+    if config.getoption('--gemini'):
+        return
+    saltar = pytest.mark.skip(reason='prueba real con Gemini: corre con make test-gemini')
+    for item in items:
+        if 'gemini' in item.keywords:
+            item.add_marker(saltar)
 from veoveo.core.frases import MOMENTOS, BancoFrases, Guion  # noqa: E402
 
 CATALOG_YAML = os.path.join(os.path.dirname(__file__), '..', 'config', 'catalog.yaml')
