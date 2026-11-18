@@ -27,7 +27,7 @@ Cubre todos los estados de la ronda: Barrido, Elección, Coro, Pista k, Espera i
 El comportamiento y los contratos de esta fase están en el diseño; aquí no se repiten:
 
 - Reglas de la ronda y casos borde: `docs/diseno.md` § Flujo de una ronda y § `game_manager` › Casos borde.
-- Tiempo activo, pausa, `plan_done` esperado, `say` bloqueante, barrido orquestado por el nodo, arranque con `start` y `genai` sin implementar: § `game_manager` › Tiempos y planes.
+- Tiempo activo, pausa, `plan_done` esperado, `say` bloqueante, barrido orquestado por el nodo y arranque con `start`: § `game_manager` › Tiempos y planes.
 - Interfaces (`/veoveo/mic_event`, cierre de turno en `/veoveo/turn`, `retirado` y `start` en `/veoveo/control`): § Interfaces.
 - Validación del catálogo, `rol` y artículo: § `catalog.yaml`.
 - Eventos y métodos del veredicto: § Registro de datos.
@@ -43,7 +43,7 @@ Las decisiones que siguen son solo de implementación:
 | Antes de aplicar un veredicto se guarda una copia profunda de la ronda y del índice de rotación | Corregir antes de Revelar es restaurar la copia y aplicar el veredicto correcto |
 | El `rng` de la elección se inyecta (`seed` en el nodo) | Elección reproducible en tests y en la prueba de cierre |
 | Las alertas de configuración (calibración faltante o no calibrada) se emiten al iniciar la sesión, no al construir el nodo | Al construir el nodo nadie está suscrito a `/veoveo/events` |
-| `vision_node` mínimo: solo el servicio `Detect` sobre el proveedor de la fábrica, sin cámara | La prueba de cierre usa la arquitectura real; la cámara y `genai` son la fase 2 |
+| La elección pide `Detect` al `vision_node` real, con el proveedor de la fábrica | La prueba de cierre usa la arquitectura real; con `provider: mock` el nodo ignora la cámara (la cámara y `genai` están en `docs/lp/fase-2.md`) |
 
 ### Eventos propios de esta fase
 
@@ -160,7 +160,6 @@ La verificación revisa los campos comunes y el `ts` de cada evento, el modo y e
 
 **Falta en otras fases:**
 
-- Fase 2: cámara en `vision_node` y proveedor `genai`.
 - Fase 3: `look_at`, `wait`, `plan_done` y las acciones de expresividad en el renderer real.
 - Fase 5: `mic_client`, con los requisitos de `docs/lp/fase-4b.md` § Requisitos para el `mic_client`.
 - Fase 6: consola, que inicia la sesión con `{cmd: start}`.

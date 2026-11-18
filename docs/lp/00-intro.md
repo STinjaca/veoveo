@@ -67,7 +67,7 @@ La ronda termina con un acierto, con "nos rendimos", con nueve fallos o a los 3,
 
 La lógica del juego vive en `veoveo/core/`, en Python puro, y se prueba con `pytest` sin ROS. Los nodos son wrappers delgados que traducen mensajes a llamadas al núcleo.
 
-Lo que depende de la nube se esconde detrás de dos interfaces. `config/session.yaml` elige la implementación con `modelos.provider`: `mock` funciona sin red ni credenciales, y `genai` usa Gemini (AI Studio en desarrollo, Vertex AI en sesión).
+Lo que depende de la nube se esconde detrás de tres interfaces: `VisionProvider` (detección y pista 1), `JudgeLLM` (el juez) y `ClueLLM` (la pista 2). `config/session.yaml` elige la implementación con `modelos.provider`: `mock` funciona sin red ni credenciales, y `genai` usa Gemini con un modelo por interfaz (AI Studio en desarrollo, Vertex AI en sesión; `docs/lp/fase-2.md`).
 
 La visión se pide por zona y devuelve una detección por objeto del catálogo. El frame es opaco para la interfaz y nunca se escribe a disco:
 
@@ -91,7 +91,7 @@ El LLM del juez responde con el objeto nombrado (un id del catálogo o nada), si
 | Fase | Contenido | Necesita el robot |
 |---|---|---|
 | 1 | `look_at` y `point_at` | Sí |
-| 2 | `vision_node` | Sí (con mock antes) |
+| 2 | `vision_node` y proveedor `genai` (Gemini) | Sí (con mock antes) |
 | 3 | Renderer: `look_at`, `wait`, `plan_done` | Sí (con mock antes) |
 | 4 | `game_manager` | No |
 | 4b | Juez LLM-first, resiliencia y expresividad | No |
@@ -106,6 +106,8 @@ Sin acceso al robot ni a Vertex AI, primero se avanzan las fases que no los nece
 
 | Término | Significado |
 |---|---|
+| ADC (*Application Default Credentials*) | Mecanismo de Google Cloud para encontrar las credenciales de un programa sin ponerlas en el código: un archivo JSON indicado por `GOOGLE_APPLICATION_CREDENTIALS` o el que deja `gcloud auth application-default login` |
+| AI Studio | Servicio de Google para usar Gemini con una API key. veoveo lo usa solo en desarrollo, con imágenes de prueba |
 | *Append* | Modo de apertura de un archivo que escribe al final sin borrar lo que ya tenía |
 | CDN (*content delivery network*) | Red de servidores que entrega archivos estáticos como bibliotecas de JavaScript. La consola no la usa: roslibjs va en el repo |
 | Ceros digitales | Lo que entrega un micrófono silenciado por hardware: muestras exactamente en cero. Un micrófono activo siempre tiene algo de ruido, así que los ceros marcan el mute sin umbral de voz |
@@ -115,9 +117,12 @@ Sin acceso al robot ni a Vertex AI, primero se avanzan las fases que no los nece
 | DDS (*Data Distribution Service*) | Middleware de publicación y suscripción sobre el que corre ROS 2. Los nodos se descubren dentro del mismo `ROS_DOMAIN_ID` |
 | Determinista (juez) | El juez sin LLM: comandos, coincidencia exacta y similitud de cadenas. Corre en paralelo con el LLM y es su respaldo |
 | DOM (*Document Object Model*) | El árbol de elementos de una página web, que el JavaScript lee y modifica |
+| Esquema JSON (*JSON Schema*) | Descripción de la forma que debe tener un JSON. Se le pasa a Gemini para que su respuesta tenga exactamente los campos pedidos |
 | Efecto | Lo que la máquina de estados le pide al nodo que haga: publicar un plan, abrir un turno, registrar un evento |
+| Flash / Flash-Lite | Familias de modelos de Gemini pensadas para baja latencia; Flash-Lite es la más liviana |
 | *Flush* / *fsync* | Vaciar el buffer del programa hacia el sistema operativo / forzar que el sistema operativo lo escriba en el disco |
 | FSM (*finite state machine*) | Máquina de estados finitos. En el texto se dice "máquina de estados"; FSM queda para nombres de código (`fsm.py`, `SessionFSM`) |
+| Gemini | Familia de modelos de Google. veoveo la usa para la visión, el juez y las pistas |
 | Guion inteligente | Módulo determinista sobre el catálogo: pista 2 por regla (el respaldo en modo llm) y, en modo guion, plantilla de reacción con lo que comparten el objeto nombrado y el escondido |
 | Hilo (*thread*) | Ejecución en paralelo dentro de un mismo proceso. El juez llama al LLM en un hilo mientras calcula el determinista |
 | HTTP (*Hypertext Transfer Protocol*) | Protocolo de la web. `make consola` sirve la consola por HTTP para abrirla desde otro dispositivo |
@@ -142,11 +147,14 @@ Sin acceso al robot ni a Vertex AI, primero se avanzan las fases que no los nece
 | rosbridge | Puente WebSocket entre ROS 2 y programas fuera de ROS, como la consola web y el `mic_client` |
 | roslibjs | Biblioteca de JavaScript que habla con rosbridge desde el navegador: suscribirse, publicar y llamar servicios |
 | roslibpy | Biblioteca de Python que habla con rosbridge: la usa el `mic_client` para recibir turnos y publicar intentos |
+| SDK (*software development kit*) | Biblioteca oficial para usar un servicio desde un programa; aquí `google-genai` |
 | Semilla | Número que fija una secuencia de elecciones al azar, para poder repetirla. Se registra en los eventos |
 | STT (*speech-to-text*) | Paso de voz a texto. En veoveo lo hace Whisper, localmente en el Mac |
+| *Thinking level* | Nivel de razonamiento interno de los modelos Gemini 3 (`minimal`, `low`, …). Más razonamiento suma latencia. En `session.yaml` es `modelos.razonamiento` |
 | Tiempo activo | Tiempo de reloj menos las pausas. Con él se miden los 3,5 min de la ronda y los 30 s sin unmute |
 | Unmute / mute | Activar y silenciar el micrófono de mano; marcan el inicio y el fin de un intento |
 | UTF-8 | Codificación de texto que admite tildes, eñes y signos como ¿ y ¡ |
+| Vertex AI | Plataforma de Google Cloud para usar Gemini con el proyecto del laboratorio y credenciales ADC. Es el backend de las sesiones |
 | WER (*word error rate*) | Tasa de error de palabra de una transcripción: sustituciones, inserciones y borrados sobre las palabras dichas |
 | Whisper | Modelo de voz a texto de OpenAI. veoveo lo corre localmente con mlx-whisper (Apple Silicon) o faster-whisper (CPU) |
 | YAML (*YAML Ain't Markup Language*) | Formato de configuración legible. Todo lo que cambia entre sesiones va en archivos YAML |

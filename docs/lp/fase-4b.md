@@ -177,7 +177,7 @@ Verifican además el preflight omitido, un `juez_llm` por intento juzgado y que 
 
 **Lo que no cubre:**
 
-- El proveedor `genai` (fase 2): no hay pruebas contra Gemini real ni de su latencia.
+- Gemini real: estos tests usan el mock del juez. Las pruebas reales y la latencia están en `docs/lp/fase-2.md`.
 - La interfaz real de SinfonIA: los nombres de las animaciones y el giro de ojos se verifican en Orion (fase 3).
 
 ## Estado
@@ -186,7 +186,6 @@ Verifican además el preflight omitido, un `juez_llm` por intento juzgado y que 
 
 **Falta:**
 
-- Proveedor `genai` y validar el prompt del juez con Gemini (fase 2).
 - Renderer: `breathing`, `eyes_spin`, gestos y `/veoveo/plan_progress` (fase 3).
 - `mic_client` (fase 5), con los requisitos de abajo.
 

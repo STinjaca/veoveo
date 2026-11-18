@@ -150,7 +150,7 @@ La prueba pasa con distintas semillas, y falla si se altera el JSONL en una pist
 
 **Lo que no cubre:**
 
-- Gemini real: la calidad de las pistas y su latencia se miden con el proveedor `genai` (fase 2).
+- Gemini real: estos tests usan el mock de ClueLLM. La calidad de las pistas con Gemini y su latencia se miden con `make probar-gemini` (`docs/lp/fase-2.md`).
 - La latencia real del robot: `fake_renderer` estima cuándo empieza a hablar.
 - Un `asr` que llegue antes que su `mute`: la máquina de estados ignora ese `mute` (no hay frase de "pensando"); la latencia se mide igual.
 
@@ -160,7 +160,6 @@ La prueba pasa con distintas semillas, y falla si se altera el JSONL en una pist
 
 **Falta:**
 
-- Proveedor `genai`: descripción y pista 1 en el `vision_node`, y juez y ClueLLM con Gemini (fase 2).
 - Renderer real con `plan_progress` (fase 3).
 
 **Riesgos abiertos:**
