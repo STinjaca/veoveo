@@ -30,7 +30,7 @@ def copiar_config(dst, *nombres):
 
 def test_mock_lee_mock_vision_del_directorio_de_config(tmp_path, catalogo_real):
     copiar_config(tmp_path, 'catalog.yaml', 'frases.yaml', 'prompts/juez.yaml',
-                  'prompts/pista1.yaml', 'prompts/pista2.yaml')
+                  'prompts/pista1.yaml', 'prompts/pista2.yaml', 'prompts/deteccion.yaml')
     (tmp_path / 'mock_vision.yaml').write_text(
         'zonas:\n  derecha:\n    - {id: dado, box_2d: [1, 2, 3, 4]}\n', encoding='utf-8')
     p = make_providers({'modelos': {'provider': 'mock'}}, tmp_path)
@@ -57,6 +57,6 @@ def test_provider_desconocido_falla():
         provider_name({'modelos': {'provider': 'openai'}})
 
 
-def test_genai_aun_no_implementado_no_cae_en_mock():
-    with pytest.raises(NotImplementedError, match='genai'):
+def test_genai_sin_modelos_no_cae_en_mock():
+    with pytest.raises(ProviderError, match='modelos.vision'):
         make_providers({'modelos': {'provider': 'genai'}}, CONFIG)

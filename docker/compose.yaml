@@ -17,6 +17,8 @@ services:
       - build:/workspace/veoveo_ws/build
       - install:/workspace/veoveo_ws/install
       - log:/workspace/veoveo_ws/log
+      # SDK de Gemini (make genai-deps), fuera de la imagen compartida.
+      - pydeps:/opt/veoveo-py
     env_file:
       - path: ../.env
         required: false
@@ -28,6 +30,8 @@ services:
       TZ: America/Bogota
       # event_logger escribe en logs/ del repo (ignorado por git), visible desde el host.
       VEOVEO_LOGS_DIR: /workspace/veoveo_ws/src/veoveo/logs
+      # google-genai y sus dependencias, instaladas por make genai-deps en el volumen pydeps.
+      PYTHONPATH: /opt/veoveo-py
     # Sin puertos publicados. rosbridge (9090) se publica solo con `make ros-bridge`.
     stdin_open: true
     tty: true
@@ -39,3 +43,5 @@ volumes:
     name: veoveo_install
   log:
     name: veoveo_log
+  pydeps:
+    name: veoveo_pydeps

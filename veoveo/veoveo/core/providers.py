@@ -2,9 +2,12 @@
 
 - `mock`: MockVisionProvider (lee mock_vision.yaml del mismo directorio de
   config) y MockJudgeLLM (siempre null). Funciona sin red ni credenciales (RNF3).
-- `genai`: Gemini con el SDK google-genai (AI Studio o Vertex AI). Todavía no
-  está implementado (fase 2): falla de forma explícita en lugar de caer en el
-  mock, para que una sesión nunca use pistas falsas sin darse cuenta.
+- `genai`: Gemini con el SDK google-genai (AI Studio o Vertex AI, según el
+  entorno; ver core/genai_provider.py). Cada interfaz tiene su modelo en
+  `modelos.<interfaz>` y, opcional, su nivel de razonamiento en
+  `modelos.razonamiento.<interfaz>`. Si falta un modelo o una credencial, falla de
+  forma explícita en lugar de caer en el mock, para que una sesión nunca use
+  pistas falsas sin darse cuenta.
 """
 
 from dataclasses import dataclass
@@ -21,6 +24,9 @@ from veoveo.core.vision import MockVisionProvider, VisionProvider
 
 PROVIDERS = ('mock', 'genai')
 DEFAULT_PROVIDER = 'mock'
+# Una clave de modelo por interfaz: detección, pista 1, pista 2 (ClueLLM) y juez.
+INTERFACES = ('vision', 'pista1', 'pista2', 'juez')
+RAZONAMIENTOS = ('minimal', 'low', 'medium', 'high')
 
 
 class ProviderError(ValueError):
@@ -48,11 +54,37 @@ def provider_name(session: dict) -> str:
     return nombre
 
 
+# [lp:modelos]
+def modelos_por_interfaz(session: dict) -> dict:
+    """{interfaz: (modelo, razonamiento)} de `modelos`. Falla si falta alguno."""
+    m = session.get('modelos') or {}
+    faltan = [i for i in INTERFACES if not str(m.get(i) or '').strip()]
+    if faltan:
+        raise ProviderError('modelos.provider=genai necesita un modelo por interfaz; faltan '
+                            + ', '.join(f'modelos.{i}' for i in faltan))
+    razon = m.get('razonamiento') or {}
+    if not isinstance(razon, dict):
+        raise ProviderError('modelos.razonamiento debe ser {interfaz: nivel}')
+    fuera = sorted(set(razon) - set(INTERFACES))
+    if fuera:
+        raise ProviderError(f'modelos.razonamiento: interfaces desconocidas {fuera}')
+    out = {}
+    for i in INTERFACES:
+        nivel = razon.get(i)
+        nivel = None if nivel in (None, '') else str(nivel).strip().lower()
+        if nivel is not None and nivel not in RAZONAMIENTOS:
+            raise ProviderError(f'modelos.razonamiento.{i}={nivel!r} no es uno de {RAZONAMIENTOS}')
+        out[i] = (str(m[i]).strip(), nivel)
+    return out
+# [/lp]
+
+
 # [lp:make-providers]
 def make_providers(session: dict, config_dir, catalog: Catalog = None,
-                   banco: BancoFrases = None) -> Providers:
+                   banco: BancoFrases = None, transporte=None) -> Providers:
     """`catalog` y `banco` se cargan de `config_dir` si no se pasan. El banco del mock
-    usa su propia semilla, distinta de la del banco de reacciones del juego."""
+    usa su propia semilla, distinta de la del banco de reacciones del juego.
+    `transporte` reemplaza al SDK en los tests del proveedor genai."""
     nombre = provider_name(session)
     config_dir = Path(config_dir)
     if nombre == 'mock':
@@ -65,10 +97,30 @@ def make_providers(session: dict, config_dir, catalog: Catalog = None,
         prompts = load_prompts(config_dir)
         llm = MockJudgeLLM(catalog, banco, version_prompt=prompts['juez'].version,
                            umbral_similitud=float(juez.get('similitud_umbral', 0.8)))
-        vision = MockVisionProvider(mock_path, version_prompt=prompts['pista1'].version)
+        vision = MockVisionProvider(mock_path, version_prompt=prompts['pista1'].version,
+                                    version_deteccion=prompts['deteccion'].version)
         clue = MockClueLLM(version_prompt=prompts['pista2'].version)
         return Providers(nombre, vision, llm, clue)
-    raise NotImplementedError(
-        'modelos.provider=genai todavía no está implementado (fase 2: vision_node con '
-        'Gemini). Usa modelos.provider: mock.')
+    return _make_genai(session, config_dir, transporte)
+
+
+def _make_genai(session: dict, config_dir: Path, transporte=None) -> Providers:
+    from veoveo.core.genai_provider import (ClienteGemini, GenaiClueLLM, GenaiError,
+                                            GenaiJudgeLLM, GenaiVisionProvider)
+    modelos = modelos_por_interfaz(session)
+    prompts = load_prompts(config_dir)
+    timeout = float((session.get('juez') or {}).get('llm_timeout_s', 2.0))
+    try:
+        cliente = ClienteGemini(timeout_s=timeout, transporte=transporte)
+    except GenaiError as e:
+        raise ProviderError(f'provider genai: {e}') from None
+    vision = GenaiVisionProvider(cliente, modelos['vision'][0], prompts['deteccion'],
+                                 modelos['pista1'][0], prompts['pista1'],
+                                 razonamiento_deteccion=modelos['vision'][1],
+                                 razonamiento_pista1=modelos['pista1'][1])
+    juez = GenaiJudgeLLM(cliente, modelos['juez'][0], prompts['juez'],
+                         razonamiento=modelos['juez'][1])
+    clue = GenaiClueLLM(cliente, modelos['pista2'][0], prompts['pista2'],
+                        razonamiento=modelos['pista2'][1])
+    return Providers('genai', vision, juez, clue)
 # [/lp]

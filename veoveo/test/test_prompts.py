@@ -1,14 +1,14 @@
 import os
 
-from veoveo.core.prompts import PROMPTS, load_prompts, objetos_para_prompt
+from veoveo.core.prompts import PROMPTS, load_prompts, objetos_para_deteccion, objetos_para_prompt
 
 CONFIG = os.path.join(os.path.dirname(__file__), '..', 'config')
 
 
-def test_los_tres_prompts_cargan_con_version_y_temperatura_cero():
+def test_los_cuatro_prompts_cargan_con_version_y_temperatura_cero():
     prompts = load_prompts(CONFIG)
     assert set(prompts) == set(PROMPTS)
-    assert {p.version for p in prompts.values()} == {'juez-v2', 'pista1-v1', 'pista2-v1'}
+    assert {p.version for p in prompts.values()} == {'deteccion-v1', 'juez-v2', 'pista1-v1', 'pista2-v1'}
     assert all(p.temperatura == 0 for p in prompts.values())
 
 
@@ -34,3 +34,10 @@ def test_pista2_sin_imagen_con_intentos_fallidos():
     assert 'rasgos: morada, con oreja' in texto and '"Es oscura."' in texto
     assert 'sin acertar: la pelota; el gorro' in texto and 'máximo 10 palabras' in texto
     assert texto.endswith('{"pista": frase}.')
+
+
+def test_deteccion_conjunto_cerrado_con_descripciones(catalog):
+    texto = load_prompts(CONFIG)['deteccion'].render(objetos=objetos_para_deteccion(catalog))
+    assert 'taza: taza roja de cerámica con asa; pelota: pelota roja pequeña' in texto
+    assert 'box_2d [ymin, xmin, ymax, xmax]' in texto and 'No describas personas' in texto
+    assert '[{"id": …, "visible": true|false, "box_2d": […]}]' in texto

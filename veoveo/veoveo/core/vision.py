@@ -27,14 +27,20 @@ class VisionProvider(ABC):
     def detect(self, zone: str, frame: Any, catalog: Catalog) -> list:
         """Detección en conjunto cerrado: una Detection por objeto del catálogo."""
 
-    modelo: str = ''
-    version_prompt: str = ''
+    modelo: str = ''                # modelo de la pista 1 (modelos.pista1)
+    version_prompt: str = ''        # versión del prompt de la pista 1
+    modelo_deteccion: str = ''      # modelo de la detección (modelos.vision)
+    version_deteccion: str = ''
 
     @abstractmethod
     def clues(self, target_id: str, zone: str, frame: Any,
               box_2d: Optional[list], catalog: Catalog) -> dict:
         """Descripción y pista 1 del objeto (modo llm):
         {"rasgos": [...], "pista": "..."}."""
+
+    def preflight(self) -> tuple:
+        """(ok, detalle): llamada real mínima antes de iniciar la sesión."""
+        return True, 'sin verificación'
 # [/lp]
 
 
@@ -46,15 +52,17 @@ class MockVisionProvider(VisionProvider):
     """
 
     modelo = 'mock'
+    modelo_deteccion = 'mock'
 
     def __init__(self, path=None, data: Optional[dict] = None, version_prompt: str = 'mock',
-                 falla: str = ''):
+                 falla: str = '', version_deteccion: str = 'mock'):
         if data is None:
             with open(path, encoding='utf-8') as f:
                 data = yaml.safe_load(f) or {}
         self._zonas = data.get('zonas') or {}
         self._pistas = data.get('pistas') or {}
         self.version_prompt = version_prompt
+        self.version_deteccion = version_deteccion
         self.falla = falla
 
     def detect(self, zone, frame, catalog):
@@ -65,6 +73,9 @@ class MockVisionProvider(VisionProvider):
             Detection(id=obj_id, visible=obj_id in seen, box_2d=seen.get(obj_id))
             for obj_id in catalog.ids
         ]
+
+    def preflight(self):
+        return True, 'omitido: proveedor mock'
 
     def clues(self, target_id, zone, frame, box_2d, catalog):
         if self.falla == 'error':

@@ -13,7 +13,10 @@ CIERRE5_PORT ?= 9098
 MIC_PY = host/mic_client/.venv/bin/python
 MIC_ARGS ?=
 
-.PHONY: test test-consola test-mic mic-deps mic medir-stt cierre-fase5 ros-build ros-test ros-shell ros-clean ros-bridge juego-consola consola consola-deps cierre-fase4 cierre-fase6 cierre-fase7a lp lp-check lp-deps
+GENAI_REQ = veoveo/requirements-genai.txt
+GENAI_VERSION = $(shell sed -n 's/^google-genai==//p' $(GENAI_REQ))
+
+.PHONY: genai-deps test test-consola test-mic mic-deps mic medir-stt cierre-fase5 ros-build ros-test ros-shell ros-clean ros-bridge juego-consola consola consola-deps cierre-fase4 cierre-fase6 cierre-fase7a lp lp-check lp-deps
 
 # Falla con un mensaje claro si el puerto $(1) del Mac ya está en uso.
 define puerto_libre
@@ -25,6 +28,13 @@ endef
 ## Tests de la lógica sin ROS, en el host (rápido): pytest, la consola y el mic_client
 test: test-consola test-mic
 	cd veoveo && $(PYTHON) -m pytest test -q
+
+## SDK de Gemini (versión fija en $(GENAI_REQ)) en el volumen veoveo_pydeps del contenedor
+genai-deps:
+	@$(RUN) 'python3 -c "import google.genai as g, sys; sys.exit(g.__version__ != \"$(GENAI_VERSION)\")" 2>/dev/null \
+	  && echo "google-genai $(GENAI_VERSION) ya está instalado" \
+	  || python3 -m pip install -q --disable-pip-version-check --break-system-packages --upgrade \
+	       --target /opt/veoveo-py -r src/veoveo/$(GENAI_REQ)'
 
 ## Tests del mic_client (sin micrófono, sin Whisper y sin rosbridge). Necesita `make mic-deps`.
 test-mic:

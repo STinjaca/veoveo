@@ -1,0 +1,5 @@
+# SDK oficial de Gemini para modelos.provider: genai (AI Studio o Vertex AI).
+# Versión fija: los nombres de las variables de entorno y el comportamiento de los
+# reintentos están verificados contra esta versión (ver docs/gcp.md).
+# En Docker: make genai-deps. En el portátil Ubuntu sin Docker: docs/gcp.md.
+google-genai==2.34.0

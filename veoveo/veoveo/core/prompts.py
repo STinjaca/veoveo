@@ -1,7 +1,7 @@
-"""Prompts versionados (config/prompts/*.yaml): juez, pista 1 y pista 2.
+"""Prompts versionados (config/prompts/*.yaml): detección, pista 1, pista 2 y juez.
 
 Cada archivo trae `version`, `temperatura` y `plantilla`. La versión se registra en
-cada llamada (juez_llm y pista_generada), para que una sesión sea reproducible.
+cada llamada (barrido_zona, pista_generada y juez_llm), para que una sesión sea reproducible.
 """
 
 from dataclasses import dataclass
@@ -9,7 +9,7 @@ from pathlib import Path
 
 import yaml
 
-PROMPTS = ('juez', 'pista1', 'pista2')
+PROMPTS = ('deteccion', 'pista1', 'pista2', 'juez')
 
 
 @dataclass
@@ -36,3 +36,8 @@ def load_prompts(config_dir) -> dict:
 def objetos_para_prompt(candidatos: dict) -> str:
     """{id: [nombre, *sinónimos]} → "taza: taza, pocillo; pelota: ..." para el juez."""
     return '; '.join(f'{i}: {", ".join(t)}' for i, t in candidatos.items())
+
+
+def objetos_para_deteccion(catalog) -> str:
+    """Catálogo → "taza: taza roja de plástico con asa; ..." para el prompt de detección."""
+    return '; '.join(f'{o.id}: {o.descripcion_vision or o.nombre}' for o in catalog.objects)
