@@ -34,7 +34,7 @@ Juego "Veo veo" para un salón de clase con el robot NAO V6 (Orion), en el grupo
 
 | Componente | Dónde | Origen | Responsabilidad |
 |---|---|---|---|
-| `mic_client` | Mac | `transcribe` de Peña | Graba entre unmute y mute, transcribe con Whisper y publica `/veoveo/asr` |
+| `mic_client` | Mac | `transcribe` de Peña | Sirve la app del micrófono (`host/console/mic.html`) por HTTPS; recibe el audio entre presionar y soltar (o lo graba de un micrófono físico, como respaldo), transcribe con Whisper y publica `/veoveo/asr` |
 | Consola web | Mac (navegador) | Patrón Web Remote Controller de SinfonIA | Vista del tallerista y vista del operador |
 | `rosbridge_server` | Docker | Stack SinfonIA | Puente WebSocket en el puerto 9090 |
 | `game_manager` | Docker | **Nuevo** | Máquina de estados, catálogo, rotación, modo, juez y temporizadores |
@@ -116,12 +116,13 @@ veoveo/                    # ament_python
   test/
 veoveo_interfaces/         # ament_cmake, srv/Detect.srv
 host/
-  mic_client/              # roslibpy + sounddevice + Whisper (faster-whisper o mlx); entorno en .venv (make mic-deps)
-  console/                 # HTML estático + roslibjs (vendor/), logica.js probada con node --test
+  mic_client/              # roslibpy + Whisper (faster-whisper o mlx) + servidor HTTPS de la app (web.py); entorno en .venv (make mic-deps)
+  console/                 # HTML estático + roslibjs (vendor/), logica.js probada con node --test; mic.html: app del micrófono
 docker/compose.yaml        # entorno de desarrollo aislado (proyecto compose `veoveo`)
-scripts/                   # pruebas de cierre (cierre_fase4.py, cierre_fase5.py, cierre_fase6.mjs, cierre_fase7a.py), medir_stt.py, probar_gemini.py e imagen_prueba.py (datos/objetos_prueba.png)
+scripts/                   # pruebas de cierre (cierre_fase4.py, cierre_fase5.py + navegador_mic.mjs, cierre_fase5_ceros.py, cierre_fase6.mjs, cierre_fase7a.py), medir_stt.py, probar_gemini.py e imagen_prueba.py (datos/objetos_prueba.png)
 docs/diseno.md
 docs/gcp.md                # AI Studio, Vertex AI e instalación del SDK en el portátil Ubuntu
+docs/mic_web.md            # app del micrófono: certificado, celular y respaldo
 docs/lp/                   # literate programming: 00-intro.md, fase-<n>.md, build_lp.py
 ```
 
@@ -135,7 +136,7 @@ docs/lp/                   # literate programming: 00-intro.md, fase-<n>.md, bui
 - Modo: `modo: llm` en `session.yaml` es el del estudio (con `provider: mock` corre sin red). `modo: guion` hace que el guion inteligente genere todas las frases, sin LLM; es solo para desarrollo y no forma parte del estudio.
 - Prueba de cierre de la fase 4, reproducible: `make cierre-fase4` (`scripts/cierre_fase4.py`), con una sesión en cada modo.
 - Registro: `event_logger` escribe `logs/<sesion>.jsonl` (en el contenedor, `logs/` del repo). Prueba de cierre de la fase 7a: `make cierre-fase7a`.
-- Micrófono: `make mic-deps` crea el entorno del `mic_client` y `make mic` lo conecta a rosbridge (`MIC_ARGS="--modo manual"` si el micrófono no entrega ceros al silenciarlo; entonces el operador marca inicio y fin en la consola). `make medir-stt` mide Whisper con frases sintetizadas y `make cierre-fase5` prueba el `mic_client` real contra el juego.
+- Micrófono: `make mic-deps` crea el entorno del `mic_client`, `make mic-cert` el certificado local y `make mic` lo conecta a rosbridge e imprime la dirección de la app para el celular (guía en `docs/mic_web.md`). Respaldo con micrófono físico: `MIC_ARGS="--modo ceros"` o `"--modo manual"` (el operador marca inicio y fin en la consola). `make medir-stt` mide Whisper con frases sintetizadas, `make cierre-fase5` prueba la app en Chrome contra el juego y `make cierre-fase5-ceros` el respaldo.
 - Consola: `make juego-consola` (juego + rosbridge en un contenedor, `bridge:=true`) y `make consola` (sirve `host/console/` e imprime las direcciones de `?vista=tallerista` y `?vista=operador`). Prueba de cierre de la fase 6: `make cierre-fase6` (Node >= 22 y Chrome en el host; playwright-core se instala con `npm ci` en `host/console/`).
 
 ## Entorno de desarrollo aislado
@@ -164,7 +165,7 @@ En esta máquina corren otros proyectos ROS 2 (por ejemplo `double3_ros2`). El d
 
 **Pendientes**
 - Versión de Gemini Flash disponible en el proyecto de Vertex del laboratorio, su costo por sesión y su latencia. En AI Studio (nivel gratis), Flash-Lite tarda de 3 a 6 s de mediana: con `juez.llm_timeout_s: 2`, casi todo cae al respaldo. Medir otra vez en Vertex antes de fijar el plazo.
-- Micrófono: modelo y si al silenciarlo entrega ceros digitales. El respaldo es un botón en la consola del operador.
+- Celular o tableta para la app del micrófono y su prueba en la red del router propio (fase 5b). El micrófono físico queda solo como respaldo.
 - Si `say` de `naoqi_speech` bloquea o solo encola. Hay que confirmarlo en Orion porque de eso depende `plan_done`.
 - Ajustar la propuesta a CREA, que decía STT en la nube.
 
@@ -246,6 +247,7 @@ Cada fase termina con una prueba. Las marcadas con 🤖 necesitan a Orion.
 | 7a | `event_logger` | JSONL con todos los tipos de evento (`make cierre-fase7a`) | — | **cerrada** (tag `fase-7a`; capítulo `docs/lp/fase-7a.md`; `latencia` la emite el `game_manager`, pendiente de la fase 5) |
 | 6 | Consola + rosbridge | Vistas de tallerista y operador contra `fake_renderer` (`make cierre-fase6`) | Pausar, corregir veredicto y vetar pista en plena ronda | **cerrada sin robot** (tag `fase-6-mock`; capítulo `docs/lp/fase-6.md`; prueba en Orion pendiente para `fase-6`) |
 | 5 | `mic_client` + Whisper | Latencia STT y WER con frases inventadas sintetizadas (`make medir-stt`); el `mic_client` real con audio simulado contra el juego (`make cierre-fase5`) | Latencia de mute a voz con el micrófono real | **cerrada sin robot** (tag `fase-5-mock`; capítulo `docs/lp/fase-5.md`; medición con el micrófono real pendiente para `fase-5`) |
+| 5b | App del micrófono en el celular | App web por HTTPS con botón de mantener presionado; `mic_client --modo web`; certificado local; Chrome sin ventana con micrófono falso contra el juego (`make cierre-fase5`) | Celular real en la red del router | **cerrada sin robot** (tag `fase-5b`; capítulo `docs/lp/fase-5b.md`; prueba con un celular real pendiente) |
 | 3 🤖 | Renderer: `look_at`, `wait`, `plan_done` | Código y tests con publishers mockeados | Coro + pista + revelar sin frases pisadas | pendiente |
 | 2 🤖 | `vision_node` + proveedor `genai` | Proveedor genai con un modelo por interfaz, plazo y reintentos, preflight real, cámara en el `vision_node`; `make probar-gemini` con AI Studio y la imagen de prueba | Detectar los 10 objetos desde las 3 poses | **cerrada sin robot** (tag `fase-2-mock`; capítulo `docs/lp/fase-2.md`; prueba en Orion y medición en Vertex pendientes) |
 | 1 🤖 | `look_at` + `point_at` | — | 3 poses de cabeza y señalar un punto medido con cinta | pendiente |

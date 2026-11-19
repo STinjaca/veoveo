@@ -2,7 +2,7 @@
 
 Juego "Veo veo" para un salón de clase con el robot humanoide NAO V6 (Orion), desarrollado en el grupo Imagine de la Universidad de los Andes.
 
-El robot mira el salón, elige un objeto y da hasta tres pistas. Los estudiantes adivinan por turnos con un micrófono de mano. Un LLM genera la pista 1 a partir de la imagen del objeto y la pista 2 a partir de lo que la clase dijo sin acertar, juzga cada intento y el robot reacciona con frases generadas. El sistema sirve a un **estudio de factibilidad y descriptivo con un solo sistema**: si el juego aguanta un salón real, cómo lo percibe la clase y qué falla, sin condición de comparación.
+El robot mira el salón, elige un objeto y da hasta tres pistas. Los estudiantes adivinan por turnos, hablando por una app de micrófono en un celular que rota entre los puestos. Un LLM genera la pista 1 a partir de la imagen del objeto y la pista 2 a partir de lo que la clase dijo sin acertar, juzga cada intento y el robot reacciona con frases generadas. El sistema sirve a un **estudio de factibilidad y descriptivo con un solo sistema**: si el juego aguanta un salón real, cómo lo percibe la clase y qué falla, sin condición de comparación.
 
 El protocolo del juego es **fijo y determinista**: una máquina de estados controla la ronda y no hay un agente LLM libre. La nube (Gemini Flash) se usa para la visión durante el barrido, para juzgar los intentos y para las pistas y las reacciones. Si la red falla, el juego sigue con un respaldo determinista (pistas de la ficha o de la regla del guion inteligente, juez determinista y frases de un banco) y esas rondas quedan marcadas como degradadas. La voz a texto corre con Whisper local.
 
@@ -20,7 +20,7 @@ veoveo/                 # paquete ROS 2 (ament_python)
   test/
 veoveo_interfaces/      # paquete ROS 2 (ament_cmake): srv/Detect.srv
 host/console/           # consola web del tallerista y del operador (HTML + roslibjs)
-host/mic_client/        # micrófono de mano + Whisper local, por rosbridge (roslibpy)
+host/mic_client/        # Whisper local + servidor HTTPS de la app del micrófono, por rosbridge (roslibpy)
 scripts/                # pruebas de cierre de cada fase
 docs/
   diseno.md             # diseño del sistema
@@ -29,7 +29,7 @@ docs/
 
 ## Estado
 
-En desarrollo. Las sesiones completas en modo llm corren sin robot ni red con proveedores mock, y su registro queda en JSONL; el modo guion es solo para desarrollo. El proveedor Gemini (`modelos.provider: genai`) funciona con AI Studio, y la consola web del tallerista y del operador y el `mic_client` (micrófono y Whisper local) funcionan contra el juego. Faltan el renderer real, la medición en Vertex AI y las pruebas con el robot y el micrófono definitivo. El plan por fases está en `CLAUDE.md`.
+En desarrollo. Las sesiones completas en modo llm corren sin robot ni red con proveedores mock, y su registro queda en JSONL; el modo guion es solo para desarrollo. El proveedor Gemini (`modelos.provider: genai`) funciona con AI Studio, y la consola web del tallerista y del operador y el `mic_client` (la app del micrófono en el celular y Whisper local) funcionan contra el juego. Faltan el renderer real, la medición en Vertex AI y las pruebas con el robot y con un celular real en el salón. El plan por fases está en `CLAUDE.md`.
 
 ## Tests
 
@@ -51,12 +51,13 @@ make ros-clean   # borra solo contenedores, red y volúmenes veoveo_*
 make cierre-fase4  # sesión completa sin robot (9 rondas) y verificación de eventos
 make cierre-fase7a # la misma sesión, verificando el JSONL del event_logger
 make cierre-fase6  # la consola en Chrome sin ventana contra el juego (necesita Node y Chrome)
-make cierre-fase5  # el mic_client con audio simulado contra el juego (necesita make mic-deps)
+make cierre-fase5  # la app del micrófono en Chrome (HTTPS) contra el juego (necesita make mic-deps)
+make cierre-fase5-ceros  # el respaldo con micrófono físico (modo ceros)
 make probar-gemini # una llamada real por interfaz a Gemini: latencia, 429/503/504 y calidad (necesita .env)
 make test-gemini   # pruebas reales contra Gemini (make test no las corre)
 ```
 
-El `mic_client` tiene su propio entorno de Python: `make mic-deps` lo crea en `host/mic_client/.venv`. Con el juego y rosbridge corriendo (`make juego-consola`), `make mic` lo conecta al micrófono por defecto; `make medir-stt` compara los modelos de Whisper.
+El `mic_client` tiene su propio entorno de Python: `make mic-deps` lo crea en `host/mic_client/.venv`. Con el juego y rosbridge corriendo (`make juego-consola`), `make mic` crea el certificado local si falta, arranca el `mic_client` e imprime la dirección de la app para abrirla en el celular (`docs/mic_web.md`); `make medir-stt` compara los modelos de Whisper.
 
 Para jugar con la consola: `make juego-consola` (juego sin robot + rosbridge, puerto `BRIDGE_PORT`, 9090 por defecto) y, en otra terminal, `make consola`, que sirve la página e imprime las direcciones de las dos vistas. También se puede abrir `host/console/index.html?vista=operador&ws=ws://localhost:9090` directamente en el navegador.
 
