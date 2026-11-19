@@ -28,6 +28,10 @@ class LLMRespuestaInvalida(ValueError):
     pass
 
 
+class BloqueoSeguridad(RuntimeError):
+    """El filtro de seguridad del proveedor bloqueó la respuesta (filtro de tono)."""
+
+
 def parse_respuesta(crudo: str) -> LLMRespuesta:
     """Valida el JSON del LLM. Lanza LLMRespuestaInvalida si no tiene la forma pedida."""
     try:
@@ -64,8 +68,9 @@ class MockJudgeLLM(JudgeLLM):
     """Simula al LLM sin red: decide con el juez determinista y reacciona con el banco.
 
     - `ambiguo` es true si el intento nombra exactamente más de un objeto.
-    - `falla` inyecta fallas para pruebas: '' (ninguna), 'error' (lanza ConnectionError)
-      o 'lento' (tarda `lento_s` segundos, para probar `juez.llm_timeout_s`).
+    - `falla` inyecta fallas para pruebas: '' (ninguna), 'error' (lanza ConnectionError),
+      'lento' (tarda `lento_s` segundos, para probar `juez.llm_timeout_s`) o 'bloqueo'
+      (el filtro de seguridad del proveedor bloquea la respuesta).
     """
 
     modelo = 'mock'
@@ -82,6 +87,8 @@ class MockJudgeLLM(JudgeLLM):
     def resolve(self, text, target_id, candidates):
         if self.falla == 'error':
             raise ConnectionError('falla simulada del LLM')
+        if self.falla == 'bloqueo':
+            raise BloqueoSeguridad('bloqueo simulado del filtro de seguridad')
         if self.falla == 'lento':
             time.sleep(self.lento_s)
         d = self.det.decidir(self.det.norm(text))

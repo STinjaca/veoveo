@@ -43,8 +43,10 @@ def test_frases_que_dan_pistas_se_descartan(filtro, texto, motivo):
 def test_todas_las_frases_del_guion_y_del_banco_pasan_el_filtro(filtro):
     with open(os.path.join(CONFIG, 'frases.yaml'), encoding='utf-8') as f:
         frases = yaml.safe_load(f)
-    assert set(frases) == {'guion', 'banco'}
+    assert set(frases) == {'guion', 'banco', 'muletillas'}
     revisadas = 0
+    for frase in frases['muletillas']:
+        assert filtro.revisar(frase) == (True, None), ('muletillas', frase)
     for momento, frase in frases['guion'].items():
         assert filtro.revisar(frase.format(seat=7)) == (True, None), ('guion', momento, frase)
         revisadas += 1

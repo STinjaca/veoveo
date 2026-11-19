@@ -93,6 +93,11 @@ def eyes_spin(color: str = LED_NORMAL, s: float = EYES_SPIN_S) -> dict:
     return {'type': 'eyes_spin', 'color': color, 's': float(s)}
 
 
+def go_to_posture(nombre: str) -> dict:
+    """Postura de NAOqi (formato del behavior_renderer de Peña): Stand, Sit, ..."""
+    return {'type': 'go_to_posture', 'name': nombre}
+
+
 def look_at(pose: Optional[dict], t: float = LOOK_T) -> list:
     if not pose:
         return []
@@ -221,6 +226,16 @@ class PlanBuilder:
                     leds(LED_ACIERTO), animation('acierto')]
         return [say(FRASES['perdon'] + FRASES['correccion_fallo'].format(**nombre)),
                 leds(LED_NORMAL)]
+
+    def _muletilla(self, d: dict) -> list:
+        """Solo voz: los LEDs de pensando siguen girando."""
+        return [say(d['texto'])]
+
+    def _postura(self, d: dict) -> list:
+        """Sentarse apaga antes la respiración, que solo corre de pie."""
+        if d['nombre'] == 'Sit':
+            return [breathing(False), go_to_posture('Sit')]
+        return [go_to_posture(d['nombre'])]
 
     def _repetir(self, d: dict) -> list:
         datos = {k: v for k, v in d.items() if k not in ('tipo_original', 'reaccion')}

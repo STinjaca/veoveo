@@ -1,12 +1,16 @@
-"""Juez de intentos LLM-first (docs/diseno.md § game_manager › Juez de intentos).
+"""Juez de intentos híbrido (docs/diseno.md § game_manager › Juez de intentos).
 
 1. Normaliza el intento.
 2. Comandos ("nos rendimos" y variantes) → rendición, sin llamar al LLM.
-3. El JudgeLLM decide: {objeto, ambiguo, reaccion}.
-4. En paralelo, el juez determinista (exacto + similitud). No decide: se registra
-   para medir el acuerdo y es el respaldo si el LLM falla o no responde dentro de
-   `juez.llm_timeout_s`. En ese caso el veredicto queda degradado y para revisión.
+3. Comparación local (exacto + similitud contra nombres y sinónimos). Si hay un
+   solo candidato, decide ella (`via: local`) y la reacción sale del banco.
+4. Si no hay candidato o hay varios, decide el JudgeLLM (`via: llm`) con su
+   reacción. Si falla o no responde dentro de `juez.llm_timeout_s`, decide la
+   comparación local: el veredicto queda degradado y para revisión.
 5. Si el LLM marca el intento como ambiguo, el resultado es `ambiguo`.
+
+Los puestos sin registro (`solo_local`) nunca llegan al LLM: si la comparación
+local no decide, el intento cuenta como fallido y para revisión.
 """
 
 import time
@@ -17,7 +21,7 @@ from typing import Optional
 
 from veoveo.core.catalog import Catalog
 from veoveo.core.determinista import JuezDeterminista
-from veoveo.core.judge_llm import JudgeLLM, LLMRespuestaInvalida
+from veoveo.core.judge_llm import BloqueoSeguridad, JudgeLLM, LLMRespuestaInvalida
 from veoveo.core.text import DEFAULT_MULETILLAS
 
 ACIERTO = 'acierto'
@@ -28,6 +32,9 @@ AMBIGUO = 'ambiguo'
 COMANDO = 'comando'
 LLM = 'llm'
 DETERMINISTA = 'determinista'   # respaldo sin coincidencia exacta ni por similitud
+
+VIA_LOCAL = 'local'
+VIA_LLM = 'llm'
 
 
 # [lp:verdict]
@@ -42,13 +49,15 @@ class Verdict:
     error: Optional[str] = None
     degradado: bool = False      # decidió el respaldo determinista (RNF3)
     revision: bool = False       # el operador debe revisarlo
+    via: Optional[str] = None    # local | llm (None para comandos)
 
 
 @dataclass
 class Juicio:
     veredicto: Verdict
     reaccion_llm: Optional[str]  # frase propuesta por el LLM (sin filtrar), o None
-    juez_llm: Optional[dict]     # campos del evento juez_llm; None para comandos
+    juez_llm: Optional[dict]     # campos del evento juez_llm; None si no se llamó al LLM
+    tono: bool = False           # el filtro de seguridad del proveedor bloqueó la respuesta
 # [/lp]
 
 
@@ -69,7 +78,8 @@ class Judge:
     def _por_objeto(self, objeto, target_id):
         return ACIERTO if objeto == target_id else FALLO
 
-    def judge(self, text: str, target_id: str) -> Juicio:
+    def judge(self, text: str, target_id: str, solo_local: bool = False) -> Juicio:
+        """`solo_local`: puesto sin registro, nunca se llama al LLM."""
         t0 = self.clock()
         norm = self.det.norm(text)
 
@@ -79,17 +89,32 @@ class Judge:
         if self.det.es_comando(norm):
             return Juicio(Verdict(RENDICION, COMANDO, None, norm, ms()), None, None)
 
-        # [lp:llm-paralelo]
-        # El LLM corre en otro hilo mientras se calcula el determinista.
-        futuro = self._pool.submit(self.llm.resolve, text, target_id, self.catalog.terms())
+        # [lp:local]
         det = self.det.decidir(norm)
+        if len(det.candidatos) == 1:
+            # Un solo candidato: decide la comparación local, sin red.
+            v = Verdict(self._por_objeto(det.objeto, target_id), det.metodo, det.objeto,
+                        norm, ms(), det.score, via=VIA_LOCAL)
+            return Juicio(v, None, None)
+        if solo_local:
+            # Puesto sin registro: su texto nunca sale a la nube.
+            v = Verdict(FALLO, det.metodo or DETERMINISTA, None, norm, ms(), det.score,
+                        revision=True, via=VIA_LOCAL)
+            return Juicio(v, None, None)
+        # [/lp]
+
+        # [lp:llm-paralelo]
+        futuro = self._pool.submit(self.llm.resolve, text, target_id, self.catalog.terms())
         error = resp = None
+        bloqueo = False
         try:
             resp = futuro.result(timeout=self.timeout)
             if resp.objeto is not None and resp.objeto not in self.catalog:
                 raise LLMRespuestaInvalida(f'id fuera del catálogo: {resp.objeto!r}')
         except FutureTimeout:
             error = f'sin respuesta en {self.timeout} s'
+        except BloqueoSeguridad as e:
+            error, bloqueo = f'bloqueada por el filtro de seguridad: {e}', True
         except Exception as e:  # noqa: BLE001 — la ronda no se detiene por la red (RNF3)
             error = f'{type(e).__name__}: {e}'
         # [/lp]
@@ -98,21 +123,24 @@ class Judge:
                 'respuesta_cruda': None if error else resp.crudo, 'ms': round(ms(), 1),
                 'ambiguo': None if error else resp.ambiguo,
                 'veredicto_determinista': det.como_dict(), 'acuerdo': None,
-                'degradado': error is not None, 'error': error}
+                'degradado': error is not None and not bloqueo, 'error': error}
 
         # [lp:respaldo]
         if error is not None:
-            # Respaldo: decide el determinista; queda degradado y para revisión.
+            # Respaldo: decide la comparación local y el veredicto queda para revisión.
+            # Un bloqueo de seguridad no es una falla de red: no queda degradado, y la
+            # reacción sale del banco con motivo tono.
             resultado = self._por_objeto(det.objeto, target_id) if det.objeto else FALLO
             v = Verdict(resultado, det.metodo or DETERMINISTA, det.objeto, norm, ms(),
-                        det.score, error, degradado=True, revision=True)
-            return Juicio(v, None, info)
+                        det.score, error, degradado=not bloqueo, revision=True, via=VIA_LOCAL)
+            return Juicio(v, None, info, tono=bloqueo)
         # [/lp]
 
         info['acuerdo'] = (not resp.ambiguo) and resp.objeto == det.objeto
         resultado = AMBIGUO if resp.ambiguo else self._por_objeto(resp.objeto, target_id)
         objeto = None if resp.ambiguo else resp.objeto
-        return Juicio(Verdict(resultado, LLM, objeto, norm, ms()), resp.reaccion, info)
+        return Juicio(Verdict(resultado, LLM, objeto, norm, ms(), via=VIA_LLM), resp.reaccion,
+                      info)
 
     def close(self):
         self._pool.shutdown(wait=False, cancel_futures=True)

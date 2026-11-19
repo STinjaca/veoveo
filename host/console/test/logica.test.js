@@ -152,3 +152,20 @@ test('micrófono manual: mensaje y botones solo con turno abierto', () => {
   assert.deepEqual(L.habilitadosMic(estado({ estado: 'pista' }), CONECTADO), { inicio: false, fin: false });
   assert.deepEqual(L.habilitadosMic(estado(), { conectado: false }), { inicio: false, fin: false });
 });
+
+test('la pista 1 se puede vetar durante el coro, antes de decirla', () => {
+  const coro = estado({
+    estado: 'coro', k: 0, seat: null, turn_id: null, ultimo_juicio: null,
+    pistas: [
+      { k: 1, tipo: 'llm', texto: 'Brilla como un rubí.', fuente: 'llm', dicha: false },
+      { k: 3, tipo: 'letra', texto: 'T', fuente: 'ficha', dicha: false },
+    ],
+  });
+  assert.equal(L.habilitados(coro, CONECTADO).veto_clue, true);
+  const p1 = L.vistaOperador(coro).pistas.find((p) => p.k === 1);
+  assert.equal(p1.vetable, true);
+  assert.equal(p1.dicha, false);
+  const vetada = estado({ estado: 'coro', k: 0, pistas: [
+    { k: 1, tipo: 'color', texto: 'roja', fuente: 'ficha', dicha: false }] });
+  assert.equal(L.habilitados(vetada, CONECTADO).veto_clue, false);
+});

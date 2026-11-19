@@ -10,6 +10,7 @@ limites:
   ronda_s: 210
   espera_unmute_s: 30
   pausa_coro_s: 2
+  muletilla_s: 2            # sin juicio a los 2 s del mute: muletilla (una por turno)
 modelos:
   provider: mock            # mock (sin red) | genai (AI Studio en desarrollo, Vertex AI en sesión; ver docs/gcp.md)
   # Un modelo por interfaz; nombres exactos según lo disponible en AI Studio o Vertex AI.
@@ -23,6 +24,10 @@ modelos:
     pista2: minimal
     juez: minimal
   stt: mlx-small            # mlx-small en el Mac, faster-base en Ubuntu; se revisa con voces reales
+robot:
+  temperatura_alerta_c: 68  # alerta si una articulación de las piernas llega aquí (WARN de naoqi_driver2)
+  temperatura_fuente: mock  # mock | diagnostics (convertidor diag de naoqi_driver2; por verificar en Orion)
+  diagnostics_topic: /diagnostics
 juez:
   similitud_umbral: 0.8     # Levenshtein normalizado; valor inicial, se calibra en el piloto
   llm_timeout_s: 2          # sin respuesta: veredicto determinista marcado para revisión

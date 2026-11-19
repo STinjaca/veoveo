@@ -68,13 +68,15 @@ Reglas:
 
 ### Juez (módulo Python dentro de game_manager, no es un nodo)
 
-El juez es **LLM-first**, con un juez determinista de respaldo:
+El juez es **híbrido**, con la comparación local como respaldo del LLM:
 
 1. Normaliza: minúsculas, sin tildes, sin muletillas.
 2. Si dicen "nos rendimos" o una variante, pasa a Revelar sin llamar al LLM.
-3. Gemini Flash decide, con temperatura 0 y salida JSON `{objeto, ambiguo, reaccion}` restringida a los ids del catálogo. Entiende negaciones y descripciones ("no es la taza", "el que sirve para tomar café").
-4. En paralelo corre el juez determinista: coincidencia exacta contra **todo** el catálogo (nombres y sinónimos) y similitud de cadenas (Levenshtein normalizado, con el umbral en la configuración). No decide: se registra para medir el acuerdo con el LLM, y es el respaldo si el LLM falla o no responde dentro de `juez.llm_timeout_s`. En ese caso el veredicto queda degradado y para revisión del operador, y la reacción sale del banco de frases.
+3. Comparación local: coincidencia exacta contra **todo** el catálogo (nombres y sinónimos) y similitud de cadenas (Levenshtein normalizado, con el umbral en la configuración). Si hay **un solo** candidato, decide ella (`via: local`) y la reacción sale del banco.
+4. Si no hay candidato o hay varios, decide Gemini (`via: llm`), con temperatura 0 y salida JSON `{objeto, ambiguo, reaccion}` restringida a los ids del catálogo. Si falla o no responde dentro de `juez.llm_timeout_s`, decide la comparación local: el veredicto queda degradado y para revisión del operador, y la reacción sale del banco de frases.
 5. Si el LLM marca el intento como ambiguo, se le pide al mismo puesto que repita.
+6. Los puestos sin registro nunca llegan al LLM: si la comparación local no decide, el intento es fallo con `revision: true`.
+7. Las reacciones del LLM pasan además por el filtro de tono (`config/filtros.yaml` y los filtros de seguridad del proveedor); si se activa, la frase sale del banco con `motivo_filtro: tono`.
 
 ## Reglas que no se rompen
 
@@ -106,9 +108,9 @@ Todo vive en `ros2_naoqi_ws/src/veoveo/`. colcon encuentra los dos paquetes ROS 
 ```
 ros2_naoqi_ws/src/veoveo/  # raíz del repo git, aquí va este CLAUDE.md
 veoveo/                    # ament_python
-  veoveo/core/             # fsm.py, judge.py, determinista.py, judge_llm.py, guion.py, clue_llm.py, catalog.py, plans.py, reacciones.py, frases.py, prompts.py, latencia.py, event_log.py, providers.py, genai_provider.py, text.py, vision.py (sin ROS)
+  veoveo/core/             # fsm.py, judge.py, determinista.py, judge_llm.py, guion.py, clue_llm.py, catalog.py, plans.py, reacciones.py, frases.py, prompts.py, latencia.py, event_log.py, providers.py, genai_provider.py, temperatura.py, text.py, vision.py (sin ROS)
   veoveo/nodes/            # game_manager.py, vision_node.py, behavior_renderer.py, event_logger.py, fake_renderer.py
-  config/                  # catalog.yaml, calibration.yaml, session.yaml, mock_vision.yaml, prompts/ (deteccion, pista1, pista2, juez)
+  config/                  # catalog.yaml, calibration.yaml, session.yaml, frases.yaml, filtros.yaml, mock_vision.yaml, prompts/ (deteccion, pista1, pista2, juez)
   requirements-genai.txt   # google-genai con versión fija
   launch/                  # juego_sin_robot.launch.py
   test/
@@ -237,14 +239,15 @@ Cada fase termina con una prueba. Las marcadas con 🤖 necesitan a Orion.
 | # | Fase | Sin robot (ahora) | Prueba de cierre en Orion | Estado |
 |---|---|---|---|---|
 | 4 | `game_manager` + juez | FSM y juez con pytest; 8 rondas con `fake_renderer` y asr manual (`make cierre-fase4`) | — | **cerrada** (tag `fase-4`; capítulo `docs/lp/fase-4.md`) |
-| 4b | Juez LLM-first, resiliencia y expresividad | Juez con mock del LLM, fallas inyectadas, reglas de expresividad con pytest; cierres con ambigüedad, LLM caído y visión caída | — | **cerrada** (tag `fase-4b`; capítulo `docs/lp/fase-4b.md`) |
+| 4b | Juez con LLM, resiliencia y expresividad | Juez con mock del LLM, fallas inyectadas, reglas de expresividad con pytest; cierres con ambigüedad, LLM caído y visión caída | — | **cerrada** (tag `fase-4b`; capítulo `docs/lp/fase-4b.md`) |
 | 4c | Guion inteligente y pistas del LLM | Curso por sesión, catálogo con forma/material/uso y colores compartidos, guion inteligente (plantilla y pista 2 por regla), pistas del LLM (ClueLLM), prompts versionados, latencia y juicio sin bloquear | — | **cerrada** (tag `fase-4c`; capítulo `docs/lp/fase-4c.md`) |
 | 4d | Un solo sistema | `modo: llm \| guion` en lugar de condiciones (guion solo para desarrollo sin red); campo común `modo` en los eventos; respaldo completo en modo llm con `degradado: true`; `modelos.stt` en `session.yaml`; cierre con una sesión llm y una guion | — | **cerrada** (tag `fase-4d`; capítulo `docs/lp/fase-4c.md`) |
+| 4e | Juez híbrido y cambios aprobados | Juez local con un solo candidato, puestos sin registro solo locales, veto de la pista 1 en el coro, filtro de tono, postura Stand/Sit, temperatura por ronda (mock; `/diagnostics` por verificar) y muletilla a los 2 s | Temperatura real de las piernas desde `/diagnostics` | **cerrada sin robot** (tag `fase-4e`; capítulo `docs/lp/fase-4e.md`) |
 | 7a | `event_logger` | JSONL con todos los tipos de evento (`make cierre-fase7a`) | — | **cerrada** (tag `fase-7a`; capítulo `docs/lp/fase-7a.md`; `latencia` la emite el `game_manager`, pendiente de la fase 5) |
 | 6 | Consola + rosbridge | Vistas de tallerista y operador contra `fake_renderer` (`make cierre-fase6`) | Pausar, corregir veredicto y vetar pista en plena ronda | **cerrada sin robot** (tag `fase-6-mock`; capítulo `docs/lp/fase-6.md`; prueba en Orion pendiente para `fase-6`) |
 | 5 | `mic_client` + Whisper | Latencia STT y WER con frases inventadas sintetizadas (`make medir-stt`); el `mic_client` real con audio simulado contra el juego (`make cierre-fase5`) | Latencia de mute a voz con el micrófono real | **cerrada sin robot** (tag `fase-5-mock`; capítulo `docs/lp/fase-5.md`; medición con el micrófono real pendiente para `fase-5`) |
 | 3 🤖 | Renderer: `look_at`, `wait`, `plan_done` | Código y tests con publishers mockeados | Coro + pista + revelar sin frases pisadas | pendiente |
-| 2 🤖 | `vision_node` + proveedor `genai` | Proveedor genai con un modelo por interfaz, plazo y reintentos, preflight real, cámara en el `vision_node`; `make probar-gemini` con AI Studio y la imagen de prueba | Detectar los 10 objetos desde las 3 poses | **cerrada sin robot** (tag `fase-2`; capítulo `docs/lp/fase-2.md`; prueba en Orion y medición en Vertex pendientes) |
+| 2 🤖 | `vision_node` + proveedor `genai` | Proveedor genai con un modelo por interfaz, plazo y reintentos, preflight real, cámara en el `vision_node`; `make probar-gemini` con AI Studio y la imagen de prueba | Detectar los 10 objetos desde las 3 poses | **cerrada sin robot** (tag `fase-2-mock`; capítulo `docs/lp/fase-2.md`; prueba en Orion y medición en Vertex pendientes) |
 | 1 🤖 | `look_at` + `point_at` | — | 3 poses de cabeza y señalar un punto medido con cinta | pendiente |
 | 7b 🤖 | Piloto | — | Sesión completa con compañeros del laboratorio | pendiente |
 
@@ -256,5 +259,7 @@ Cada fase termina con una prueba. Las marcadas con 🤖 necesitan a Orion.
 4. Latencia real de la cámara frontal por rosbridge/DDS y tamaño del frame.
 5. Acceso a Vertex: versión de Flash disponible y costo de una sesión.
 6. Calibración: leer HeadYaw/HeadPitch de `/nao/joint_states` para las 3 zonas y llenar `calibration.yaml`.
+7. Temperatura: encender `converters.diag.enabled` en `naoqi_driver_nao.yaml`, verificar que `/diagnostics` trae `naoqi_driver_joints:<Joint>` con `Temperature` y pasar a `robot.temperatura_fuente: diagnostics`.
+8. `go_to_posture` Stand y Sit desde el renderer real.
 
 Al cerrar cada pomodoro: commit y actualizar esta tabla y las decisiones.

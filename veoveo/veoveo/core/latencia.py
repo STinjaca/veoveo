@@ -8,6 +8,9 @@ dos tiempos por intento:
   la frase de "pensando").
 - `ms_mute_a_respuesta`: hasta que empieza a decir la respuesta al intento (el primer
   plan publicado después del juicio). El evento se emite en ese momento.
+
+También decide la muletilla: si pasan `muletilla_s` desde el mute y el intento aún no
+se juzgó, el robot dice una muletilla, una sola vez por turno.
 """
 
 import time
@@ -22,11 +25,13 @@ class MedidorLatencia:
         self._esperando_plan = []   # turnos juzgados cuyo plan de respuesta aún no sale
 
     def mute(self, turn_id: str):
-        self._turnos[turn_id] = {'t_mute': self.clock(), 't_voz': None, 'plan': None}
+        self._turnos[turn_id] = {'t_mute': self.clock(), 't_voz': None, 'plan': None,
+                                 'juzgado': False, 'muletilla': False}
 
     def juzgado(self, turn_id: str):
         """El intento ya se juzgó: el próximo plan publicado es su respuesta."""
         if turn_id in self._turnos:
+            self._turnos[turn_id]['juzgado'] = True
             self._esperando_plan.append(turn_id)
 
     def plan_publicado(self, plan_id: str):
@@ -51,6 +56,21 @@ class MedidorLatencia:
                         'ms_mute_a_voz': round((turno['t_voz'] - turno['t_mute']) * 1000),
                         'ms_mute_a_respuesta': round((ahora - turno['t_mute']) * 1000)}
         return None
+    # [/lp]
+
+    # [lp:muletilla]
+    def muletillas_vencidas(self, umbral_s: float) -> list:
+        """[(turn_id, ms desde el mute)] de los turnos que llevan `umbral_s` sin juicio y
+        aún no tuvieron muletilla. Los marca: la muletilla se dice una vez por turno.
+        Después del juicio no: la muletilla quedaría en cola detrás de la respuesta."""
+        ahora = self.clock()
+        out = []
+        for turn_id, t in self._turnos.items():
+            ms = (ahora - t['t_mute']) * 1000
+            if not t['juzgado'] and not t['muletilla'] and ms >= umbral_s * 1000:
+                t['muletilla'] = True
+                out.append((turn_id, round(ms)))
+        return out
     # [/lp]
 
     def olvidar(self, turn_id: str):

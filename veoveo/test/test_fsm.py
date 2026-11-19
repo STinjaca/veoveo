@@ -118,8 +118,9 @@ def test_acierto_al_primer_intento(catalogo_real):
     intento, = events(eff, 'intento')
     assert intento['texto'] == 'creo que es la taza' and intento['stt_ms'] == 300
     ver, = events(eff, 'veredicto')
-    assert (ver['resultado'], ver['metodo']) == ('acierto', 'llm')
-    assert events(eff, 'juez_llm')[0]['acuerdo'] is True
+    # Un solo candidato: decide la comparación local, sin juez_llm.
+    assert (ver['resultado'], ver['metodo'], ver['via']) == ('acierto', 'exacto', 'local')
+    assert events(eff, 'juez_llm') == []
     rev, = events(eff, 'revelar')
     assert rev == {**rev, 'acierto': True, 'motivo': 'acierto', 'intentos': 1, 'pistas': 1,
                    'ms_desde_pista1': 12000}
@@ -354,8 +355,17 @@ def test_corregir_transcripcion_rejuzga(catalogo_real):
     eff = m.control('fix_transcript', {'texto': 'la taza'})
     corr, = events(eff, 'transcripcion_corregida')
     assert (corr['antes'], corr['despues']) == ('la tapa', 'la taza')
-    assert events(eff, 'juez_llm')[0]['corrige_turno'] == m._ultimo_juicio['turn_id']
+    ver, = events(eff, 'veredicto')
+    assert ver['corrige_turno'] == m._ultimo_juicio['turn_id'] and ver['metodo'] == 'exacto'
     assert events(eff, 'revelar')[0]['motivo'] == 'acierto'
+
+
+def test_corregir_transcripcion_con_llm_registra_juez_llm(catalogo_real):
+    m, _ = make(catalogo_real)
+    hasta_escucha(m)
+    fallar(m, 'la tapa')
+    eff = m.control('fix_transcript', {'texto': 'la taza o la pelota'})
+    assert events(eff, 'juez_llm')[0]['corrige_turno'] == m._ultimo_juicio['turn_id']
 
 
 def test_corregir_sin_cambio_solo_registra(catalogo_real):
@@ -564,6 +574,27 @@ def test_vetar_pista_dicha_la_cambia_por_la_ficha(catalogo_real):
     assert m.plan_done(p.plan_id) == []              # no avanza
 
 
+def test_vetar_pista1_durante_el_coro_dice_la_ficha(catalogo_real):
+    """La pista 1 existe desde Elección: el operador la ve y la puede vetar en el coro.
+    Vetada antes de decirla, el robot dice la de la ficha y no hay corrección en voz alta."""
+    m, _ = make(catalogo_real, modo='llm')
+    m.start()
+    m.barrido_listo(ve('taza'))
+    eff = m.pistas_listas({'rasgos': ['roja'], 'pista': 'Brilla como un rubí.'})
+    assert m.estado == F.CORO
+    p1, = [p for p in m.snapshot()['pistas'] if p['k'] == 1]
+    assert (p1['fuente'], p1['dicha'], p1['texto']) == ('llm', False, 'Brilla como un rubí.')
+    coro = plan(eff)
+    eff = m.control('veto_clue', {'k': 1})
+    vet, = events(eff, 'pista_vetada')
+    assert (vet['k'], vet['texto_original']) == (1, 'Brilla como un rubí.')
+    assert of(eff, Plan) == [] and m.estado == F.CORO      # sin corrección: aún no se dijo
+    eff = m.plan_done(coro.plan_id)
+    pista = plan(eff)
+    assert pista.tipo == 'pista' and pista.datos['texto'] == 'roja'
+    assert m.ronda.pistas[0].fuente == 'ficha'
+
+
 # --- Turnos, puestos sin registro y control -----------------------------------
 
 def test_puesto_sin_registro_no_guarda_texto(catalogo_real):
@@ -738,7 +769,9 @@ def test_modo_llm_sin_red_cae_entero_al_respaldo(catalogo_real):
     eff = done(m, eff)
     eff = done(m, eff)
     evs = []
-    for i, texto in enumerate(('la pelota', 'el banano', 'la gorra')):
+    # Intentos con varios candidatos: van al LLM, que está caído.
+    for i, texto in enumerate(('la pelota o el banano', 'el banano o la gorra',
+                               'la gorra o el dado')):
         eff = fallar(m, texto)
         evs += events(eff)
         if i < 2:
@@ -754,6 +787,11 @@ def test_modo_llm_sin_red_cae_entero_al_respaldo(catalogo_real):
     reacs = [e for e in evs if e['tipo'] == 'reaccion' and e['momento'] == 'fallo']
     assert reacs and all(r['fuente'] == 'banco' and r['degradado'] for r in reacs)
     assert m.ronda.degradada and m.ronda.pistas[1].fuente == 'regla'
+    # Un intento con un solo candidato se decide local aunque no haya red.
+    eff = siguiente_turno(m, eff)
+    eff = m.asr(m.turn_id, 'la taza')
+    ver, = events(eff, 'veredicto')
+    assert (ver['resultado'], ver['via'], ver['degradado']) == ('acierto', 'local', False)
 
 
 def test_corregir_no_borra_la_degradacion(catalogo_real):
@@ -1033,3 +1071,33 @@ def test_barrido_zona_registra_modelo_y_version_de_la_deteccion(catalog):
                                                    'version_prompt': 'deteccion-v1'})
     for e in events(eff, 'barrido_zona'):
         assert e['modelo'] == 'gemini-x' and e['version_prompt'] == 'deteccion-v1'
+
+
+
+# --- Juez híbrido en la máquina de estados -----------------------------------------
+
+def test_veredicto_registra_via(catalogo_real):
+    m, _ = make(catalogo_real)
+    hasta_escucha(m)
+    eff = m.asr(m.turn_id, 'la taza o la pelota')
+    assert events(eff, 'veredicto')[0]['via'] == 'llm'
+    eff = siguiente_turno(m, eff)
+    eff = m.asr(m.turn_id, 'la pelota')
+    assert events(eff, 'veredicto')[0]['via'] == 'local'
+
+
+def test_puesto_sin_registro_nunca_pide_al_llm(catalogo_real):
+    """Sin registro: el efecto Juzgar va con solo_local, y aunque el LLM esté caído
+    el intento se decide sin degradar; si no decide, es fallo para revisión."""
+    m, _ = make_degradable(catalogo_real, falla='error', modo='llm')
+    hasta_escucha(m)
+    m.control('no_record', {'seat': m.seat})
+    pide = of(m.asr_recibida(m.turn_id, 'la taza o la pelota'), F.Juzgar)
+    assert pide and pide[0].solo_local
+    eff = m.juicio_listo(m.turn_id, m.judge.judge('la taza o la pelota', 'taza', solo_local=True))
+    ver, = events(eff, 'veredicto')
+    assert (ver['resultado'], ver['via'], ver['revision'], ver['degradado']) == (
+        'fallo', 'local', True, False)
+    assert events(eff, 'juez_llm') == [] and 'llm' not in m.ronda.alertas
+    reac = [e for e in events(eff, 'reaccion') if e['momento'] == 'fallo']
+    assert reac and reac[0]['fuente'] == 'banco'

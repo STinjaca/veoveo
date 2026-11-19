@@ -23,7 +23,7 @@ from dataclasses import dataclass, field
 from typing import Callable, Optional
 
 from veoveo.core.catalog import Catalog
-from veoveo.core.frases import BancoFrases, banco_por_defecto, guion_por_defecto
+from veoveo.core.frases import BancoFrases, Muletillas, banco_por_defecto, guion_por_defecto
 from veoveo.core.guion import GuionInteligente
 from veoveo.core.judge import ACIERTO, AMBIGUO, FALLO, RENDICION, Judge
 from veoveo.core.reacciones import FiltroPistas, FiltroReacciones, Reacciones
@@ -88,6 +88,7 @@ class Juzgar:
     turn_id: str
     texto: str
     objeto: str
+    solo_local: bool = False      # puesto sin registro: nunca se llama al LLM
 
 
 @dataclass
@@ -111,6 +112,12 @@ class AbrirTurno:
 @dataclass
 class CerrarTurno:
     turn_id: str
+
+
+@dataclass
+class MedirTemperatura:
+    """Al entrar a Retiro: el nodo lee la temperatura de las piernas y responde con
+    temperatura_medida."""
 
 
 @dataclass
@@ -139,6 +146,8 @@ class FsmConfig:
     ronda_s: float = 210.0
     espera_unmute_s: float = 30.0
     pausa_coro_s: float = 2.0
+    temperatura_alerta_c: float = 68.0  # alerta al operador desde aquí (piernas)
+    muletilla_s: float = 2.0           # desde el mute sin juicio: el robot dice una muletilla
 
     def __post_init__(self):
         if self.modo not in MODOS:
@@ -180,6 +189,9 @@ class FsmConfig:
             ronda_s=float(lim.get('ronda_s', 210)),
             espera_unmute_s=float(lim.get('espera_unmute_s', 30)),
             pausa_coro_s=float(lim.get('pausa_coro_s', 2)),
+            muletilla_s=float(lim.get('muletilla_s', 2)),
+            temperatura_alerta_c=float((session.get('robot') or {}).get(
+                'temperatura_alerta_c', 68)),
         )
 
 
@@ -225,7 +237,8 @@ class SessionFSM:
                  clock: Callable[[], float] = time.monotonic,
                  rng: Optional[random.Random] = None,
                  zonas_objetos: Optional[dict] = None,
-                 reacciones: Optional[Reacciones] = None):
+                 reacciones: Optional[Reacciones] = None,
+                 muletillas: Optional[Muletillas] = None):
         self.catalog = catalog
         self.judge = judge
         self.cfg = config
@@ -236,6 +249,7 @@ class SessionFSM:
         self.reacciones = reacciones or Reacciones(FiltroReacciones(catalog), banco_por_defecto(),
                                                    guion_por_defecto())
         self.filtro_pistas = FiltroPistas(catalog)
+        self.muletillas = muletillas or Muletillas(['Mmm, déjame pensar.'])
         self.guion = GuionInteligente(catalog)
         self._pista2_token = 0
         self._esperando_pista2: Optional[int] = None   # token de la pista 2 pendiente
@@ -302,7 +316,7 @@ class SessionFSM:
     # [lp:reaccion]
     def _reaccion(self, momento: str, texto_llm: Optional[str] = None,
                   degradado: bool = False, intento: Optional[str] = None,
-                  sin_registro: bool = False, **fmt) -> tuple:
+                  sin_registro: bool = False, tono: bool = False, **fmt) -> tuple:
         """(efectos, texto): elige la frase y registra el evento. G: plantilla del guion
         inteligente para un fallo que comparte algo con el elegido, o la frase fija.
         L: la del LLM filtrada, o el banco. `intento`: id del objeto nombrado. La
@@ -315,7 +329,7 @@ class SessionFSM:
                                      texto=None if sin_registro else texto,
                                      fuente='regla', filtrada=False, momento=momento,
                                      atributo=atributo, sin_registro=sin_registro)], texto
-        datos = self.reacciones.para(momento, texto_llm, modo=self.cfg.modo, **fmt)
+        datos = self.reacciones.para(momento, texto_llm, modo=self.cfg.modo, tono=tono, **fmt)
         return [self._evento('reaccion', degradado=degradado, **datos)], datos['texto']
     # [/lp]
 
@@ -418,13 +432,15 @@ class SessionFSM:
         if self.estado != INICIO:
             return []
         self._rondas = self._plan_rondas()
-        return self._salida(self._nueva_ronda())
+        # El robot se pone de pie al iniciar la sesión (se sentó al terminar la anterior).
+        return self._salida([self._plan('postura', avanza=False, nombre='Stand')]
+                            + self._nueva_ronda())
 
     def _nueva_ronda(self) -> list:
         idx = 0 if self.ronda is None else self._ronda_idx + 1
         if idx >= len(self._rondas):
             self.estado = FIN_SESION
-            return [self._evento('fin_sesion')]
+            return [self._evento('fin_sesion'), self._plan_sentarse()]
         self._ronda_idx = idx
         practica = self._rondas[idx]
         numero = idx if self._rondas[0] else idx + 1   # práctica = ronda 0
@@ -580,7 +596,7 @@ class SessionFSM:
         elif self.estado == REVELAR:
             self.usados.add(r.objeto)
             self.estado = RETIRO
-            efectos = []
+            efectos = [MedirTemperatura()]
         else:
             efectos = []
         return self._salida(efectos)
@@ -636,6 +652,20 @@ class SessionFSM:
         return []
     # [/lp]
 
+    # [lp:muletilla-fsm]
+    def muletilla(self, turn_id: str, ms: int) -> list:
+        """El juez tarda: el robot dice una muletilla corta, sin tocar los LEDs de
+        pensando (el plan solo tiene `say`). Solo para el turno actual, sin pausa."""
+        if (self.pausado or turn_id != self.turn_id
+                or self.estado not in (ESPERA_INTENTO, JUICIO)):
+            return []
+        texto, indice = self.muletillas.elegir()
+        return self._salida([
+            self._evento('muletilla', turn_id=turn_id, ms=ms, texto=texto, indice=indice,
+                         semilla=self.muletillas.semilla),
+            self._plan('muletilla', avanza=False, texto=texto)])
+    # [/lp]
+
     # [lp:mic-mute]
     def mute(self, turn_id: str) -> list:
         """Terminó el intento (antes de transcribir): el robot "piensa" mientras llegan
@@ -661,7 +691,7 @@ class SessionFSM:
                                 texto=None if sin_reg else text, sin_registro=sin_reg, **campos)]
         self.estado = JUICIO
         self._juicio_pendiente = (turn_id, text, sin_reg)
-        return self._salida(efectos + [Juzgar(turn_id, text, self.ronda.objeto)])
+        return self._salida(efectos + [Juzgar(turn_id, text, self.ronda.objeto, sin_reg)])
 
     def juicio_listo(self, turn_id: str, juicio) -> list:
         """Resultado del juez para el intento pendiente. Si la ronda ya cambió (salto,
@@ -688,7 +718,8 @@ class SessionFSM:
         if v.resultado != RENDICION:
             ev, reaccion = self._reaccion(v.resultado, juicio.reaccion_llm, degradado=v.degradado,
                                           intento=v.objeto if v.resultado == FALLO else None,
-                                          sin_registro=sin_reg)
+                                          sin_registro=sin_reg,
+                                          tono=getattr(juicio, 'tono', False))
             efectos += ev
         if v.resultado == AMBIGUO:
             efectos += self._repetir_puesto(reaccion)
@@ -703,7 +734,8 @@ class SessionFSM:
         if not pide:
             return efectos
         resto = [e for e in efectos if not isinstance(e, Juzgar)]
-        return resto + self.juicio_listo(turn_id, self.judge.judge(text, pide[0].objeto))
+        return resto + self.juicio_listo(
+            turn_id, self.judge.judge(text, pide[0].objeto, solo_local=pide[0].solo_local))
     # [/lp]
 
     # [lp:ambiguo]
@@ -725,7 +757,7 @@ class SessionFSM:
                 info['respuesta_cruda'] = None
             efectos.append(self._evento('juez_llm', **info))
         efectos.append(self._evento('veredicto', resultado=v.resultado, metodo=v.metodo,
-                                    turn_id=self.turn_id,
+                                    via=v.via, turn_id=self.turn_id,
                                     objeto=None if sin_reg else v.objeto, ms_juez=v.ms_juez,
                                     degradado=v.degradado, revision=v.revision))
         return efectos
@@ -776,6 +808,7 @@ class SessionFSM:
         r = self.ronda
         info = dict(info or {})
         ms = info.pop('ms', None)
+        bloqueada = info.pop('bloqueada', False)    # filtro de seguridad: como filtrada
         efectos = []
         regla = self._calcular_pista2_regla()     # respaldo, y reemplazo si se veta
         filtrada = degradado = False
@@ -785,9 +818,11 @@ class SessionFSM:
         else:
             p2 = regla
             p2.texto_generado = texto or None
-            filtrada = bool(texto)
-            degradado = not texto
+            filtrada = bool(texto) or bloqueada
+            degradado = not texto and not bloqueada
             extra = {'atributo': regla.tipo, 'descartados': regla.descartados}
+            if bloqueada:
+                extra['motivo_filtro'] = 'tono'
             if degradado:
                 efectos += self._degradar('pista2', 'La pista 2 del LLM no llegó'
                                           + (f" ({info.get('error')})" if info.get('error') else '')
@@ -923,7 +958,7 @@ class SessionFSM:
         self._esperando_pista2 = None
         self._plan_esperado = None
         self.estado = RETIRO
-        return efectos
+        return efectos + [MedirTemperatura()]
     # [/lp]
 
     def _cmd_retirado(self, args) -> list:
@@ -935,7 +970,27 @@ class SessionFSM:
         self._esperando_pista2 = None
         self._plan_esperado = None
         self.estado = FIN_SESION
-        return efectos + [self._evento('fin_sesion')]
+        return efectos + [self._evento('fin_sesion'), self._plan_sentarse()]
+
+    # [lp:postura-temperatura]
+    def _plan_sentarse(self) -> 'Plan':
+        """Al terminar la sesión el robot se sienta: descansa los motores de las piernas."""
+        return self._plan('postura', avanza=False, nombre='Sit')
+
+    def temperatura_medida(self, lectura) -> list:
+        """Evento `temperatura` de la ronda y alerta si las piernas pasan el umbral."""
+        if self.ronda is None:
+            return []
+        u = self.cfg.temperatura_alerta_c
+        efectos = [self._evento('temperatura', max_c=lectura.max_c,
+                                articulacion=lectura.articulacion, fuente=lectura.fuente,
+                                umbral_c=u, error=lectura.error)]
+        if lectura.max_c is not None and lectura.max_c >= u:
+            efectos.append(Alerta(f'Temperatura de las piernas: {lectura.max_c:.0f} °C en '
+                                  f'{lectura.articulacion} (umbral {u:.0f} °C). Considera una '
+                                  'pausa con el robot sentado.'))
+        return self._salida(efectos)
+    # [/lp]
 
     def _cmd_no_record(self, args) -> list:
         seat = args.get('seat', self.seat)
@@ -967,13 +1022,13 @@ class SessionFSM:
             return []
         nuevo = args['texto']
         efectos = [self._evento('transcripcion_corregida', antes=j['texto'], despues=nuevo)]
-        juicio = self.judge.judge(nuevo, self.ronda.objeto)
+        juicio = self.judge.judge(nuevo, self.ronda.objeto, solo_local=j['sin_registro'])
         v = juicio.veredicto
         if juicio.juez_llm is not None:     # cada llamada al LLM queda registrada
             efectos.append(self._evento('juez_llm', corrige_turno=j['turn_id'], **juicio.juez_llm))
         j['texto'] = nuevo
         resultado = FALLO if v.resultado == AMBIGUO else v.resultado
-        return efectos + self._corregir(resultado, v.metodo)
+        return efectos + self._corregir(resultado, v.metodo, via=v.via)
 
     def _cmd_fix_verdict(self, args) -> list:
         if not self._ultimo_juicio or args.get('resultado') not in (ACIERTO, FALLO, RENDICION):
@@ -981,12 +1036,12 @@ class SessionFSM:
         return self._corregir(args['resultado'], METODO_OPERADOR)
 
     # [lp:corregir]
-    def _corregir(self, resultado: str, metodo: str) -> list:
+    def _corregir(self, resultado: str, metodo: str, via: Optional[str] = None) -> list:
         """Corrige el último veredicto. Si cambia, el robot pide perdón y la ronda
         sigue desde el estado correcto. Si el objeto ya se reveló, solo se registra
         (no tiene sentido seguir jugando con la respuesta dicha)."""
         j = self._ultimo_juicio
-        efectos = [self._evento('veredicto', resultado=resultado, metodo=metodo,
+        efectos = [self._evento('veredicto', resultado=resultado, metodo=metodo, via=via,
                                 corrige_turno=j['turn_id'], ms_juez=0)]
         j['metodo'], j['revision'] = metodo, False      # el operador ya lo revisó
         if resultado == j['resultado']:
