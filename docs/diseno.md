@@ -81,6 +81,17 @@ El juez sigue siendo automático: “híbrido” no añade intervención humana,
 - Si la visión cae, no se llama a `ClueLLM` y la pista 2 sale de la regla con `degradado: true`.
 - La consola habilita Vetar cuando hay una pista con `fuente: llm`. Solo se puede corregir el último veredicto, y cada comando de control tiene sus argumentos (están en `docs/lp/fase-6.md`).
 
+**8. Muletilla por latencia (fase 4e).** Si pasan 2 s desde el `mute` sin que el robot empiece a hablar, el `game_manager` envía una muletilla corta de la sección `muletillas` de `config/frases.yaml` (por ejemplo, “mmm, déjame pensar”), sin interrumpir los LEDs de pensando. Se dice una sola vez por turno y se registra un evento `muletilla` con los ms transcurridos. La latencia se reporta frente a 2 s (preferencia de los usuarios, Shiwa et al., 2008) y frente al criterio de 3 s del equipo.
+
+**9. Cambios de la fase 2 (proveedor genai), a pasar a sus secciones.**
+
+- `session.yaml` tiene un modelo por interfaz (`modelos.vision`, `pista1`, `pista2`, `juez`) y `modelos.razonamiento` por interfaz. Valores actuales: visión `gemini-3.8-flash`, juez y pista 2 `gemini-3.5-flash-lite`. La regla “genai falla mientras no esté implementado” pasa a ser “falla si falta un modelo o una credencial”.
+- `juez.llm_timeout_s` vale también para la visión; el plazo lo aplica el cliente, porque la API no acepta plazos menores de 10 s, y los reintentos por 503/504 caben dentro de él.
+- Las credenciales salen de las variables del SDK `google-genai` (versión fija en `veoveo/requirements-genai.txt`), no del cliente de Murillo.
+- El prompt de detección se versiona como `deteccion-v1`. `barrido_zona` lleva `modelo` y `version_prompt`. El `preflight` hace llamadas reales y agrega el campo `pista2`.
+- `vision_node` tiene los parámetros `camera_topic` y `frame_max_edad_s` (2 s).
+- **Riesgo medido:** en el nivel gratuito de AI Studio, la mediana fue de 3,4 a 3,6 s en la pista 2 y de 4,3 a 5,7 s en el juez, con un p95 de hasta 9 s y sin errores 503 ni 504. Con un plazo de 2 s, la mayoría de las llamadas cayeron al respaldo. Además, `gemini-3.8-flash` permite 20 llamadas al día en ese nivel, lo que no alcanza para una sesión. Hay que medir de nuevo en Vertex AI antes de fijar el plazo.
+
 ## Requisitos
 
 Los requisitos salen de la Actividad 3 de la propuesta a CREA.
