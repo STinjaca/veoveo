@@ -166,7 +166,8 @@ def verificar(eventos, marcas) -> list:
 
     de = lambda tipo, f=lambda e: True: [e for e in eventos if e['tipo'] == tipo and f(e)]  # noqa: E731
     intentos = de('intento')
-    check(len(intentos) == 2, f'se esperaban 2 intentos, hay {len(intentos)}')
+    esperados = marcas.get('intentos_practica', 1) + 1
+    check(len(intentos) == esperados, f'se esperaban {esperados} intentos, hay {len(intentos)}')
     for it in intentos:
         check(it.get('texto'), f'intento sin texto: {it}')
         check(it.get('t_unmute') and it.get('t_mute') and it['t_unmute'] < it['t_mute'],
@@ -176,7 +177,7 @@ def verificar(eventos, marcas) -> list:
         check(len(lat) == 1 and lat[0].get('ms_mute_a_respuesta') is not None,
               f'latencia del turno {it["turn_id"]}: {lat}')
     ver0 = de('veredicto', lambda e: e['ronda'] == 0)
-    check(ver0 and ver0[0]['resultado'] == 'acierto',
+    check(ver0 and ver0[-1]['resultado'] == 'acierto',
           f'la práctica no se acertó por voz: {ver0} (intentos: {[i.get("texto") for i in intentos]})')
     ver1 = de('veredicto', lambda e: e['ronda'] == 1)
     check(ver1 and ver1[0]['resultado'] == 'fallo', f'el fallo de la ronda 1 no quedó: {ver1}')
@@ -242,15 +243,25 @@ def main(argv=None):
         arnes.control('start')
 
         # [lp:cierre5-estudiante]
-        # 0: práctica, acierto por voz desde la app.
+        # 0: práctica, acierto por voz desde la app. Whisper puede entender mal una palabra
+        # corta dicha por una voz sintética ("oca" por "olla"): el puesto siguiente repite,
+        # hasta 3 veces.
         arnes.turno(60)
         marcas['seat0'] = arnes.state['seat']
-        estudiante.esperar(f'Puesto {marcas["seat0"]}')
         nombre = arnes.state['objeto'].replace('_', ' ')
-        estudiante.ordenar(cmd='presionar')
-        estudiante.esperar('Escuchando')
-        estudiante.ordenar(cmd='decir', wav=wav_b64(sintetizar(f'creo que es la {nombre}')))
-        estudiante.ordenar(cmd='soltar')
+        marcas['intentos_practica'] = 0
+        while marcas['intentos_practica'] < 3:
+            estudiante.esperar(f'Puesto {arnes.state["seat"]}')
+            estudiante.ordenar(cmd='presionar')
+            estudiante.esperar('Escuchando')
+            estudiante.ordenar(cmd='decir', wav=wav_b64(sintetizar(f'creo que es la {nombre}')))
+            estudiante.ordenar(cmd='soltar')
+            marcas['intentos_practica'] += 1
+            hasta(lambda: arnes.state.get('estado') in ('revelar', 'retiro')
+                  or arnes.state.get('turn_id') != arnes.ultimo_turno, 30, 'el juicio de la práctica')
+            if arnes.state.get('estado') in ('revelar', 'retiro'):
+                break
+            arnes.turno()
         arnes.estado('retiro', 30)
         arnes.control('retirado')
         # [/lp]
