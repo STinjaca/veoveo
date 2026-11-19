@@ -5,6 +5,8 @@
 .env
 **/config/local.yaml
 .secrets/
+# Certificado local de la app del micrófono (make mic-cert)
+host/mic_client/.certs/
 
 # Datos de sesión
 logs/

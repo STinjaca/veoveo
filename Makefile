@@ -16,7 +16,7 @@ MIC_ARGS ?=
 GENAI_REQ = veoveo/requirements-genai.txt
 GENAI_VERSION = $(shell sed -n 's/^google-genai==//p' $(GENAI_REQ))
 
-.PHONY: genai-deps probar-gemini test-gemini test test-consola test-mic mic-deps mic medir-stt cierre-fase5 ros-build ros-test ros-shell ros-clean ros-bridge juego-consola consola consola-deps cierre-fase4 cierre-fase6 cierre-fase7a lp lp-check lp-deps
+.PHONY: genai-deps probar-gemini test-gemini test test-consola test-mic mic-deps mic-cert mic medir-stt cierre-fase5 cierre-fase5-ceros ros-build ros-test ros-shell ros-clean ros-bridge juego-consola consola consola-deps cierre-fase4 cierre-fase6 cierre-fase7a lp lp-check lp-deps
 
 # Falla con un mensaje claro si el puerto $(1) del Mac ya está en uso.
 define puerto_libre
@@ -56,19 +56,30 @@ mic-deps:
 	else \
 	  python3 -m venv host/mic_client/.venv && $(MIC_PY) -m pip install -q -r host/mic_client/requirements.txt; fi
 
-## mic_client contra rosbridge en el puerto $(BRIDGE_PORT). Opciones en MIC_ARGS, p. ej. MIC_ARGS="--modo manual --modelo small"
-mic:
+## Certificado local para la app del micrófono (HTTPS), en host/mic_client/.certs (ignorado). MIC_CERT_ARGS="--forzar" lo rehace
+mic-cert:
+	cd host/mic_client && .venv/bin/python -m mic_client.certificado $(MIC_CERT_ARGS)
+
+## mic_client contra rosbridge en el puerto $(BRIDGE_PORT). Por defecto, modo web: imprime la URL de la app para el celular.
+## Respaldo con micrófono físico: MIC_ARGS="--modo ceros" o MIC_ARGS="--modo manual"
+mic: mic-cert
 	cd host/mic_client && .venv/bin/python -m mic_client --ws ws://localhost:$(BRIDGE_PORT) $(MIC_ARGS)
 
 ## Latencia y errores de Whisper con frases inventadas sintetizadas (macOS); tabla en logs/stt/
 medir-stt:
 	$(MIC_PY) scripts/medir_stt.py $(MIC_ARGS)
 
-## Prueba de cierre de la fase 5 sin robot: el mic_client real (audio simulado) contra el juego
-cierre-fase5:
+## Prueba de cierre de la fase 5 sin robot: la app del micrófono en Chrome (HTTPS) y el mic_client real contra el juego
+cierre-fase5: consola-deps
 	$(call puerto_libre,$(CIERRE5_PORT),CIERRE5_PORT)
 	$(RUN) '$(ROS_ENV) && colcon build'
 	$(MIC_PY) scripts/cierre_fase5.py --port $(CIERRE5_PORT) --compose "$(COMPOSE)"
+
+## Respaldo con micrófono físico: el mic_client en modo ceros (audio simulado) contra el juego
+cierre-fase5-ceros:
+	$(call puerto_libre,$(CIERRE5_PORT),CIERRE5_PORT)
+	$(RUN) '$(ROS_ENV) && colcon build'
+	$(MIC_PY) scripts/cierre_fase5_ceros.py --port $(CIERRE5_PORT) --compose "$(COMPOSE)"
 
 ## Tests de la lógica de la consola (Node, sin navegador ni ROS)
 test-consola:
