@@ -11,7 +11,7 @@ De los dos proyectos de grado se toma lo siguiente:
 | Proyecto | Qué se reutiliza | Qué se cambia |
 | --- | --- | --- |
 | Peña (2026), modelo afectivo | El `behavior_renderer` con plan JSON (`say`, `set_leds`, `point_at`, `go_to_posture`, `play_animation`). El `context_node` (frame de `/camera/front/image_raw` → modelo visual). La función `transcribe` del `speech_2_text_node` | El LLM ya no genera el plan: lo arma el gestor del juego con reglas fijas. El disparo por toques en la cabeza se reemplaza por mute y unmute del micrófono de mano. Se agrega la acción `look_at` para la cabeza |
-| Murillo (2026), asistente con herramientas | El cliente de Vertex AI y Gemini, con su configuración de credenciales. El patrón de componente Python dentro de un nodo, sin crear un nodo ROS 2 por cada función, para no sumar latencia | No hay agente libre con *tool calling*: el protocolo del juego debe ser fijo para el estudio. Se usa un modelo Flash, como el propio Murillo recomienda para bajar la latencia |
+| Murillo (2026), asistente con herramientas | El uso de Gemini por Vertex AI. El patrón de componente Python dentro de un nodo, sin crear un nodo ROS 2 por cada función, para no sumar latencia | No hay agente libre con *tool calling*: el protocolo del juego debe ser fijo para el estudio. Se usa un modelo Flash, como el propio Murillo recomienda para bajar la latencia. Las credenciales salen de las variables de entorno del SDK `google-genai` (versión fija en `veoveo/requirements-genai.txt`), no del cliente de Murillo |
 
 La decisión central es que **toda la visión ocurre durante el barrido**, antes del coro. Cuando empiezan las pistas, el objeto ya está elegido y descrito. En línea solo se transcribe y se juzga cada intento y se genera la pista 2 a partir de esa descripción y de los intentos fallidos, sin volver a la cámara.
 
@@ -72,25 +72,7 @@ El juez sigue siendo automático: “híbrido” no añade intervención humana,
 - La página muestra el puesto actual y el estado (“tu turno”, “escuchando”, “el robot está pensando”).
 - Los modos por ceros y manual se conservan solo como respaldo con un micrófono físico.
 
-**7. Diferencias reportadas por Claude Code (fases 4d, 5 y 6), a pasar a sus secciones.**
-
-- `/veoveo/turn` lleva `sin_registro`, y el `mic_client` no usa `hints[]`: arma el `initial_prompt` desde `catalog.yaml` (nombres, sinónimos y frases para rendirse).
-- `mic_manual` acepta `turn_id` nulo y se aplica al turno abierto. Existe `--umbral-ceros` (por defecto 0). Si Whisper falla, se publica texto vacío para no colgar el turno.
-- `/veoveo/state` lleva `modo`, `ultimo_juicio`, `pistas` y `sin_registro`. El evento `veredicto` lleva `turn_id` y `objeto`.
-- Un `session.yaml` con `condicion` no carga. `modelos.stt` tiene la forma `<backend>-<modelo>`, y fuera de Apple Silicon pasa a `faster-base`.
-- Si la visión cae, no se llama a `ClueLLM` y la pista 2 sale de la regla con `degradado: true`.
-- La consola habilita Vetar cuando hay una pista con `fuente: llm`. Solo se puede corregir el último veredicto, y cada comando de control tiene sus argumentos (están en `docs/lp/fase-6.md`).
-
 **8. Muletilla por latencia (fase 4e).** Si pasan 2 s desde el `mute` sin que el robot empiece a hablar, el `game_manager` envía una muletilla corta de la sección `muletillas` de `config/frases.yaml` (por ejemplo, “mmm, déjame pensar”), sin interrumpir los LEDs de pensando. Se dice una sola vez por turno y se registra un evento `muletilla` con los ms transcurridos. La latencia se reporta frente a 2 s (preferencia de los usuarios, Shiwa et al., 2008) y frente al criterio de 3 s del equipo.
-
-**9. Cambios de la fase 2 (proveedor genai), a pasar a sus secciones.**
-
-- `session.yaml` tiene un modelo por interfaz (`modelos.vision`, `pista1`, `pista2`, `juez`) y `modelos.razonamiento` por interfaz. Valores actuales: visión `gemini-3.8-flash`, juez y pista 2 `gemini-3.5-flash-lite`. La regla “genai falla mientras no esté implementado” pasa a ser “falla si falta un modelo o una credencial”.
-- `juez.llm_timeout_s` vale también para la visión; el plazo lo aplica el cliente, porque la API no acepta plazos menores de 10 s, y los reintentos por 503/504 caben dentro de él.
-- Las credenciales salen de las variables del SDK `google-genai` (versión fija en `veoveo/requirements-genai.txt`), no del cliente de Murillo.
-- El prompt de detección se versiona como `deteccion-v1`. `barrido_zona` lleva `modelo` y `version_prompt`. El `preflight` hace llamadas reales y agrega el campo `pista2`.
-- `vision_node` tiene los parámetros `camera_topic` y `frame_max_edad_s` (2 s).
-- **Riesgo medido:** en el nivel gratuito de AI Studio, la mediana fue de 3,4 a 3,6 s en la pista 2 y de 4,3 a 5,7 s en el juez, con un p95 de hasta 9 s y sin errores 503 ni 504. Con un plazo de 2 s, la mayoría de las llamadas cayeron al respaldo. Además, `gemini-3.8-flash` permite 20 llamadas al día en ese nivel, lo que no alcanza para una sesión. Hay que medir de nuevo en Vertex AI antes de fijar el plazo.
 
 ## Requisitos
 
@@ -172,15 +154,15 @@ Como en Peña, los tópicos llevan JSON dentro de `std_msgs/String`, para iterar
 
 | Nombre | Tipo | De → a | Contenido |
 | --- | --- | --- | --- |
-| `/veoveo/turn` | tópico | `game_manager` → `mic_client` | `{turn_id, seat, hints[]}`: abre un turno de escucha con los nombres del catálogo como pista para el STT. {turn\_id, cerrar: true} cierra un turno abierto (timeout, rendición o salto) y mic\_client debe descartar lo que esté grabando |
+| `/veoveo/turn` | tópico | `game_manager` → `mic_client` | `{turn_id, seat, hints[], sin_registro}`: abre un turno de escucha. El mic\_client no usa `hints[]`: arma su initial\_prompt desde `catalog.yaml` (nombres, sinónimos y frases para rendirse). {turn\_id, cerrar: true} cierra un turno abierto (timeout, rendición o salto) y mic\_client debe descartar lo que esté grabando |
 | `/veoveo/asr` | tópico | `mic_client` → `game_manager` | `{turn_id, seat, text, t_unmute, t_mute, stt_ms}` |
 | /veoveo/mic\_event | tópico | mic\_client → game\_manager | {turn\_id, evento: "unmute" \| "mute"}: avisa que empezó o terminó un intento, antes de transcribir; sin este aviso no se puede medir el límite de 30 s sin unmute |
-| `/veoveo/mic_manual` | tópico | consola del operador → mic\_client | `{turn_id, accion}`: marca el inicio y el fin del intento en modo manual, cuando el micrófono no entrega ceros al silenciarlo |
+| `/veoveo/mic_manual` | tópico | consola del operador → mic\_client | `{turn_id, accion}`: marca el inicio y el fin del intento en modo manual, cuando el micrófono no entrega ceros al silenciarlo. Un `turn_id` nulo se aplica al turno abierto |
 | `/veoveo/detect` | servicio `veoveo_interfaces/Detect` | `game_manager` → `vision_node` | Pide: `zone`, `catalog_ids[]`, `target_id` (vacío = solo detectar). Responde: `ok`, `detections_json`, `clues_json`, `error` |
 | `/veoveo/plan` | tópico | `game_manager` → `behavior_renderer` | Plan JSON en el formato de Peña: `{meta:{plan_id}, actions:[…]}` |
 | `/veoveo/plan_done` | tópico | `behavior_renderer` → `game_manager` | `{plan_id, ok, ms}`: el gestor espera este mensaje antes de pasar de estado |
-| `/veoveo/control` | tópico | consola → `game_manager` | `{cmd, args}`: `pause`, `resume`, `repeat`, `skip`, `end`, `fix_transcript`, `fix_verdict`, `veto_clue`, `no_record`, retirado, start (inicia la sesión desde la consola) |
-| `/veoveo/state` | tópico, QoS *transient local* | `game_manager` → consola | Estado, ronda, condición, pista k, intentos y puesto actual. El objeto elegido solo lo ve la vista del operador |
+| `/veoveo/control` | tópico | consola → `game_manager` | `{cmd, args}`: `pause`, `resume`, `repeat`, `skip`, `end`, `fix_transcript`, `fix_verdict`, `veto_clue`, `no_record`, retirado, start (inicia la sesión desde la consola). Los argumentos de cada comando están en `docs/lp/fase-6.md` |
+| `/veoveo/state` | tópico, QoS *transient local* | `game_manager` → consola | Estado, ronda, modo, pista k, intentos, puesto actual, `sin_registro`, `pistas` (las ya preparadas, con su fuente) y `ultimo_juicio` (el único veredicto que se puede corregir). El objeto elegido solo lo ve la vista del operador |
 | `/veoveo/events` | tópico | todos → `event_logger` | Un evento por mensaje (ver Registro de datos) |
 | /veoveo/plan\_progress | tópico | behavior\_renderer → game\_manager | {plan\_id, evento: "habla\_inicio"}: avisa cuándo empieza a hablar el robot, para medir la latencia |
 
@@ -217,7 +199,7 @@ Si el operador corrige un veredicto, el robot dice “Perdón, me equivoqué” 
 - `say` se envía con `async: false`, para que `plan_done` llegue cuando el robot terminó de hablar.
 - El barrido lo orquesta el nodo: un plan `look_at` por zona y luego `Detect`. La máquina de estados recibe el resultado unido.
 - La sesión arranca con el comando `start` desde la consola. El arranque automático es solo para pruebas.
-- `modelos.provider: genai` falla de forma explícita mientras no esté implementado, para que una sesión nunca use el mock sin darse cuenta.
+- `modelos.provider: genai` falla de forma explícita si falta un modelo o una credencial, para que una sesión nunca use el mock sin darse cuenta.
 
 **Planes.** El gestor arma cada plan con plantillas fijas. Por ejemplo, la Pista 1 genera `[set_leds(blanco), look_at(centro), say("Es de color rojo")]`, y Revelar con acierto genera `[say("¡Sí, era la taza!"), look_at(yaw, pitch), point_at(x, y, z, brazo), set_leds(verde)]`.
 
@@ -245,7 +227,7 @@ Las reacciones del LLM pasan por un filtro: si mencionan un nombre, sinónimo, c
 
 ### `vision_node` (adaptado de `context_node`)
 
-Mantiene en memoria el último frame de `/nao/camera/front/image_raw`, igual que el `_on_image` de Peña, y lo codifica con la misma función `_bgr_to_data_url`. El cliente pasa de OpenAI a Vertex AI, como hizo Murillo.
+Mantiene en memoria el último frame de la cámara (parámetro `camera_topic`, por defecto `/nao/camera/front/image_raw`), igual que el `_on_image` de Peña, y lo codifica a JPEG al detectar. Un frame de más de `frame_max_edad_s` (2 s) no se usa: sería de otra pose de la cabeza. El cliente pasa de OpenAI a Gemini con el SDK `google-genai` (AI Studio o Vertex AI).
 
 - **Detección** (`target_id` vacío). Envía el frame y la lista de objetos del catálogo (id y descripción corta). Pide JSON con `{id, visible, box_2d}` por objeto. Es una pregunta de conjunto cerrado (“¿cuáles de estos ves?”), más confiable que una detección abierta. Guarda el frame de esa zona en memoria hasta que termina la ronda.
 - **Descripción y pista 1** (`target_id` con valor). Sobre el frame de la zona donde se vio el objeto, pide `{rasgos, pista}`: hasta 5 rasgos visibles y una primera pista de máximo 8 palabras. Los rasgos quedan en memoria para generar la pista 2 sin volver a la cámara. Un filtro rechaza la pista si contiene un nombre, un sinónimo o la letra inicial de cualquier objeto del catálogo; en ese caso usa la ficha y lo registra.
@@ -274,12 +256,12 @@ Para que `plan_done` sea fiable, `say` debe bloquear hasta terminar de hablar. H
 Es un proceso de Python en el Mac. Se conecta a `rosbridge` con `roslibpy` y carga el modelo de Whisper una sola vez al arrancar. Lee el micrófono de mano con `sounddevice`.
 
 1. Al llegar `/veoveo/turn`, abre el turno.
-2. Detecta el unmute y el mute del micrófono, graba lo que hay entre ambos y lo transcribe con Whisper en el Mac, en español y con todos los nombres del catálogo (también práctica y reserva) como initial\_prompt para sesgar el vocabulario. El audio no sale del Mac.
+2. Detecta el unmute y el mute del micrófono, graba lo que hay entre ambos y lo transcribe con Whisper en el Mac, en español y con los nombres, sinónimos y frases para rendirse de `catalog.yaml` (también práctica y reserva) como initial\_prompt para sesgar el vocabulario. Si Whisper falla, publica un texto vacío para no colgar el turno. El audio no sale del Mac.
 3. Publica `/veoveo/asr` y cierra el turno.
 
 **Detección del mute.** Dos modos, configurables:
 
-- **Por ceros digitales (por defecto):** el micrófono silenciado entrega ceros exactos y uno activo siempre trae ruido del salón. El unmute y el mute se deciden con rachas de 60 y 200 ms.
+- **Por ceros digitales (por defecto):** el micrófono silenciado entrega ceros exactos y uno activo siempre trae ruido del salón. El unmute y el mute se deciden con rachas de 60 y 200 ms. `--umbral-ceros` (por defecto 0) fija la amplitud máxima que cuenta como cero.
 - **Manual:** si el micrófono no entrega ceros, la consola del operador tiene los botones “Empieza a hablar” y “Terminó”, que publican en `/veoveo/mic_manual`.
 
 Cada turno admite un solo intento, de máximo 15 s. Si el turno se cierra mientras el estudiante habla o mientras se transcribe, el mic\_client descarta todo y no publica nada.
@@ -289,7 +271,7 @@ Cada turno admite un solo intento, de máximo 15 s. Si el turno se cierra mientr
 Es una página estática con `roslibjs` contra `ws://<host>:9090`, igual que el Web Remote Controller de SinfonIA. Tiene dos vistas:
 
 - **Tallerista:** Pausar/Reanudar, Repetir última frase, Saltar ronda y Terminar.
-- **Operador:** estado completo con el objeto elegido, última transcripción editable, Corregir veredicto, Vetar pista (solo en condición LLM) y la lista de puestos con su marca de “sin registro”.
+- **Operador:** estado completo con el objeto elegido, última transcripción editable, Corregir veredicto (solo el último), Vetar pista (habilitado cuando hay una pista con `fuente: llm`) y la lista de puestos con su marca de “sin registro”.
 
 ### `event_logger` (nuevo)
 
@@ -365,19 +347,30 @@ limites:
   pausa_coro_s: 2
 modelos:
   provider: mock            # mock (sin red) | genai (AI Studio en desarrollo, Vertex AI en sesión)
-  vision: gemini-flash      # nombre exacto según lo disponible en Vertex AI
-  juez: gemini-flash
-  stt: mlx-small            # mlx-small en el Mac, faster-base en Ubuntu; se revisa con voces reales
+  # Un modelo por interfaz; nombres exactos según lo disponible en AI Studio o Vertex AI.
+  vision: gemini-3.8-flash        # detección en el barrido (con imagen)
+  pista1: gemini-3.8-flash        # descripción y pista 1 (con imagen)
+  pista2: gemini-3.5-flash-lite   # ClueLLM, sin imagen
+  juez: gemini-3.5-flash-lite     # veredicto y reacción
+  razonamiento:             # thinking_level por interfaz (minimal | low | medium | high)
+    vision: low             # gemini-3.8-flash no acepta minimal
+    pista1: low
+    pista2: minimal
+    juez: minimal
+  stt: mlx-small            # <backend>-<modelo>; fuera de Apple Silicon, mlx pasa a faster-base
 juez:
   similitud_umbral: 0.8     # Levenshtein normalizado; valor inicial, se calibra en el piloto
   llm_timeout_s: 2          # sin respuesta: veredicto determinista marcado para revisión
 ```
 
+- Un `session.yaml` con la clave `condicion` no carga: el estudio tiene un solo sistema y la clave es `modo`.
+- `juez.llm_timeout_s` vale para cada llamada a Gemini: visión, pista 1, pista 2 y juez. El plazo lo aplica el cliente, porque la API no acepta plazos menores de 10 s. Los reintentos por 503 o 504 caben dentro de ese plazo; si no alcanza, se usa el respaldo con `degradado: true`.
+
 Junto a estos tres archivos: `config/frases.yaml` (sección `guion`, con una frase fija por momento, y sección `banco`, con varias frases por momento para el respaldo cuando el LLM falla), `config/prompts/*.yaml` (cada prompt con una versión que se registra en cada llamada) y el parámetro `semilla_frases` del nodo `game_manager`, que queda registrado en el evento `preflight`.
 
 ### Prompts
 
-**Detección** (`vision_node`):
+**Detección** (`vision_node`, versión `deteccion-v1`):
 
 > Eres el sistema de visión de un robot. En la imagen puede haber algunos de estos objetos: {lista de id y descripcion\_vision}. Para cada uno responde si es visible y, si lo es, su caja como box\_2d \[ymin, xmin, ymax, xmax\] normalizada a 0–1000. Responde solo JSON: \[{"id": …, "visible": true|false, "box\_2d": \[…\]}\]. No describas personas.
 
@@ -401,14 +394,14 @@ Cada evento es una línea JSON con campos comunes: `ts` (marca de tiempo ISO con
 
 | `tipo` | Campos propios | Variable que alimenta |
 | --- | --- | --- |
-| `barrido_zona` | `zona`, `detectados[]`, `ms_vision` | Desempeño de la visión |
+| `barrido_zona` | `zona`, `detectados[]`, `ms_vision`, `modelo`, `version_prompt` | Desempeño de la visión |
 | `eleccion` | `objeto`, `zona`, `visibles[]` | Control del sorteo |
 | `pista_generada` | `k`, `fuente` (`ficha`, `regla` o `llm`), `texto`, `intentos_previos`, `filtrada`, `ms`, `degradado`. Las de `llm` llevan además `modelo` y `version_prompt` (la pista 2 también `respuesta_cruda` y `error`); las de `regla`, `atributo` y `descartados`. | Pistas generadas filtradas y latencia de la pista 2 (PI1) |
 | `pista_dicha` | `k`, `texto` | Pistas usadas; inicio del tiempo hasta adivinar |
 | `pista_vetada` | `k`, `texto_original` | Pistas generadas vetadas |
 | `turno` | `seat`, `turn_id`, `sin_registro` | Orden de la lista de rotación |
 | `intento` | `seat`, `texto`, `t_unmute`, `t_mute`, `stt_ms` | Intentos hasta adivinar |
-| `veredicto` | `resultado`, `metodo` (`exacto`, `similitud`, `llm`, `operador`, `comando`, `timeout`), `ms_juez` | Intentos; fallos del juez |
+| `veredicto` | `resultado`, `metodo` (`exacto`, `similitud`, `llm`, `operador`, `comando`, `timeout`), `ms_juez`, `turn_id`, `objeto` | Intentos; fallos del juez |
 | `transcripcion_corregida` | `antes`, `despues` | Errores de STT |
 | `revelar` | `acierto`, `motivo` (`acierto`, `9_fallos`, `rendicion`, `tiempo`), `intentos`, `pistas`, `ms_desde_pista1` | PI3: intentos, pistas y tiempo |
 | `latencia` | turn\_id, plan\_id, ms\_mute\_a\_respuesta, `ms_mute_a_voz`. La emite el game\_manager con un solo reloj, el del contenedor: desde que llega el mic\_event mute hasta que el renderer reporta que el robot empezó a hablar | RNF1 |
@@ -418,7 +411,7 @@ Cada evento es una línea JSON con campos comunes: `ts` (marca de tiempo ISO con
 | juez\_llm | modelo, version\_prompt, respuesta\_cruda, ms, ambiguo, veredicto\_determinista, acuerdo | Reproducibilidad; acuerdo entre el LLM y el juez determinista |
 | reaccion | texto, fuente (llm, banco, guion o regla), filtrada; las de regla llevan además atributo y sin\_registro (texto: null si el puesto es sin registro) | Variedad y calidad de las reacciones del robot |
 | fin\_sesion | (solo los campos comunes) | Duración de la sesión; cierre limpio del registro |
-| preflight | provider, resultado (ok, fallo u omitido), semilla\_frases, juez\_llm {ok, detalle}, vision {ok, detalle} | Estado de la conexión al iniciar; contexto para interpretar rondas degradadas |
+| preflight | provider, resultado (ok, fallo u omitido), semilla\_frases, juez\_llm {ok, detalle}, pista2 {ok, detalle}, vision {ok, detalle}. Con provider genai, cada servicio hace una llamada real mínima con su modelo | Estado de la conexión al iniciar; contexto para interpretar rondas degradadas |
 
 En los turnos de puestos marcados como sin registro, el evento `intento` se guarda sin `texto` y sin audio. Se conserva solo el resultado, para no romper la secuencia de la ronda.
 
@@ -432,6 +425,7 @@ Todo evento producido en modo degradado lleva `degradado: true`, y los veredicto
 
 * `ClueLLM`, la interfaz que genera la pista 2, usa el mismo límite `juez.llm_timeout_s` que el juez.
 * Si la pista 2 del LLM no responde, sale de la regla del guion (`fuente: regla`) y queda `degradado: true`. Si sale filtrada o vetada, también sale de la regla, pero sin `degradado`.
+* Si la visión cayó (no hay descripción del objeto), no se llama a `ClueLLM`: la pista 2 sale directo de la regla con `degradado: true`.
 * `clues_json` lleva `modelo` y `version_prompt` en cada pista.
 
 ## Riesgos, decisiones abiertas y plan
@@ -448,13 +442,15 @@ Todo evento producido en modo degradado lleva `degradado: true`, y los veredicto
 | Red del colegio | Visión, juez y reacciones en modo degradado | Verificar la conexión antes de iniciar; datos móviles como respaldo; modo degradado (juez determinista, banco de frases, pistas del catálogo) con alerta al operador y rondas marcadas |
 | Imagen `amd64` bajo Rosetta en el Mac | Nodos más lentos | Los nodos son livianos y el trabajo pesado está en la nube; medirlo en la fase 4 |
 | Una pista generada es falsa o regala la respuesta | Confunde a la clase o acaba la ronda sin reto | Filtro de nombres, sinónimos y letra inicial; veto del operador; respaldo con la ficha o la regla del guion; registro de cada pista para analizarla después |
+| Latencia de Gemini en AI Studio (medida en la fase 2, nivel gratuito): mediana de 3,4 a 3,6 s en la pista 2 y de 4,3 a 5,7 s en el juez, p95 de hasta 9 s, sin errores 503 ni 504 | Con un plazo de 2 s, la mayoría de las llamadas caen al respaldo | Medir de nuevo en Vertex AI antes de fijar `juez.llm_timeout_s`. `make probar-gemini` separa la cuota (429) y la saturación (503/504) de la lentitud del modelo |
+| Cuota del nivel gratuito de AI Studio: `gemini-3.8-flash` permite 20 llamadas al día | No alcanza para la visión de una sesión | Sesiones por Vertex AI |
 | Con Gemini real, el límite de 2 s para la pista 2 se queda corto | La pista 2 cae a la regla del guion y la ronda queda degradada | Medir la latencia real en el piloto y ajustar juez.llm\_timeout\_s; la ronda queda marcada degradado: true |
 
 ### Decisiones abiertas
 
 - [ ] **STT:** decidido: Whisper local en el Mac, como en Peña. Por defecto, mlx-small en el Mac (mediana de 101 ms y 85 % de objetos reconocidos, con voz sintética) y faster-base en el portátil Ubuntu; faster-small (\~1 s) no cabe en RNF1. Es provisional: falta repetir la medición con voces reales. Hay que ajustar la propuesta a CREA, que decía STT en la nube.
 - [ ] **Micrófono:** modelo concreto. El mic\_client ya soporta los dos casos (ceros digitales o modo manual), así que la compra no bloquea el código.
-- [ ] **Modelo de Gemini:** versión Flash disponible en el proyecto de Vertex AI del laboratorio y su costo por sesión. Mientras no haya acceso a Vertex, se desarrolla con el proveedor mock.
+- [ ] **Modelo de Gemini:** versión Flash disponible en el proyecto de Vertex AI del laboratorio, su costo por sesión y su latencia. Hoy: visión y pista 1 con `gemini-3.8-flash`; juez y pista 2 con `gemini-3.5-flash-lite`, que en AI Studio respondieron bien. Mientras no haya acceso a Vertex, se desarrolla con AI Studio o el proveedor mock.
 - [ ] **Equipo de la sesión:** el Mac con Docker o el portátil Ubuntu del laboratorio, que corre ROS 2 sin Docker.
 - [ ] **Repositorio:** decidido: paquetes nuevos `veoveo` y `veoveo_interfaces` en `ros2_naoqi_ws/src/veoveo/`, con git propio. El `behavior_renderer` de Peña se copia con una nota de origen, porque hay que modificarlo; no se hace fork.
 

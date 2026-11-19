@@ -1,0 +1,23 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, user-scalable=no">
+  <meta name="theme-color" content="#14213d">
+  <title>Micrófono Veo veo</title>
+  <link rel="stylesheet" href="mic.css">
+</head>
+<body data-estado="espera">
+  <main>
+    <h1 id="titulo">Conectando…</h1>
+    <p id="detalle"></p>
+    <button id="activar" type="button" class="activar">Activar micrófono</button>
+    <button id="hablar" type="button" class="hablar" hidden disabled
+            aria-label="Mantén presionado para hablar">
+      <span>Mantén presionado<br>para hablar</span>
+    </button>
+  </main>
+  <script src="mic-logica.js"></script>
+  <script src="mic.js"></script>
+</body>
+</html>

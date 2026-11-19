@@ -1,43 +1,52 @@
 #!/usr/bin/env python3
-"""Prueba de cierre de la fase 5, sin robot: el mic_client real contra el juego.
+"""Prueba de cierre de la fase 5 (5b), sin robot: la app del micrófono contra el juego.
 
     make cierre-fase5
 
 1. Lanza en el contenedor el juego sin robot con rosbridge (bridge:=true), con una
    sesión de prueba en modo llm (con el proveedor mock): práctica y una ronda.
-2. Corre en el Mac el mic_client de verdad: detector de ceros, Whisper (faster-whisper)
-   y rosbridge. Solo la fuente de audio es simulada: un micrófono que, silenciado,
-   entrega ceros, y que "habla" frases inventadas sintetizadas con `say`.
-3. Hace de operador por /veoveo/control y de estudiante: cuando se abre un turno,
-   activa el micrófono y dice una frase.
+2. Corre en el Mac el mic_client de verdad en modo web: Whisper (faster-whisper),
+   rosbridge y el servidor HTTPS con un certificado local creado para la prueba.
+3. Abre la app del micrófono (mic.html) en Chrome sin ventana, por HTTPS, con
+   scripts/navegador_mic.mjs: la página real, con un micrófono falso que reproduce
+   frases inventadas sintetizadas con `say`. Un estudiante mantiene presionado el
+   botón mientras habla y lo suelta.
+4. Hace de operador por /veoveo/control.
 
 Guion:
-  0  práctica: "creo que es la <objeto>" → acierto, transcrito por Whisper
-  1  un fallo con otro objeto; luego un estudiante habla y el operador salta la ronda
-     mientras graba: el mic_client no debe publicar ni el mute ni el asr de ese turno
+  0  práctica: el puesto ve "Puesto N: ¡tu turno!", presiona, dice "creo que es la
+     <objeto>" y suelta → acierto, transcrito por Whisper
+  1  un fallo con otro objeto; luego un estudiante presiona y habla y el operador salta
+     la ronda mientras el botón sigue abajo: al soltar, el mic_client no debe publicar
+     ni el mute ni el asr de ese turno
 
 Verifica en el JSONL del event_logger los intentos (texto, t_unmute < t_mute,
 stt_ms), los veredictos, una latencia por intento y que el turno cerrado no dejó
-intento. La latencia de mute a voz con el robot y el micrófono reales queda para el
-salón (RNF1).
+intento; y en la página, que es un contexto seguro (HTTPS) y lo que muestra en cada
+paso. La prueba con un celular real en la red del router queda para el salón.
 """
 
 import argparse
+import base64
+import io
 import json
 import shlex
+import shutil
 import subprocess
 import sys
 import threading
 import time
+import wave
 from pathlib import Path
 
 RAIZ = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(RAIZ / 'host' / 'mic_client'))
 
-from mic_client.cliente import MicClient, Rosbridge  # noqa: E402
-from mic_client.detector import DetectorCeros  # noqa: E402
-from mic_client.fuentes import FuenteSimulada, sintetizar  # noqa: E402
+from mic_client.certificado import crear as crear_certificado  # noqa: E402
+from mic_client.cliente import CONSOLA, MicClient, Rosbridge  # noqa: E402
+from mic_client.fuentes import TASA, sintetizar  # noqa: E402
 from mic_client.stt import cargar_catalogo, crear, prompt_catalogo  # noqa: E402
+from mic_client.web import ServidorMic  # noqa: E402
 
 CONTENEDOR = 'veoveo-cierre-fase5'
 SESION = 'cierre-fase5'
@@ -55,6 +64,57 @@ def hasta(pred, s, que):
             return v
         time.sleep(0.05)
     raise AssertionError(f'timeout ({s} s) esperando {que}')
+
+
+def wav_b64(audio) -> str:
+    """int16 a 16 kHz → WAV en base64, para el micrófono falso de la página."""
+    b = io.BytesIO()
+    with wave.open(b, 'wb') as w:
+        w.setnchannels(1)
+        w.setsampwidth(2)
+        w.setframerate(TASA)
+        w.writeframes(audio.astype('<i2').tobytes())
+    return base64.b64encode(b.getvalue()).decode()
+
+
+class Estudiante:
+    """Chrome sin ventana con la app del micrófono (scripts/navegador_mic.mjs)."""
+
+    def __init__(self, url: str, log):
+        self.p = subprocess.Popen(['node', str(RAIZ / 'scripts' / 'navegador_mic.mjs'),
+                                   '--url', url], cwd=RAIZ, text=True, stdin=subprocess.PIPE,
+                                  stdout=subprocess.PIPE, stderr=log)
+        self.titulos = []
+        self.recibir()                       # {"listo": true}
+
+    def enviar(self, **orden):
+        self.p.stdin.write(json.dumps(orden) + '\n')
+        self.p.stdin.flush()
+
+    def recibir(self) -> dict:
+        linea = self.p.stdout.readline()
+        if not linea:
+            raise AssertionError('el navegador se cerró')
+        r = json.loads(linea)
+        if r.get('ok') is False:
+            raise AssertionError(f'navegador: {r.get("error")}')
+        if r.get('titulo'):
+            self.titulos.append(r['titulo'])
+        return r
+
+    def ordenar(self, **orden) -> dict:
+        self.enviar(**orden)
+        return self.recibir()
+
+    def esperar(self, titulo: str, ms: int = 15000) -> dict:
+        return self.ordenar(cmd='esperar', titulo=titulo, ms=ms)
+
+    def cerrar(self):
+        try:
+            self.enviar(cmd='salir')
+            self.p.wait(timeout=10)
+        except Exception:  # noqa: BLE001
+            self.p.kill()
 
 
 def session_de_prueba() -> str:
@@ -106,7 +166,8 @@ def verificar(eventos, marcas) -> list:
 
     de = lambda tipo, f=lambda e: True: [e for e in eventos if e['tipo'] == tipo and f(e)]  # noqa: E731
     intentos = de('intento')
-    check(len(intentos) == 2, f'se esperaban 2 intentos, hay {len(intentos)}')
+    esperados = marcas.get('intentos_practica', 1) + 1
+    check(len(intentos) == esperados, f'se esperaban {esperados} intentos, hay {len(intentos)}')
     for it in intentos:
         check(it.get('texto'), f'intento sin texto: {it}')
         check(it.get('t_unmute') and it.get('t_mute') and it['t_unmute'] < it['t_mute'],
@@ -116,7 +177,7 @@ def verificar(eventos, marcas) -> list:
         check(len(lat) == 1 and lat[0].get('ms_mute_a_respuesta') is not None,
               f'latencia del turno {it["turn_id"]}: {lat}')
     ver0 = de('veredicto', lambda e: e['ronda'] == 0)
-    check(ver0 and ver0[0]['resultado'] == 'acierto',
+    check(ver0 and ver0[-1]['resultado'] == 'acierto',
           f'la práctica no se acertó por voz: {ver0} (intentos: {[i.get("texto") for i in intentos]})')
     ver1 = de('veredicto', lambda e: e['ronda'] == 1)
     check(ver1 and ver1[0]['resultado'] == 'fallo', f'el fallo de la ronda 1 no quedó: {ver1}')
@@ -124,6 +185,12 @@ def verificar(eventos, marcas) -> list:
           'el turno cerrado dejó un intento')
     check(len(de('ronda_saltada', lambda e: e['ronda'] == 1)) == 1, 'falta ronda_saltada')
     check(len(de('fin_sesion')) == 1, 'falta fin_sesion')
+    # La página: contexto seguro y lo que vio el estudiante en cada paso.
+    check(marcas.get('seguro') is True, 'la página no es un contexto seguro (HTTPS)')
+    check(f'Puesto {marcas.get("seat0")}: ¡tu turno!' in marcas.get('titulos', []),
+          f'la página no mostró el puesto de la práctica: {marcas.get("titulos")}')
+    check('Escuchando…' in marcas.get('titulos', []),
+          f'la página no mostró "Escuchando…": {marcas.get("titulos")}')
     return fallos
 # [/lp]
 
@@ -139,7 +206,7 @@ def main(argv=None):
 
     DIR_LOGS.mkdir(parents=True, exist_ok=True)
     for f in DIR_LOGS.iterdir():
-        f.unlink()
+        shutil.rmtree(f) if f.is_dir() else f.unlink()
     (DIR_LOGS / 'session.yaml').write_text(session_de_prueba(), encoding='utf-8')
     subprocess.run(['docker', 'rm', '-f', CONTENEDOR], capture_output=True)
     lanzar = ('source /opt/ros/jazzy/setup.bash && source install/setup.bash && '
@@ -152,43 +219,73 @@ def main(argv=None):
 
     t0 = time.monotonic()
     fallos, marcas = [], {}
-    cliente = None
+    cliente = servidor = estudiante = None
     try:
         print(f'Cargando Whisper ({a.backend}, {a.modelo}) y sintetizando frases…', flush=True)
         transcriptor = crear(a.backend, a.modelo)
         prompt = prompt_catalogo(cargar_catalogo(RAIZ / 'veoveo' / 'config' / 'catalog.yaml'))
-        larga = sintetizar(LARGA)
+        larga = wav_b64(sintetizar(LARGA))
+        cert, clave = crear_certificado(DIR_LOGS / 'certs', ['127.0.0.1'], usar_mkcert=False)
 
         url = f'ws://localhost:{a.port}'
         transporte = Rosbridge(url, timeout=120)      # roslibpy reintenta hasta conectar
         arnes = Arnes(transporte)
-        fuente = FuenteSimulada()
-        cliente = MicClient(transporte, fuente, DetectorCeros(), transcriptor, prompt)
+        cliente = MicClient(transporte, None, None, transcriptor, prompt, web=True)
         cliente.iniciar()
+        servidor = ServidorMic(cliente, CONSOLA, cert, clave, host='127.0.0.1', puerto=0)
+        servidor.iniciar()
+        estudiante = Estudiante(f'https://localhost:{servidor.puerto}/mic.html',
+                                open(DIR_LOGS / 'navegador.log', 'w'))
+        marcas['seguro'] = estudiante.ordenar(cmd='activar')['seguro']
         arnes.estado('inicio', 60)
+        estudiante.esperar('Espera tu turno')
         time.sleep(1.0)                       # el logger ya está suscrito
         arnes.control('start')
 
-        # 0: práctica, acierto por voz.
+        # [lp:cierre5-estudiante]
+        # 0: práctica, acierto por voz desde la app. Whisper puede entender mal una palabra
+        # corta dicha por una voz sintética ("oca" por "olla"): el puesto siguiente repite,
+        # hasta 3 veces.
         arnes.turno(60)
+        marcas['seat0'] = arnes.state['seat']
         nombre = arnes.state['objeto'].replace('_', ' ')
-        fuente.decir(sintetizar(f'creo que es la {nombre}'))
+        marcas['intentos_practica'] = 0
+        while marcas['intentos_practica'] < 3:
+            estudiante.esperar(f'Puesto {arnes.state["seat"]}')
+            estudiante.ordenar(cmd='presionar')
+            estudiante.esperar('Escuchando')
+            estudiante.ordenar(cmd='decir', wav=wav_b64(sintetizar(f'creo que es la {nombre}')))
+            estudiante.ordenar(cmd='soltar')
+            marcas['intentos_practica'] += 1
+            hasta(lambda: arnes.state.get('estado') in ('revelar', 'retiro')
+                  or arnes.state.get('turn_id') != arnes.ultimo_turno, 30, 'el juicio de la práctica')
+            if arnes.state.get('estado') in ('revelar', 'retiro'):
+                break
+            arnes.turno()
         arnes.estado('retiro', 30)
         arnes.control('retirado')
+        # [/lp]
 
-        # 1: un fallo y un turno cerrado mientras graba.
+        # 1: un fallo y un turno cerrado mientras el botón sigue presionado.
         arnes.turno()
+        estudiante.esperar(f'Puesto {arnes.state["seat"]}')
         objeto = arnes.state['objeto'].replace('_', ' ')
-        fuente.decir(sintetizar(next(f for f in FALLIDOS if objeto not in f)))
+        estudiante.ordenar(cmd='presionar')
+        estudiante.ordenar(cmd='decir', wav=wav_b64(sintetizar(next(f for f in FALLIDOS
+                                                                     if objeto not in f))))
+        estudiante.ordenar(cmd='soltar')
         turno = arnes.turno()
         marcas['cerrado'] = turno
-        fuente.decir(larga)
+        estudiante.esperar(f'Puesto {arnes.state["seat"]}')
+        estudiante.ordenar(cmd='presionar')
+        estudiante.enviar(cmd='decir', wav=larga)       # no espera: el operador salta mientras habla
         hasta(lambda: any(m == {'turn_id': turno, 'evento': 'unmute'} for m in arnes.mic), 10,
               'el unmute del turno que se va a cerrar')
-        time.sleep(0.8)                       # está hablando
+        time.sleep(0.8)                       # está hablando, con el botón abajo
         arnes.control('skip')
         arnes.estado('retiro', 15)
-        hasta(lambda: not fuente.hablando.is_set(), 15, 'que termine la frase larga')
+        estudiante.recibir()                  # terminó la frase larga
+        estudiante.ordenar(cmd='soltar')
         time.sleep(2.0)                       # tiempo de sobra para un mute o un asr indebidos
         if any(m.get('turn_id') == turno and m.get('evento') == 'mute' for m in arnes.mic):
             fallos.append('el mic_client publicó el mute de un turno cerrado')
@@ -196,6 +293,7 @@ def main(argv=None):
             fallos.append('el mic_client publicó el asr de un turno cerrado')
         arnes.control('retirado')
         arnes.estado('fin_sesion', 15)
+        marcas['titulos'] = list(estudiante.titulos)
 
         archivo = DIR_LOGS / f'{SESION}.jsonl'
         hasta(lambda: archivo.exists() and '"fin_sesion"' in archivo.read_text(encoding='utf-8'),
@@ -209,6 +307,10 @@ def main(argv=None):
     except Exception as e:  # noqa: BLE001
         fallos.append(f'{type(e).__name__}: {e}')
     finally:
+        if estudiante:
+            estudiante.cerrar()
+        if servidor:
+            servidor.detener()
         if cliente:
             cliente.detener()
         subprocess.run(['docker', 'stop', '-t', '5', CONTENEDOR], capture_output=True)

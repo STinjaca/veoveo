@@ -2,7 +2,7 @@
 
 ## Qué es
 
-Veo veo es un juego para un salón de clase con el robot humanoide NAO V6 (Orion). El robot mira el salón, elige un objeto de un catálogo de diez y da hasta tres pistas. Los estudiantes adivinan por turnos con un micrófono de mano y el robot juzga cada intento.
+Veo veo es un juego para un salón de clase con el robot humanoide NAO V6 (Orion). El robot mira el salón, elige un objeto de un catálogo de diez y da hasta tres pistas. Los estudiantes adivinan por turnos, hablando por una app de micrófono en un celular que rota entre los puestos, y el robot juzga cada intento.
 
 El sistema sirve a un estudio de factibilidad y descriptivo con un solo sistema, el del LLM, sin condición de comparación: si el juego aguanta un salón real, cómo lo percibe la clase y qué falla. Cada curso juega una ronda de práctica y 8 rondas.
 
@@ -23,7 +23,7 @@ El sistema se monta sobre un stack que ya funciona en el laboratorio: Mac, Docke
 
 | Componente | Dónde corre | Responsabilidad |
 |---|---|---|
-| `mic_client` | Mac | Graba entre unmute y mute, pasa la voz a texto (STT, *speech-to-text*) con Whisper local y publica el texto |
+| `mic_client` | Mac | Sirve la app del micrófono por HTTPS, recibe el audio de cada intento (o lo graba de un micrófono físico, como respaldo), pasa la voz a texto (STT, *speech-to-text*) con Whisper local y publica el texto |
 | Consola web | Mac (navegador) | Vistas del tallerista (pausar, repetir, saltar) y del operador (corregir) |
 | `rosbridge_server` | Docker | Puente WebSocket entre el host y ROS 2 |
 | `game_manager` | Docker | Máquina de estados, catálogo, turnos, modo, juez y temporizadores |
@@ -99,6 +99,7 @@ El LLM del juez responde con el objeto nombrado (un id del catálogo o nada), si
 | 4d | Un solo sistema: modo llm o guion por sesión | No |
 | 4e | Juez híbrido, puestos sin registro, filtro de tono, postura, temperatura y muletilla | No (temperatura real en Orion) |
 | 5 | `mic_client` y Whisper | No (micrófono real al final) |
+| 5b | App del micrófono en el celular, por HTTPS | No (celular real al final) |
 | 6 | Consola y rosbridge | No |
 | 7 | `event_logger` y piloto | El piloto, sí |
 
@@ -111,6 +112,7 @@ Sin acceso al robot ni a Vertex AI, primero se avanzan las fases que no los nece
 | ADC (*Application Default Credentials*) | Mecanismo de Google Cloud para encontrar las credenciales de un programa sin ponerlas en el código: un archivo JSON indicado por `GOOGLE_APPLICATION_CREDENTIALS` o el que deja `gcloud auth application-default login` |
 | AI Studio | Servicio de Google para usar Gemini con una API key. veoveo lo usa solo en desarrollo, con imágenes de prueba |
 | *Append* | Modo de apertura de un archivo que escribe al final sin borrar lo que ya tenía |
+| AudioWorklet | Código de audio que el navegador corre en un hilo propio. La app del micrófono lo usa para copiar el audio mientras el botón está presionado |
 | CDN (*content delivery network*) | Red de servidores que entrega archivos estáticos como bibliotecas de JavaScript. La consola no la usa: roslibjs va en el repo |
 | Ceros digitales | Lo que entrega un micrófono silenciado por hardware: muestras exactamente en cero. Un micrófono activo siempre tiene algo de ruido, así que los ceros marcan el mute sin umbral de voz |
 | ClueLLM | Interfaz que genera la pista 2 con un LLM, solo con texto: rasgos del objeto, pista 1 e intentos fallidos |
@@ -128,6 +130,7 @@ Sin acceso al robot ni a Vertex AI, primero se avanzan las fases que no los nece
 | Gemini | Familia de modelos de Google. veoveo la usa para la visión, el juez y las pistas |
 | Guion inteligente | Módulo determinista sobre el catálogo: pista 2 por regla (el respaldo en modo llm) y, en modo guion, plantilla de reacción con lo que comparten el objeto nombrado y el escondido |
 | Juez híbrido | La comparación local decide si encuentra un solo candidato; si no, decide el LLM. El veredicto registra `via: local` o `via: llm` |
+| HTTPS / TLS (*Transport Layer Security*) | HTTP cifrado. El navegador solo da el micrófono a páginas servidas por HTTPS; la app usa un certificado local |
 | Hilo (*thread*) | Ejecución en paralelo dentro de un mismo proceso. El juez llama al LLM en un hilo para cumplir su plazo |
 | HTTP (*Hypertext Transfer Protocol*) | Protocolo de la web. `make consola` sirve la consola por HTTP para abrirla desde otro dispositivo |
 | *initial_prompt* | Texto que se le da a Whisper antes del audio para sesgar su vocabulario; en veoveo, los nombres y sinónimos del catálogo |
@@ -135,6 +138,7 @@ Sin acceso al robot ni a Vertex AI, primero se avanzan las fases que no los nece
 | JSONL (*JSON Lines*) | Un objeto JSON por línea. Es el formato del registro de eventos |
 | LED | Diodo emisor de luz; aquí, los ojos del robot |
 | LLM (*large language model*) | Modelo de lenguaje grande. En veoveo es el juez de los intentos, restringido a los ids del catálogo, y genera las reacciones del robot |
+| mkcert | Herramienta que crea una autoridad de certificación local y certificados firmados por ella. Si su CA se instala en el celular, la app abre sin advertencias |
 | Mock | Implementación falsa de un proveedor, para trabajar sin cámara, sin red o sin robot |
 | Modo | `modo` de `session.yaml`: `llm` es el sistema del estudio; `guion`, solo para desarrollo sin red, hace que el guion inteligente genere todas las frases |
 | Modo degradado | Lo que pasa cuando la red falla: decide el juez determinista, las frases salen del banco, la pista 2 sale de la regla del guion y la visión se reemplaza por la calibración. Los eventos llevan `degradado: true` |
@@ -151,12 +155,13 @@ Sin acceso al robot ni a Vertex AI, primero se avanzan las fases que no los nece
 | rosbridge | Puente WebSocket entre ROS 2 y programas fuera de ROS, como la consola web y el `mic_client` |
 | roslibjs | Biblioteca de JavaScript que habla con rosbridge desde el navegador: suscribirse, publicar y llamar servicios |
 | roslibpy | Biblioteca de Python que habla con rosbridge: la usa el `mic_client` para recibir turnos y publicar intentos |
+| SSE (*Server-Sent Events*) | Conexión HTTP que el servidor mantiene abierta para mandar mensajes a la página. El `mic_client` la usa para avisar a la app de cada turno |
 | SDK (*software development kit*) | Biblioteca oficial para usar un servicio desde un programa; aquí `google-genai` |
 | Semilla | Número que fija una secuencia de elecciones al azar, para poder repetirla. Se registra en los eventos |
 | STT (*speech-to-text*) | Paso de voz a texto. En veoveo lo hace Whisper, localmente en el Mac |
 | *Thinking level* | Nivel de razonamiento interno de los modelos Gemini 3 (`minimal`, `low`, …). Más razonamiento suma latencia. En `session.yaml` es `modelos.razonamiento` |
 | Tiempo activo | Tiempo de reloj menos las pausas. Con él se miden los 3,5 min de la ronda y los 30 s sin unmute |
-| Unmute / mute | Activar y silenciar el micrófono de mano; marcan el inicio y el fin de un intento |
+| Unmute / mute | El inicio y el fin de un intento: presionar y soltar el botón de la app (o activar y silenciar un micrófono físico) |
 | UTF-8 | Codificación de texto que admite tildes, eñes y signos como ¿ y ¡ |
 | Vertex AI | Plataforma de Google Cloud para usar Gemini con el proyecto del laboratorio y credenciales ADC. Es el backend de las sesiones |
 | WER (*word error rate*) | Tasa de error de palabra de una transcripción: sustituciones, inserciones y borrados sobre las palabras dichas |
