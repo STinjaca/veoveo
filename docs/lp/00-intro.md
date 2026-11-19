@@ -94,8 +94,10 @@ El LLM del juez responde con el objeto nombrado (un id del catálogo o nada), si
 | 2 | `vision_node` y proveedor `genai` (Gemini) | Sí (con mock antes) |
 | 3 | Renderer: `look_at`, `wait`, `plan_done` | Sí (con mock antes) |
 | 4 | `game_manager` | No |
-| 4b | Juez LLM-first, resiliencia y expresividad | No |
+| 4b | Juez con LLM, resiliencia y expresividad | No |
 | 4c | Guion inteligente y pistas del LLM: modo por sesión, pistas, respaldo y latencia | No |
+| 4d | Un solo sistema: modo llm o guion por sesión | No |
+| 4e | Juez híbrido, puestos sin registro, filtro de tono, postura, temperatura y muletilla | No (temperatura real en Orion) |
 | 5 | `mic_client` y Whisper | No (micrófono real al final) |
 | 6 | Consola y rosbridge | No |
 | 7 | `event_logger` y piloto | El piloto, sí |
@@ -113,9 +115,10 @@ Sin acceso al robot ni a Vertex AI, primero se avanzan las fases que no los nece
 | Ceros digitales | Lo que entrega un micrófono silenciado por hardware: muestras exactamente en cero. Un micrófono activo siempre tiene algo de ruido, así que los ceros marcan el mute sin umbral de voz |
 | ClueLLM | Interfaz que genera la pista 2 con un LLM, solo con texto: rasgos del objeto, pista 1 e intentos fallidos |
 | colcon | Herramienta que compila y prueba los paquetes de un workspace ROS 2 |
+| Comparación local | La parte del juez que corre sin red: comandos, coincidencia exacta y similitud contra nombres y sinónimos del catálogo |
 | Curso | Grupo de estudiantes que juega una sesión. Se registra con un código, nunca con nombres |
 | DDS (*Data Distribution Service*) | Middleware de publicación y suscripción sobre el que corre ROS 2. Los nodos se descubren dentro del mismo `ROS_DOMAIN_ID` |
-| Determinista (juez) | El juez sin LLM: comandos, coincidencia exacta y similitud de cadenas. Corre en paralelo con el LLM y es su respaldo |
+| Determinista (juez) | El juez sin LLM: comandos, coincidencia exacta y similitud de cadenas. Es la comparación local del juez híbrido y el respaldo del LLM |
 | DOM (*Document Object Model*) | El árbol de elementos de una página web, que el JavaScript lee y modifica |
 | Esquema JSON (*JSON Schema*) | Descripción de la forma que debe tener un JSON. Se le pasa a Gemini para que su respuesta tenga exactamente los campos pedidos |
 | Efecto | Lo que la máquina de estados le pide al nodo que haga: publicar un plan, abrir un turno, registrar un evento |
@@ -124,7 +127,8 @@ Sin acceso al robot ni a Vertex AI, primero se avanzan las fases que no los nece
 | FSM (*finite state machine*) | Máquina de estados finitos. En el texto se dice "máquina de estados"; FSM queda para nombres de código (`fsm.py`, `SessionFSM`) |
 | Gemini | Familia de modelos de Google. veoveo la usa para la visión, el juez y las pistas |
 | Guion inteligente | Módulo determinista sobre el catálogo: pista 2 por regla (el respaldo en modo llm) y, en modo guion, plantilla de reacción con lo que comparten el objeto nombrado y el escondido |
-| Hilo (*thread*) | Ejecución en paralelo dentro de un mismo proceso. El juez llama al LLM en un hilo mientras calcula el determinista |
+| Juez híbrido | La comparación local decide si encuentra un solo candidato; si no, decide el LLM. El veredicto registra `via: local` o `via: llm` |
+| Hilo (*thread*) | Ejecución en paralelo dentro de un mismo proceso. El juez llama al LLM en un hilo para cumplir su plazo |
 | HTTP (*Hypertext Transfer Protocol*) | Protocolo de la web. `make consola` sirve la consola por HTTP para abrirla desde otro dispositivo |
 | *initial_prompt* | Texto que se le da a Whisper antes del audio para sesgar su vocabulario; en veoveo, los nombres y sinónimos del catálogo |
 | JSON (*JavaScript Object Notation*) | Formato de texto para datos estructurados. Los tópicos de veoveo llevan JSON dentro de `std_msgs/String` |

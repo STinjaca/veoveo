@@ -1,10 +1,10 @@
-# Fase 4b: juez LLM-first, resiliencia y expresividad
+# Fase 4b: juez con LLM, resiliencia y expresividad
 
 ## Qué resuelve
 
 La fase 4b cubre tres piezas del juego:
 
-- **El juez de intentos:** decide un LLM, que entiende negaciones, descripciones y dudas; un juez determinista corre en paralelo como medida de acuerdo y como respaldo.
+- **El juez de intentos:** una comparación local (comandos, coincidencia exacta y similitud) y un LLM, que entiende descripciones y dudas. La comparación local decide cuando encuentra un solo candidato; si no, decide el LLM y la comparación local queda como su respaldo. La regla de cuándo decide cada uno está en `docs/lp/fase-4e.md`; este capítulo cubre las piezas.
 - **La resiliencia:** el sistema depende de internet, pero una falla de red nunca detiene la ronda.
 - **La expresividad:** gestos, ojos, respiración y reacciones habladas, sin contaminar el estudio.
 
@@ -12,7 +12,7 @@ Los requisitos funcionales (RF) y no funcionales (RNF) son los de `docs/diseno.m
 
 | Requisito | Qué cubre esta fase |
 |---|---|
-| RF7 | Juicio de cada intento: comandos deterministas, luego el LLM; el juez determinista en paralelo |
+| RF7 | Juicio de cada intento: comandos deterministas, comparación local y LLM, con la comparación local como respaldo |
 | RNF1 | La reacción sale en la misma llamada del juez; el robot "piensa" mientras tanto |
 | RNF3 | LLM caído: decide el determinista y, en modo llm, la reacción sale del banco. Visión caída: elección por calibración y pista 1 de la ficha. Todo queda degradado, marcado y alertado |
 
@@ -27,11 +27,11 @@ El contrato está en el diseño; aquí no se repite:
 
 | Decisión | Por qué |
 |---|---|
-| El juez determinista (comandos, exacto y similitud) vive en `core/determinista.py`, aparte del juez | Lo usan el juez (en paralelo y como respaldo) y el mock del LLM, que lo simula |
+| El juez determinista (comandos, exacto y similitud) vive en `core/determinista.py`, aparte del juez | Lo usan el juez (comparación local y respaldo) y el mock del LLM, que lo simula |
 | El intento y los términos del catálogo pasan por la misma normalización; las muletillas se quitan como secuencias de palabras, no como subcadenas | Las dos partes se comparan igual, y palabras como "elefante" no se rompen al quitar "el" |
 | La similitud compara ventanas del intento del mismo número de palabras que cada término | "es la tasa grande" encuentra "taza" sin que las otras palabras bajen el puntaje |
 | Si el determinista encuentra varios objetos exactos, gana el que termina más tarde en la frase, y la lista queda en `mencionados` | Como respaldo, "la taza, no, la pelota" es pelota; el mock usa la lista para simular un ambiguo |
-| El LLM corre en un hilo (`ThreadPoolExecutor`) mientras se calcula el determinista; se espera `juez.llm_timeout_s` | El respaldo queda listo sin sumar latencia. Una llamada vencida sigue en su hilo hasta terminar y se descarta |
+| El LLM corre en un hilo (`ThreadPoolExecutor`) y se espera `juez.llm_timeout_s` | El plazo se cumple aunque la llamada se cuelgue. Una llamada vencida sigue en su hilo hasta terminar y se descarta |
 | El juez se llama fuera de la máquina de estados: `asr_recibida` emite `Juzgar` y el nodo devuelve el resultado con `juicio_listo` (capítulo de la fase 4c) | El juicio no bloquea el nodo, y la máquina de estados sigue pura |
 | Una respuesta del LLM con un id fuera del catálogo o sin la forma JSON pedida cuenta como falla del LLM | El respaldo es el mismo para la red caída y para una respuesta inservible |
 | Sin coincidencia exacta ni por similitud, el respaldo da `fallo` con método `determinista` | En el registro se distingue un fallo sin ninguna coincidencia de uno por coincidencia exacta o por similitud |
@@ -95,11 +95,11 @@ El determinista busca la coincidencia exacta contra todo el catálogo y, si no l
 
 <<<veoveo/veoveo/core/determinista.py#similitud>>>
 
-El LLM corre en otro hilo mientras se calcula el determinista:
+Cuando la comparación local no decide, el LLM corre en otro hilo con el plazo `juez.llm_timeout_s`:
 
 <<<veoveo/veoveo/core/judge.py#llm-paralelo>>>
 
-Si el LLM falló, venció o respondió algo inservible, decide el determinista:
+Si el LLM falló, venció o respondió algo inservible, decide la comparación local:
 
 <<<veoveo/veoveo/core/judge.py#respaldo>>>
 
@@ -153,7 +153,7 @@ El `unmute` pone al robot a escuchar y el `mute` lo pone a pensar mientras llega
 
 | Archivo | Qué cubre |
 |---|---|
-| `test_judge.py` | Normalización, comandos sin LLM, el LLM decide (incluida la negación), determinista registrado (exacto, similitud, último mencionado), respaldo por error, timeout, id inválido y JSON inválido, y el mock con el catálogo real |
+| `test_judge.py` | Normalización, comandos sin LLM, el LLM decide lo que la comparación local no encuentra, determinista registrado (exacto, similitud, último mencionado), respaldo por error, timeout, id inválido y JSON inválido, y el mock con el catálogo real |
 | `test_fsm.py` | Resiliencia (LLM y visión), ambiguo, reacciones (LLM, filtrada, banco, timeout) y `juez_llm` al corregir una transcripción |
 | `test_reacciones.py` | Filtro (nombres, sinónimos, colores con género y número, formas, materiales, letras, largo), todo el banco pasa el filtro, semilla reproducible |
 | `test_expresividad.py` | Las dos reglas del diseño sobre sesiones completas en modo llm y en modo guion, barrido incluido |
@@ -173,7 +173,7 @@ Las **pruebas de cierre** (`make cierre-fase4` y `make cierre-fase7a`) juegan un
 - Cada intento llega con `unmute`, `mute` y `asr`.
 - Hay un intento ambiguo, una ronda con el juez LLM caído y una con la visión caída.
 
-Verifican además el preflight omitido, un `juez_llm` por intento juzgado y que solo queden degradadas las rondas con fallas inyectadas. Pasan con distintas semillas, y alterar el JSONL en estos casos las hace fallar.
+Verifican además el preflight omitido, un `juez_llm` por cada intento que fue al LLM y que solo queden degradadas las rondas con fallas inyectadas. Pasan con distintas semillas, y alterar el JSONL en estos casos las hace fallar.
 
 **Lo que no cubre:**
 
@@ -182,7 +182,7 @@ Verifican además el preflight omitido, un `juez_llm` por intento juzgado y que 
 
 ## Estado
 
-**Funciona:** juez LLM-first con respaldo, resiliencia de punta a punta con fallas inyectadas, ambiguos, reacciones filtradas y expresividad en los planes, todo sin red.
+**Funciona:** juez con LLM y respaldo local, resiliencia de punta a punta con fallas inyectadas, ambiguos, reacciones filtradas y expresividad en los planes, todo sin red.
 
 **Falta:**
 
