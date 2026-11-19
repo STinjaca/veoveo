@@ -155,7 +155,8 @@ class Harness(Node):
     def _pub(self, pub, data):
         pub.publish(String(data=json.dumps(data, ensure_ascii=False)))
 
-    def intentar(self, turno: dict, texto: str):
+    def intentar(self, turno: dict, texto: str, stt_s: float = 0.0):
+        """`stt_s`: espera entre el mute y la transcripción, como la de Whisper."""
         t = time.time()
         self._pub(self.pub_mic, {'turn_id': turno['turn_id'], 'evento': 'unmute'})
         self.spin_for(0.05)
@@ -164,6 +165,8 @@ class Harness(Node):
         # Como el mic_client real, que transcribe después del mute: la transcripción
         # sale cuando el robot ya empezó a "pensar".
         self.spin_until(lambda: self._pensando() > pensando, 5, 'la frase de pensando')
+        if stt_s:
+            self.spin_for(stt_s)
         self._pub(self.pub_asr, {'turn_id': turno['turn_id'], 'seat': turno['seat'], 'text': texto,
                                  't_unmute': t, 't_mute': t + 1.0, 'stt_ms': 120})
 
@@ -248,7 +251,8 @@ def jugar_guion(h: Harness):
     t = h.turno(timeout=40)
     h.param(gm, 'mock_llm_falla', 'lento')
     n0, t0 = len(h.state_t), time.monotonic()
-    h.intentar(t, f'{h.otros(1)[0]}, no, {h.respuesta()}')
+    # Con 0,5 s de Whisper, el juez lento vence a 2,5 s del mute: la muletilla (2 s) sale antes.
+    h.intentar(t, f'{h.otros(1)[0]}, no, {h.respuesta()}', stt_s=0.5)
     h.evento(lambda e: (e['tipo'] == 'veredicto' and e['ronda'] == 4
                         and e['resultado'] == 'acierto'), 15, 'el veredicto lento de la ronda 4')
     h.lento = {'s': time.monotonic() - t0,
