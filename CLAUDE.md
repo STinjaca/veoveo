@@ -108,9 +108,9 @@ Todo vive en `ros2_naoqi_ws/src/veoveo/`. colcon encuentra los dos paquetes ROS 
 ```
 ros2_naoqi_ws/src/veoveo/  # raíz del repo git, aquí va este CLAUDE.md
 veoveo/                    # ament_python
-  veoveo/core/             # fsm.py, judge.py, determinista.py, judge_llm.py, guion.py, clue_llm.py, catalog.py, plans.py, reacciones.py, frases.py, prompts.py, latencia.py, event_log.py, providers.py, genai_provider.py, temperatura.py, text.py, vision.py (sin ROS)
+  veoveo/core/             # fsm.py, judge.py, determinista.py, judge_llm.py, guion.py, clue_llm.py, catalog.py, plans.py, renderer.py, reacciones.py, frases.py, prompts.py, latencia.py, event_log.py, providers.py, genai_provider.py, temperatura.py, text.py, vision.py (sin ROS)
   veoveo/nodes/            # game_manager.py, vision_node.py, behavior_renderer.py, event_logger.py, fake_renderer.py
-  config/                  # catalog.yaml, calibration.yaml, session.yaml, frases.yaml, filtros.yaml, mock_vision.yaml, prompts/ (deteccion, pista1, pista2, juez)
+  config/                  # catalog.yaml, calibration.yaml, session.yaml, renderer.yaml, frases.yaml, filtros.yaml, mock_vision.yaml, prompts/ (deteccion, pista1, pista2, juez)
   requirements-genai.txt   # google-genai con versión fija
   launch/                  # juego_sin_robot.launch.py
   test/
@@ -119,7 +119,7 @@ host/
   mic_client/              # roslibpy + Whisper (faster-whisper o mlx) + servidor HTTPS de la app (web.py); entorno en .venv (make mic-deps)
   console/                 # HTML estático + roslibjs (vendor/), logica.js probada con node --test; mic.html: app del micrófono
 docker/compose.yaml        # entorno de desarrollo aislado (proyecto compose `veoveo`)
-scripts/                   # pruebas de cierre (cierre_fase4.py, cierre_fase5.py + navegador_mic.mjs, cierre_fase5_ceros.py, cierre_fase6.mjs, cierre_fase7a.py), medir_stt.py, probar_gemini.py e imagen_prueba.py (datos/objetos_prueba.png)
+scripts/                   # pruebas de cierre (cierre_fase3.py, cierre_fase4.py, cierre_fase5.py + navegador_mic.mjs, cierre_fase5_ceros.py, cierre_fase6.mjs, cierre_fase7a.py), medir_stt.py, probar_gemini.py e imagen_prueba.py (datos/objetos_prueba.png)
 docs/diseno.md
 docs/gcp.md                # AI Studio, Vertex AI e instalación del SDK en el portátil Ubuntu
 docs/mic_web.md            # app del micrófono: certificado, celular y respaldo
@@ -129,6 +129,7 @@ docs/lp/                   # literate programming: 00-intro.md, fase-<n>.md, bui
 ## Cómo trabajar sin el robot
 
 - `fake_renderer`: se suscribe a `/veoveo/plan`, imprime las acciones y publica `plan_done` después de un tiempo estimado por número de palabras.
+- `behavior_renderer` (el real): lógica en `core/renderer.py` detrás del puerto `Robot`; el nodo usa las interfaces de SinfonIA bajo `/nao` (`naoqi_utilities_msgs`, que el compose monta del workspace compartido, solo lectura). Lo que se ajusta en Orion va en `config/renderer.yaml` (`fin_de_habla`, cabeza, `point_at`, ojos y rutas de los gestos). Prueba de cierre sin robot: `make cierre-fase3` (NAOqi falso con un `say` que bloquea y uno que encola).
 - Los intentos se mandan a mano: `ros2 topic pub --once /veoveo/asr std_msgs/String "{data: '{...}'}"`.
 - `vision_node` en modo `mock`: lee detecciones desde un YAML para elegir objetos sin cámara ni nube.
 - Gemini real: `make genai-deps` instala el SDK en el volumen `veoveo_pydeps`; `make probar-gemini` hace una llamada por interfaz y reporta latencia, calidad y cuántos intentos dieron 429, 503, 504 o vencieron (`ARGS="--repeticiones 8 --pausa 4 --timeout 15"`); `make test-gemini` corre las pruebas reales. Credenciales en `docs/gcp.md`.
@@ -248,20 +249,21 @@ Cada fase termina con una prueba. Las marcadas con 🤖 necesitan a Orion.
 | 6 | Consola + rosbridge | Vistas de tallerista y operador contra `fake_renderer` (`make cierre-fase6`) | Pausar, corregir veredicto y vetar pista en plena ronda | **cerrada sin robot** (tag `fase-6-mock`; capítulo `docs/lp/fase-6.md`; prueba en Orion pendiente para `fase-6`) |
 | 5 | `mic_client` + Whisper | Latencia STT y WER con frases inventadas sintetizadas (`make medir-stt`); el `mic_client` real con audio simulado contra el juego (`make cierre-fase5`) | Latencia de mute a voz con el micrófono real | **cerrada sin robot** (tag `fase-5-mock`; capítulo `docs/lp/fase-5.md`; medición con el micrófono real pendiente para `fase-5`) |
 | 5b | App del micrófono en el celular | App web por HTTPS con botón de mantener presionado; `mic_client --modo web`; certificado local; Chrome sin ventana con micrófono falso contra el juego (`make cierre-fase5`) | Celular real en la red del router | **cerrada sin robot** (tag `fase-5b`; capítulo `docs/lp/fase-5b.md`; prueba con un celular real pendiente) |
-| 3 🤖 | Renderer: `look_at`, `wait`, `plan_done` | Código y tests con publishers mockeados | Coro + pista + revelar sin frases pisadas | pendiente |
+| 3 🤖 | Renderer: `look_at`, `wait`, `plan_done` | Núcleo con robot falso, `RobotRos` con publishers y servicios mock; `look_at`, `point_at`, `wait`, `breathing`, `eyes_spin`, gestos por nombre lógico, `plan_done`, `plan_progress` y fin de habla bloqueante o por duración (`make cierre-fase3`) | Coro + pista + revelar sin frases pisadas | **lista sin robot** en `fase/3-renderer` (sin merge; capítulo `docs/lp/fase-3.md`) |
 | 2 🤖 | `vision_node` + proveedor `genai` | Proveedor genai con un modelo por interfaz, plazo y reintentos, preflight real, cámara en el `vision_node`; `make probar-gemini` con AI Studio y la imagen de prueba | Detectar los 10 objetos desde las 3 poses | **cerrada sin robot** (tag `fase-2-mock`; capítulo `docs/lp/fase-2.md`; prueba en Orion y medición en Vertex pendientes) |
 | 1 🤖 | `look_at` + `point_at` | — | 3 poses de cabeza y señalar un punto medido con cinta | pendiente |
 | 7b 🤖 | Piloto | — | Sesión completa con compañeros del laboratorio | pendiente |
 
 ## Checklist para la primera sesión en el lab
 
-1. ¿`say` de `naoqi_speech` bloquea hasta terminar de hablar o solo encola? Esto define `plan_done`.
-2. `look_at` por `/nao/joint_trajectory`: ¿se mueven HeadYaw y HeadPitch con la duración `t` pedida?
+1. ¿`say` de `naoqi_speech` bloquea hasta terminar de hablar o solo encola? Esto define `plan_done`: fijar `fin_de_habla` en `config/renderer.yaml` (`bloqueante` o `duracion`; con `duracion`, medir `habla.palabras_por_s`).
+2. `look_at` por `/nao/joint_trajectory`: ¿se mueven HeadYaw y HeadPitch con la duración `t` pedida? naoqi_driver usa `velocities[0]` como fracción de velocidad; ajustar `cabeza.vel_max` en `renderer.yaml`.
 3. `point_at` (naoqi_perception): ¿qué marco de referencia espera y qué effector usar según el signo de y?
 4. Latencia real de la cámara frontal por rosbridge/DDS y tamaño del frame.
 5. Acceso a Vertex: versión de Flash disponible y costo de una sesión.
 6. Calibración: leer HeadYaw/HeadPitch de `/nao/joint_states` para las 3 zonas y llenar `calibration.yaml`.
 7. Temperatura: encender `converters.diag.enabled` en `naoqi_driver_nao.yaml`, verificar que `/diagnostics` trae `naoqi_driver_joints:<Joint>` con `Temperature` y pasar a `robot.temperatura_fuente: diagnostics`.
 8. `go_to_posture` Stand y Sit desde el renderer real.
+9. Gestos de `renderer.yaml` › `animaciones`: que existan (sin el prefijo `animations/`), cuánto duran (`s`) y que ninguno señale. Grupos `FaceLed0`…`FaceLed7` para `eyes_spin`. Que bajar el brazo con Stand después de `point_at` se vea natural.
 
 Al cerrar cada pomodoro: commit y actualizar esta tabla y las decisiones.
