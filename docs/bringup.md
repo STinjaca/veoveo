@@ -1,6 +1,6 @@
-# Bringup de SinfonIA
+# Bringup de SinfonIA y calibración
 
-Cómo conectar Orion al proyecto `veoveo`. El bringup corre en el mismo proyecto compose que los nodos de veoveo: mismo dominio DDS (`VEOVEO_ROS_DOMAIN_ID`, 17 por defecto) y misma red (`veoveo_default`). Ya no se usa el contenedor `sinfonia_ros2` (dominio 0).
+Cómo conectar Orion al proyecto `veoveo` y calibrar el montaje del salón. El bringup corre en el mismo proyecto compose que los nodos de veoveo: mismo dominio DDS (`VEOVEO_ROS_DOMAIN_ID`, 17 por defecto) y misma red (`veoveo_default`). Ya no se usa el contenedor `sinfonia_ros2` (dominio 0).
 
 ## Cómo está armado
 
@@ -50,5 +50,29 @@ Si no aparece nada:
 - `docker network inspect veoveo_default`: deben estar `veoveo-bringup` y el contenedor que verifica.
 - Si los tópicos salen sin `/nao/`, el bringup corrió sin namespace (`BRINGUP_ARGS="namespace:=nao"`).
 
+Sin robot, la misma verificación se prueba con la cabeza falsa: `ros2 run veoveo fake_joint_states` en un contenedor y `make bringup-check` en otro. Esta prueba confirmó el descubrimiento DDS entre dos contenedores de la red `veoveo_default`.
 
-**Ojo con dos sesiones a la vez en la misma máquina.** Todo lo de veoveo comparte el dominio 17 y la red `veoveo_default`: si otra terminal publica tópicos `/nao/...` falsos, sus `/nao/joint_states` se mezclan con los de Orion o de la prueba. Para aislar una prueba, usa otro dominio: `VEOVEO_ROS_DOMAIN_ID=18 make …`.
+**Ojo con dos sesiones a la vez en la misma máquina.** Todo lo de veoveo comparte el dominio 17 y la red `veoveo_default`: si otra terminal publica `/nao/joint_states` falsos (otra cabeza falsa o un renderer de prueba), se mezclan con los de Orion o de la prueba. Para aislar una prueba, usa otro dominio: `VEOVEO_ROS_DOMAIN_ID=18 make …`.
+
+## Calibración (`make calibrar`)
+
+Escribe `veoveo/config/calibration.yaml` (deja el anterior en `calibration.yaml.bak`). Con el bringup arriba:
+
+```bash
+make calibrar                           # todo, desde cero
+make calibrar ARGS=--continuar          # retoma un archivo a medias
+make calibrar ARGS="--solo taza,clase"  # repite pasos sueltos
+make calibrar ARGS=--soltar-cabeza      # quita la rigidez de la cabeza para moverla a mano
+make validar-calibracion                # valida con el cargador del game_manager
+```
+
+Orden: por cada zona del barrido (izquierda, centro, derecha), su pose y luego la de cada objeto de esa zona; al final, la pose para hablarle a la clase. La zona de cada objeto sale del `calibration.yaml` instalado. Si un objeto no tiene zona, el script la pregunta.
+
+En cada pose, el operador centra la cabeza y pulsa Enter. La cabeza se mueve a mano (con `--soltar-cabeza`) o con `a`/`d` (girar) y `w`/`s` (subir o bajar), 0,05 rad por empujón (`--paso`), que van por `/nao/joint_trajectory`. `o` omite el paso y `q` sale guardando lo hecho. Al guardar, se toma la primera lectura de `/nao/joint_states` que llega **después** del Enter. En cada objeto se escribe además su punto, medido con cinta: `x y z` en metros, marco del torso (x adelante, y a la izquierda del robot, z arriba).
+
+El archivo se guarda después de cada paso. `calibrado` queda en `false` hasta que la calibración está completa: las tres zonas, la clase y, para cada objeto del catálogo, zona, pose y punto, con los ángulos dentro de los límites de la cabeza y los puntos a menos de 5 m. Al final, `calibrar` valida el archivo con `cargar_calibracion`, la función con la que lo carga el `game_manager`, y sale con 0 solo si queda listo para una sesión. `--continuar` y `--solo` solo aceptan archivos escritos por `calibrar`: nunca terminan de "calibrar" los valores de ejemplo.
+
+Sin robot:
+
+- `make calibrar-mock`: lo mismo con `fake_joint_states`, escribiendo en `logs/calibracion_mock.yaml`. La cabeza falsa obedece a `a`/`d`/`w`/`s` y a `ros2 param set /fake_joint_states head_yaw 0.4`.
+- `make cierre-calibracion`: un operador simulado hace una calibración completa, repite la clase con `--solo`, sale a mitad, la termina con `--continuar` y comprueba cada pose y cada punto contra la cabeza falsa. Escribe en `logs/`.

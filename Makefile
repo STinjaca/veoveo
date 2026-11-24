@@ -24,7 +24,7 @@ SINFONIA_JOBS ?= 2
 GENAI_REQ = veoveo/requirements-genai.txt
 GENAI_VERSION = $(shell sed -n 's/^google-genai==//p' $(GENAI_REQ))
 
-.PHONY: genai-deps probar-gemini test-gemini test test-consola test-mic mic-deps mic-cert mic medir-stt cierre-fase5 cierre-fase5-ceros ros-build ros-test ros-shell ros-clean ros-bridge juego-consola consola consola-deps cierre-fase4 cierre-fase6 cierre-fase7a sinfonia-build bringup bringup-check lp lp-check lp-deps
+.PHONY: genai-deps probar-gemini test-gemini test test-consola test-mic mic-deps mic-cert mic medir-stt cierre-fase5 cierre-fase5-ceros ros-build ros-test ros-shell ros-clean ros-bridge juego-consola consola consola-deps cierre-fase4 cierre-fase6 cierre-fase7a sinfonia-build bringup bringup-check calibrar calibrar-mock validar-calibracion cierre-calibracion lp lp-check lp-deps
 
 # Falla con un mensaje claro si el puerto $(1) del Mac ya está en uso.
 define puerto_libre
@@ -134,6 +134,29 @@ bringup:
 ## mensaje de /nao/joint_states y, con DIAG=on en el bringup, la temperatura de /diagnostics.
 bringup-check:
 	$(RUN) '$(ROS_ENV) && python3 src/veoveo/scripts/verificar_bringup.py $(ARGS)'
+
+## Calibración en el montaje (con make bringup arriba): escribe veoveo/config/calibration.yaml
+## (respaldo en .bak). ARGS="--continuar", ARGS="--solo taza,clase" o ARGS="--soltar-cabeza".
+calibrar:
+	$(COMPOSE) run --rm ros bash -lc '$(ROS_ENV) && colcon build && source install/setup.bash \
+	  && ros2 run veoveo calibrar --salida src/veoveo/veoveo/config/calibration.yaml $(ARGS)'
+
+## La misma calibración sin robot, con una cabeza falsa (fake_joint_states), en logs/calibracion_mock.yaml.
+## La cabeza se mueve con a/d/w/s o con `ros2 param set /fake_joint_states head_yaw 0.4`.
+calibrar-mock:
+	$(COMPOSE) run --rm ros bash -lc '$(ROS_ENV) && colcon build && source install/setup.bash \
+	  && mkdir -p src/veoveo/logs && (ros2 run veoveo fake_joint_states >/dev/null 2>&1 &) \
+	  && ros2 run veoveo calibrar --salida src/veoveo/logs/calibracion_mock.yaml $(ARGS)'
+
+## Valida un calibration.yaml con el cargador del game_manager. CAL=<ruta relativa al repo>
+CAL ?= veoveo/config/calibration.yaml
+validar-calibracion:
+	$(RUN) '$(ROS_ENV) && colcon build && source install/setup.bash \
+	  && ros2 run veoveo calibrar --validar src/veoveo/$(CAL)'
+
+## Prueba de la calibración sin robot: un operador simulado contra fake_joint_states (logs/)
+cierre-calibracion:
+	$(RUN) '$(ROS_ENV) && colcon build && source install/setup.bash && cd src/veoveo && python3 scripts/cierre_calibracion.py'
 
 ## Prueba de cierre de la fase 4: una sesión llm y una guion completas sin robot (deja los JSONL en logs/)
 cierre-fase4:

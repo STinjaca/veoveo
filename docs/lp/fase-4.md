@@ -42,7 +42,7 @@ Las decisiones que siguen son solo de implementación:
 | Cada plan lleva un id (`r<ronda>-p<n>`) y la máquina de estados guarda solo el id que espera; los planes de repetir y corregir no lo cambian | Un `plan_done` viejo se descarta comparando ids |
 | Antes de aplicar un veredicto se guarda una copia profunda de la ronda y del índice de rotación | Corregir antes de Revelar es restaurar la copia y aplicar el veredicto correcto |
 | El `rng` de la elección se inyecta (`seed` en el nodo) | Elección reproducible en tests y en la prueba de cierre |
-| Las alertas de configuración (calibración faltante o no calibrada) se emiten al iniciar la sesión, no al construir el nodo | Al construir el nodo nadie está suscrito a `/veoveo/events` |
+| Las alertas de configuración (calibración faltante, no calibrada, incompleta o con valores fuera de rango) se emiten al iniciar la sesión, no al construir el nodo | Al construir el nodo nadie está suscrito a `/veoveo/events` |
 | La elección pide `Detect` al `vision_node` real, con el proveedor de la fábrica | La prueba de cierre usa la arquitectura real; con `provider: mock` el nodo ignora la cámara (la cámara y `genai` están en `docs/lp/fase-2.md`) |
 
 ### Eventos propios de esta fase
@@ -52,7 +52,7 @@ Además de los campos comunes (`ts`, `sesion`, `curso`, `ronda`, `modo`, `estado
 | `tipo` | Campos propios |
 |---|---|
 | `ronda_saltada` | `objeto` (id), `intentos` (intentos juzgados antes de saltar), `pistas` (k de la última pista dicha, 0 si no se dijo ninguna), `ms_desde_pista1` (null si no se llegó a la Pista 1) |
-| `alerta` | `mensaje` (texto para el operador). Se emite si el barrido no ve ningún objeto disponible (se usa la reserva) y, al iniciar la sesión, si falta `calibration.yaml` o tiene `calibrado: false` |
+| `alerta` | `mensaje` (texto para el operador). Se emite si el barrido no ve ningún objeto disponible (se usa la reserva) y, al iniciar la sesión, si falta `calibration.yaml`, tiene `calibrado: false`, dice `calibrado: true` pero está incompleto o tiene valores inválidos |
 
 ## Recorrido por el código
 
@@ -126,6 +126,10 @@ El barrido avanza con los `plan_done` de sus propios planes `look_at`; la detecc
 
 <<<veoveo/veoveo/nodes/game_manager.py#gm-barrido>>>
 
+La calibración se carga con la misma función que usa el script `calibrar` para validar lo que escribe en el laboratorio. Nunca detiene el juego: lo que falte deja los planes sin `look_at` ni `point_at` (RNF3), y los problemas salen como alertas. Está completa con las tres zonas de `fsm.ZONAS`, la pose de la clase y, para cada objeto del catálogo, su zona, su pose y su punto; los ángulos se revisan contra los límites articulares de la cabeza del NAO V6:
+
+<<<veoveo/veoveo/core/calibracion.py#cargar-calibracion>>>
+
 ## Cómo se prueba
 
 `make test` corre los tests de `pytest` en el host, sin ROS; `make ros-test` los corre con colcon en el contenedor aislado. Los que cubren esta fase:
@@ -137,6 +141,7 @@ El barrido avanza con los `plan_done` de sus propios planes `look_at`; la detecc
 | `test_catalog.py` | Las cuatro reglas (casos que fallan), la comparación de colores sin género y el catálogo real |
 | `test_factory.py`, `test_providers.py` | Fábrica de proveedores y mocks |
 | `test_calibration.py` | Calibración de ejemplo marcada y coherente con `mock_vision.yaml` |
+| `test_calibracion.py` | El cargador (completa, incompleta, valores fuera de rango) y la sesión de `calibrar` con un operador y una cabeza falsos: empujones con límites, salir a mitad, omitir, `--continuar` y `--solo` |
 
 Los tests de la máquina de estados se comprobaron rompiendo el código a propósito (sin pausa, error de uno en los intentos, unmute que no cancela la espera): cada cambio hace fallar al menos un test.
 
@@ -166,8 +171,8 @@ La verificación revisa los campos comunes y el `ts` de cada evento, el modo y e
 
 **Queda para Orion:**
 
-- Calibrar `calibration.yaml` en el salón (dice `calibrado: false`).
-- Correr el bringup de SinfonIA dentro del proyecto `veoveo` (mismo `ROS_DOMAIN_ID=17` y misma red).
+- Calibrar `calibration.yaml` en el salón con `make calibrar` (hoy dice `calibrado: false`; la prueba sin robot es `make cierre-calibracion`).
+- Probar contra Orion el bringup de SinfonIA dentro del proyecto `veoveo` (`make bringup`, `make bringup-check`; guía en `docs/bringup.md`).
 
 **Riesgos abiertos:**
 

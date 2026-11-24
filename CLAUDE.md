@@ -108,8 +108,8 @@ Todo vive en `ros2_naoqi_ws/src/veoveo/`. colcon encuentra los dos paquetes ROS 
 ```
 ros2_naoqi_ws/src/veoveo/  # raíz del repo git, aquí va este CLAUDE.md
 veoveo/                    # ament_python
-  veoveo/core/             # fsm.py, judge.py, determinista.py, judge_llm.py, guion.py, clue_llm.py, catalog.py, plans.py, reacciones.py, frases.py, prompts.py, latencia.py, event_log.py, providers.py, genai_provider.py, temperatura.py, text.py, vision.py (sin ROS)
-  veoveo/nodes/            # game_manager.py, vision_node.py, behavior_renderer.py, event_logger.py, fake_renderer.py
+  veoveo/core/             # fsm.py, judge.py, determinista.py, judge_llm.py, guion.py, clue_llm.py, catalog.py, plans.py, reacciones.py, frases.py, prompts.py, latencia.py, event_log.py, providers.py, genai_provider.py, temperatura.py, calibracion.py, text.py, vision.py (sin ROS)
+  veoveo/nodes/            # game_manager.py, vision_node.py, behavior_renderer.py, event_logger.py, fake_renderer.py, calibrar.py, fake_joint_states.py
   config/                  # catalog.yaml, calibration.yaml, session.yaml, frases.yaml, filtros.yaml, mock_vision.yaml, prompts/ (deteccion, pista1, pista2, juez)
   requirements-genai.txt   # google-genai con versión fija
   launch/                  # juego_sin_robot.launch.py
@@ -119,11 +119,11 @@ host/
   mic_client/              # roslibpy + Whisper (faster-whisper o mlx) + servidor HTTPS de la app (web.py); entorno en .venv (make mic-deps)
   console/                 # HTML estático + roslibjs (vendor/), logica.js probada con node --test; mic.html: app del micrófono
 docker/compose.yaml        # entorno de desarrollo aislado (proyecto compose `veoveo`)
-scripts/                   # pruebas de cierre (cierre_fase4.py, cierre_fase5.py + navegador_mic.mjs, cierre_fase5_ceros.py, cierre_fase6.mjs, cierre_fase7a.py), medir_stt.py, probar_gemini.py, imagen_prueba.py (datos/objetos_prueba.png), params_driver.py y verificar_bringup.py (bringup)
+scripts/                   # pruebas de cierre (cierre_fase4.py, cierre_fase5.py + navegador_mic.mjs, cierre_fase5_ceros.py, cierre_fase6.mjs, cierre_fase7a.py, cierre_calibracion.py), medir_stt.py, probar_gemini.py, imagen_prueba.py (datos/objetos_prueba.png), params_driver.py y verificar_bringup.py (bringup)
 docs/diseno.md
 docs/gcp.md                # AI Studio, Vertex AI e instalación del SDK en el portátil Ubuntu
 docs/mic_web.md            # app del micrófono: certificado, celular y respaldo
-docs/bringup.md            # bringup de SinfonIA en el proyecto veoveo, diag y verificación
+docs/bringup.md            # bringup de SinfonIA en el proyecto veoveo, diag, verificación y calibración
 docs/lp/                   # literate programming: 00-intro.md, fase-<n>.md, build_lp.py
 ```
 
@@ -132,6 +132,7 @@ docs/lp/                   # literate programming: 00-intro.md, fase-<n>.md, bui
 - `fake_renderer`: se suscribe a `/veoveo/plan`, imprime las acciones y publica `plan_done` después de un tiempo estimado por número de palabras.
 - Los intentos se mandan a mano: `ros2 topic pub --once /veoveo/asr std_msgs/String "{data: '{...}'}"`.
 - `vision_node` en modo `mock`: lee detecciones desde un YAML para elegir objetos sin cámara ni nube.
+- Calibración sin robot: `fake_joint_states` publica una cabeza falsa en `/nao/joint_states` y obedece a `/nao/joint_trajectory`. `make calibrar-mock` calibra contra ella en `logs/calibracion_mock.yaml`, y `make cierre-calibracion` es la prueba automática con un operador simulado.
 - Gemini real: `make genai-deps` instala el SDK en el volumen `veoveo_pydeps`; `make probar-gemini` hace una llamada por interfaz y reporta latencia, calidad y cuántos intentos dieron 429, 503, 504 o vencieron (`ARGS="--repeticiones 8 --pausa 4 --timeout 15"`); `make test-gemini` corre las pruebas reales. Credenciales en `docs/gcp.md`.
 - Todo junto: `ros2 launch veoveo juego_sin_robot.launch.py` (args `speed`, `seed`, `autostart`). La sesión se inicia con `{cmd: start}` en `/veoveo/control`; `autostart:=true` es solo para pruebas. Los avisos de unmute van a `/veoveo/mic_event` y la confirmación del retiro es `{cmd: retirado}` en `/veoveo/control`.
 - Modo: `modo: llm` en `session.yaml` es el del estudio (con `provider: mock` corre sin red). `modo: guion` hace que el guion inteligente genere todas las frases, sin LLM; es solo para desarrollo y no forma parte del estudio.
@@ -262,7 +263,7 @@ Cada fase termina con una prueba. Las marcadas con 🤖 necesitan a Orion.
 3. `point_at` (naoqi_perception): ¿qué marco de referencia espera y qué effector usar según el signo de y?
 4. Latencia real de la cámara frontal por rosbridge/DDS y tamaño del frame.
 5. Acceso a Vertex: versión de Flash disponible y costo de una sesión.
-6. Calibración: leer HeadYaw/HeadPitch de `/nao/joint_states` para las 3 zonas y llenar `calibration.yaml`.
+6. Calibración: `make calibrar` con el bringup arriba. Por cada zona y objeto, centrar la cabeza y pulsar Enter (guarda HeadYaw y HeadPitch de `/nao/joint_states`) y escribir el punto medido con cinta. `calibrado` pasa a `true` solo cuando está completo, y el archivo se valida con el cargador del `game_manager` (`make validar-calibracion`). Guía en `docs/bringup.md`.
 7. Temperatura: `make bringup DIAG=on` (enciende `converters.diag.enabled` sin editar SinfonIA), verificar con `make bringup-check ARGS=--diag` que `/diagnostics` trae `naoqi_driver_joints:<Joint>` con `Temperature` y pasar a `robot.temperatura_fuente: diagnostics`.
 8. `go_to_posture` Stand y Sit desde el renderer real.
 
