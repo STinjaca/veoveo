@@ -114,7 +114,11 @@ ros-clean:
 ## veoveo_sinfonia_*. Incremental; la primera vez tarda (~15 min: libqi y naoqi_driver en C++ bajo
 ## Rosetta). SINFONIA_JOBS limita la compilación en paralelo: con más, cc1plus se queda sin memoria.
 sinfonia-build:
-	$(RUN) 'source /opt/ros/jazzy/setup.bash && cd $(SINFONIA_WS) \
+	$(RUN) 'source /opt/ros/jazzy/setup.bash \
+	  && if [ ! -d /workspace/sinfonia_src/naoqi_bringup2_sinfonIA ]; then \
+	       echo "No está naoqi_bringup2_sinfonIA en SINFONIA_SRC (montado en /workspace/sinfonia_src)."; \
+	       echo "Fuera de ros2_naoqi_ws/src, define SINFONIA_SRC con la ruta absoluta (docs/bringup.md)."; exit 1; fi \
+	  && cd $(SINFONIA_WS) \
 	  && MAKEFLAGS=-j$(SINFONIA_JOBS) colcon build --parallel-workers 1 --event-handlers console_cohesion- status- \
 	       --base-paths /workspace/sinfonia_src/naoqi_* /workspace/sinfonia_src/audio_common \
 	       --packages-up-to naoqi_bringup2_sinfonIA'

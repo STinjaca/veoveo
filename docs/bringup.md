@@ -6,8 +6,21 @@ Cómo conectar Orion al proyecto `veoveo` y calibrar el montaje del salón. El b
 
 - Las fuentes de SinfonIA son las del workspace compartido (`ros2_naoqi_ws/src/naoqi_*` y `audio_common`). Se montan **solo lectura** en `/workspace/sinfonia_src`; el repo de SinfonIA no se edita.
 - Se compilan en volúmenes propios (`veoveo_sinfonia_build`, `veoveo_sinfonia_install` y `veoveo_sinfonia_log`). El `build/`, `install/` y `log/` del workspace compartido no se tocan.
-- Todos los targets del Makefile cargan SinfonIA como underlay (`/workspace/sinfonia_ws/install`) antes de veoveo, si está compilado. Sin compilar, todo lo demás funciona igual.
-- `SINFONIA_SRC` en `.env` cambia de dónde salen las fuentes (ruta relativa a `docker/`). Por defecto es `../..`, el `src/` que contiene este repo.
+- Todos los targets del Makefile cargan SinfonIA como underlay (`/workspace/sinfonia_ws/install`) antes de veoveo, si está compilado. Sin compilar, el juego y sus pruebas funcionan igual, salvo el `behavior_renderer` real: sus tests (`RobotRos`) fallan en el contenedor y `make cierre-fase3` no corre.
+- `SINFONIA_SRC` cambia de dónde salen las fuentes. Por defecto es `../..`, relativo a `docker/`: el `src/` que contiene este repo. Sirve tal cual solo si el repo está en `ros2_naoqi_ws/src/veoveo`.
+
+### Worktrees fuera de `src/`
+
+Un worktree de git del repo **no** va dentro de `ros2_naoqi_ws/src/`: colcon encontraría dos veces los paquetes `veoveo` y `veoveo_interfaces`, y el build del workspace compartido fallaría. Fuera de `src/`, el `../..` por defecto ya no apunta a SinfonIA, así que hay que darle la ruta absoluta:
+
+```bash
+git worktree add ../../../veoveo-<tema> -b fix/<tema>     # desde ros2_naoqi_ws/src/veoveo
+cd ../../../veoveo-<tema>
+export SINFONIA_SRC=$HOME/dev/proyectos/robotica-social/ros2_naoqi_ws/src
+make ros-test
+```
+
+También se puede poner en el `.env` de ese worktree (`.env` no se copia entre worktrees). `make sinfonia-build` revisa que en esa ruta esté `naoqi_bringup2_sinfonIA` y, si no, falla diciendo qué poner. Todos los worktrees comparten los volúmenes `veoveo_*` y el dominio 17: no corras pruebas en dos a la vez.
 
 ## Paso a paso
 
