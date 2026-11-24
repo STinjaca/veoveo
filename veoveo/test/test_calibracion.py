@@ -2,6 +2,7 @@
 y la sesión de calibración con una cabeza y un operador falsos."""
 
 import os
+from pathlib import Path
 
 import pytest
 import yaml
@@ -300,3 +301,39 @@ def test_objeto_sin_zona_en_la_plantilla_pregunta_la_zona(catalog):
     s.zona_de = {}
     s.hacer(C.Paso('objeto', catalog.ids[0]))
     assert s.cal['objetos'][catalog.ids[0]]['zona'] == 'derecha'
+
+
+# --- Qué archivo se carga: la calibración del salón no va al repo ---------------
+
+def test_sin_calibracion_local_cae_al_ejemplo_y_avisa(tmp_path):
+    (tmp_path / 'calibration.yaml').write_text('calibrado: false\n')
+    ruta, aviso = C.resolver_calibracion(tmp_path, env={})
+    assert ruta == tmp_path / 'calibration.yaml'
+    assert 'ejemplo' in aviso and 'make calibrar' in aviso
+
+
+def test_la_local_gana_al_ejemplo(tmp_path):
+    (tmp_path / 'calibration.yaml').write_text('calibrado: false\n')
+    (tmp_path / 'calibration.local.yaml').write_text('calibrado: true\n')
+    assert C.resolver_calibracion(tmp_path, env={}) == (tmp_path / 'calibration.local.yaml', None)
+
+
+def test_la_variable_y_el_parametro_ganan_a_la_local(tmp_path):
+    (tmp_path / 'calibration.local.yaml').write_text('calibrado: true\n')
+    env = {'VEOVEO_CALIBRATION': '/otra/cal.yaml'}
+    assert C.resolver_calibracion(tmp_path, env=env) == (Path('/otra/cal.yaml'), None)
+    assert C.resolver_calibracion(tmp_path, '/param.yaml', env=env) == (Path('/param.yaml'), None)
+    assert C.resolver_calibracion(tmp_path, '  ', env={'VEOVEO_CALIBRATION': ''})[0] == \
+        tmp_path / 'calibration.local.yaml'
+
+
+def test_el_ejemplo_del_repo_sigue_sin_calibrar():
+    """El calibration.yaml del repo es solo el ejemplo: si alguien lo calibra ahí, la
+    calibración real terminaría en un repo público."""
+    cal, _ = C.cargar_calibracion(Path(CONFIG) / 'calibration.yaml')
+    assert cal.get('calibrado') is False
+
+
+def test_la_calibracion_local_esta_ignorada_por_git():
+    gi = (Path(CONFIG).resolve().parents[1] / '.gitignore').read_text(encoding='utf-8')
+    assert '**/config/calibration.local.yaml*' in gi

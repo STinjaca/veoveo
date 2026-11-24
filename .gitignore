@@ -4,6 +4,8 @@
 # Secretos y configuración local (nunca al repo: es público)
 .env
 **/config/local.yaml
+# Calibración real del salón (make calibrar) y su respaldo
+**/config/calibration.local.yaml*
 .secrets/
 # Certificado local de la app del micrófono (make mic-cert)
 host/mic_client/.certs/

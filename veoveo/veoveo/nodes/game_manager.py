@@ -29,7 +29,7 @@ from rclpy.qos import DurabilityPolicy, QoSProfile, ReliabilityPolicy
 from std_msgs.msg import String
 from veoveo_interfaces.srv import Detect
 
-from veoveo.core.calibracion import cargar_calibracion
+from veoveo.core.calibracion import cargar_calibracion, resolver_calibracion
 from veoveo.core.catalog import load_catalog
 from veoveo.core.clue_llm import GeneradorPista2
 from veoveo.core.frases import load_frases, load_muletillas
@@ -73,6 +73,9 @@ class GameManager(Node):
         super().__init__('game_manager')
         self.declare_parameter('config_dir', '')
         self.declare_parameter('session_file', 'session.yaml')
+        # Calibración del salón; vacío = VEOVEO_CALIBRATION o calibration.local.yaml
+        # junto a la configuración, y si no hay, el ejemplo del repo (con alerta).
+        self.declare_parameter('calibration_file', '')
         self.declare_parameter('seed', -1)
         self.declare_parameter('autostart', False)   # solo para pruebas; en sesión, cmd start
         self.declare_parameter('autostart_delay_s', 1.0)
@@ -90,7 +93,7 @@ class GameManager(Node):
         cfg_dir = Path(cfg_dir)
         session = load_session(cfg_dir / self.get_parameter('session_file').value)
         catalog = load_catalog(cfg_dir / 'catalog.yaml')
-        calibration = self._load_calibration(cfg_dir / 'calibration.yaml', catalog)
+        calibration = self._load_calibration(cfg_dir, catalog)
         for m in self._alertas_config:
             self.get_logger().warning(m)
         providers = make_providers(session, cfg_dir)
@@ -180,11 +183,16 @@ class GameManager(Node):
         return lector
     # [/lp]
 
-    def _load_calibration(self, path: Path, catalog) -> dict:
+    def _load_calibration(self, cfg_dir: Path, catalog) -> dict:
         """Carga la calibración con el mismo cargador que el script `calibrar`. Los
         problemas se anotan para emitirlos como evento `alerta` al iniciar la sesión
         (ahora nadie está suscrito a /veoveo/events)."""
+        path, aviso = resolver_calibracion(
+            cfg_dir, self.get_parameter('calibration_file').value)
+        self.get_logger().info(f'calibración: {path}')
         cal, self._alertas_config = cargar_calibracion(path, catalog)
+        if aviso:
+            self._alertas_config.insert(0, aviso)
         return cal
 
     def _aplicar_falla_mock(self, falla: str, cual: str = 'judge_llm'):

@@ -186,6 +186,7 @@ En esta máquina corren otros proyectos ROS 2 (por ejemplo `double3_ros2`). El d
 - **Nunca al repo (es público):**
   - Credenciales de cualquier tipo: service accounts de GCP, `GOOGLE_API_KEY`, tokens, `.env`. Usa `.env.example` con valores vacíos.
   - Identificadores internos: ID del proyecto de Vertex del lab, IPs o hostnames de Orion y de la red del lab, usuarios y contraseñas del robot. Van en config local ignorada (`config/local.yaml`, `.env`).
+  - La calibración real del salón: va en `veoveo/config/calibration.local.yaml`, ignorado. El `calibration.yaml` del repo es solo el ejemplo.
   - Datos de participantes: logs de sesión, transcripciones, audio, frames, listas de puestos con nombres. Esto aplica también a fixtures de tests: usa frases inventadas.
   - Documentos internos: la propuesta a CREA, consentimientos, PDFs del lab o de cursos.
   - Código de terceros, solo con atribución:
@@ -266,7 +267,7 @@ Antes de todo: `make sinfonia-build` (una vez), `NAO_IP` en `.env`, `make bringu
 3. `point_at` (naoqi_perception): el renderer usa el marco del torso y el brazo del lado del objeto (`LArm` si y > 0). Verificar que ese marco es el que espera `ALTracker.pointAt` y si la llamada bloquea; ajustar `point_at` en `renderer.yaml`.
 4. Latencia real de la cámara frontal por rosbridge/DDS y tamaño del frame.
 5. Acceso a Vertex: versión de Flash disponible y costo de una sesión.
-6. Calibración: `make calibrar` con el bringup arriba. Por cada zona y objeto, centrar la cabeza y pulsar Enter (guarda HeadYaw y HeadPitch de `/nao/joint_states`) y escribir el punto medido con cinta. `calibrado` pasa a `true` solo cuando está completo, y el archivo se valida con el cargador del `game_manager` (`make validar-calibracion`). Guía en `docs/bringup.md`.
+6. Calibración: `make calibrar` con el bringup arriba. Escribe `veoveo/config/calibration.local.yaml`, ignorado por git (el `calibration.yaml` del repo es el ejemplo). Por cada zona y objeto, centrar la cabeza y pulsar Enter (guarda HeadYaw y HeadPitch de `/nao/joint_states`) y escribir el punto medido con cinta. `calibrado` pasa a `true` solo cuando está completo, y el archivo se valida con el cargador del `game_manager` (`make validar-calibracion`). Guía en `docs/bringup.md`.
 7. Temperatura: `make bringup DIAG=on` (enciende `converters.diag.enabled` sin editar SinfonIA), verificar con `make bringup-check ARGS=--diag` que `/diagnostics` trae `naoqi_driver_joints:<Joint>` con `Temperature` y pasar a `robot.temperatura_fuente: diagnostics`.
 8. `go_to_posture` Stand y Sit desde el renderer real.
 9. Gestos de `renderer.yaml` › `animaciones`: que existan (sin el prefijo `animations/`), cuánto duran (`s`) y que ninguno señale. Grupos `FaceLed0`…`FaceLed7` para `eyes_spin`. Que bajar el brazo con Stand después de `point_at` se vea natural.

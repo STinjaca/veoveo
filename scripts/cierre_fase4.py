@@ -588,6 +588,9 @@ def correr_sesion(out: Path, seed: int, logs_dir: str, modo: str, al_retirar=Non
         ['ros2', 'launch', 'veoveo', 'juego_sin_robot.launch.py', 'speed:=0.0',
          f'seed:={seed}', f'logs_dir:={logs_dir}',
          f'session_file:={session_file}'],
+        # Siempre el ejemplo del repo, aunque esta máquina tenga calibration.local.yaml:
+        # la prueba espera su alerta de calibrado: false.
+        env={**os.environ, 'VEOVEO_CALIBRATION': str(cfg / 'calibration.yaml')},
         stdout=launch_log, stderr=subprocess.STDOUT, start_new_session=True)
     t0 = time.monotonic()
     fallos = []

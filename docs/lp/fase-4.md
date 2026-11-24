@@ -126,6 +126,10 @@ El barrido avanza con los `plan_done` de sus propios planes `look_at`; la detecc
 
 <<<veoveo/veoveo/nodes/game_manager.py#gm-barrido>>>
 
+La calibración del salón no va al repo, que es público: `make calibrar` la escribe en `calibration.local.yaml`, ignorado por git, y el `calibration.yaml` del repo queda como ejemplo. El `game_manager` elige el archivo así, y avisa al operador si cae al ejemplo:
+
+<<<veoveo/veoveo/core/calibracion.py#resolver-calibracion>>>
+
 La calibración se carga con la misma función que usa el script `calibrar` para validar lo que escribe en el laboratorio. Nunca detiene el juego: lo que falte deja los planes sin `look_at` ni `point_at` (RNF3), y los problemas salen como alertas. Está completa con las tres zonas de `fsm.ZONAS`, la pose de la clase y, para cada objeto del catálogo, su zona, su pose y su punto; los ángulos se revisan contra los límites articulares de la cabeza del NAO V6:
 
 <<<veoveo/veoveo/core/calibracion.py#cargar-calibracion>>>
@@ -170,7 +174,7 @@ La verificación revisa los campos comunes y el `ts` de cada evento, el modo y e
 
 **Queda para Orion:**
 
-- Calibrar `calibration.yaml` en el salón con `make calibrar` (hoy dice `calibrado: false`; la prueba sin robot es `make cierre-calibracion`).
+- Calibrar el salón con `make calibrar`, que escribe `calibration.local.yaml` (ignorado por git); la prueba sin robot es `make cierre-calibracion`.
 - Probar contra Orion el bringup de SinfonIA dentro del proyecto `veoveo` (`make bringup`, `make bringup-check`; guía en `docs/bringup.md`).
 
 **Riesgos abiertos:**
