@@ -92,7 +92,7 @@ El LLM del juez responde con el objeto nombrado (un id del catálogo o nada), si
 |---|---|---|
 | 1 | `look_at` y `point_at` | Sí |
 | 2 | `vision_node` y proveedor `genai` (Gemini) | Sí (con mock antes) |
-| 3 | Renderer: `look_at`, `wait`, `plan_done` | Sí (con mock antes) |
+| 3 | `behavior_renderer`: `look_at`, `point_at`, `wait`, `breathing`, `eyes_spin`, gestos, `plan_done` y `plan_progress` | Sí (con mock antes) |
 | 4 | `game_manager` | No |
 | 4b | Juez con LLM, resiliencia y expresividad | No |
 | 4c | Guion inteligente y pistas del LLM: modo por sesión, pistas, respaldo y latencia | No |
@@ -124,6 +124,7 @@ Sin acceso al robot ni a Vertex AI, primero se avanzan las fases que no los nece
 | DOM (*Document Object Model*) | El árbol de elementos de una página web, que el JavaScript lee y modifica |
 | Esquema JSON (*JSON Schema*) | Descripción de la forma que debe tener un JSON. Se le pasa a Gemini para que su respuesta tenga exactamente los campos pedidos |
 | Efecto | Lo que la máquina de estados le pide al nodo que haga: publicar un plan, abrir un turno, registrar un evento |
+| Fin de habla | Cómo sabe el renderer que el robot terminó una frase: el servicio `say` bloquea (`bloqueante`) o se espera la duración estimada (`duracion`) |
 | Flash / Flash-Lite | Familias de modelos de Gemini pensadas para baja latencia; Flash-Lite es la más liviana |
 | *Flush* / *fsync* | Vaciar el buffer del programa hacia el sistema operativo / forzar que el sistema operativo lo escriba en el disco |
 | FSM (*finite state machine*) | Máquina de estados finitos. En el texto se dice "máquina de estados"; FSM queda para nombres de código (`fsm.py`, `SessionFSM`) |
@@ -143,11 +144,13 @@ Sin acceso al robot ni a Vertex AI, primero se avanzan las fases que no los nece
 | Modo | `modo` de `session.yaml`: `llm` es el sistema del estudio; `guion`, solo para desarrollo sin red, hace que el guion inteligente genere todas las frases |
 | Modo degradado | Lo que pasa cuando la red falla: decide el juez determinista, las frases salen del banco, la pista 2 sale de la regla del guion y la visión se reemplaza por la calibración. Los eventos llevan `degradado: true` |
 | NAOqi | Sistema del robot NAO que expone voz, motores, cámara y LED |
+| NAOqi falso | Nodo de la prueba de cierre de la fase 3 que ofrece los servicios y tópicos de SinfonIA bajo `/nao` y registra cuándo llega cada llamada y cuándo suena cada frase |
 | NAT (*network address translation*) | Traducción de direcciones de red. La red de Docker en el Mac pasa por NAT, que ya bloqueó el audio del driver del robot; por eso el micrófono corre en el host |
 | Nodo, tópico, servicio | Proceso de ROS 2; canal de publicación y suscripción; llamada con petición y respuesta |
-| Plan | Lista de acciones del robot (`say`, `look_at`, `point_at`, `set_leds`, `wait`) que ejecuta el `behavior_renderer` |
+| Plan | Lista de acciones del robot (`say`, `look_at`, `point_at`, `set_leds`, `wait`, `breathing`, `eyes_spin`, `play_animation`, `go_to_posture`) que ejecuta el `behavior_renderer` |
 | Playwright | Biblioteca que controla un navegador desde un programa. La prueba de cierre de la consola la usa con Chrome sin ventana |
 | Preflight | Verificación de la conexión antes de iniciar la sesión. Avisa si algo falla, pero no bloquea |
+| Puerto | Interfaz abstracta por la que el núcleo habla con algo externo; el `Robot` del renderer, que el nodo implementa con ROS 2 y los tests con un robot falso |
 | QoS (*quality of service*) | Política de entrega de un tópico en ROS 2. `/veoveo/state` usa *transient local*: quien se suscribe tarde recibe el último estado |
 | RF / RNF | Requisito funcional / requisito no funcional, numerados en `docs/diseno.md` § Requisitos |
 | ROS 2 (*Robot Operating System 2*) | Marco de software para robots: nodos que se comunican por tópicos y servicios |

@@ -21,7 +21,6 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 import rclpy
-import yaml
 from ament_index_python.packages import get_package_share_directory
 from rclpy.callback_groups import MutuallyExclusiveCallbackGroup
 from rclpy.executors import MultiThreadedExecutor
@@ -30,6 +29,7 @@ from rclpy.qos import DurabilityPolicy, QoSProfile, ReliabilityPolicy
 from std_msgs.msg import String
 from veoveo_interfaces.srv import Detect
 
+from veoveo.core.calibracion import cargar_calibracion
 from veoveo.core.catalog import load_catalog
 from veoveo.core.clue_llm import GeneradorPista2
 from veoveo.core.frases import load_frases, load_muletillas
@@ -90,7 +90,7 @@ class GameManager(Node):
         cfg_dir = Path(cfg_dir)
         session = load_session(cfg_dir / self.get_parameter('session_file').value)
         catalog = load_catalog(cfg_dir / 'catalog.yaml')
-        calibration = self._load_calibration(cfg_dir / 'calibration.yaml')
+        calibration = self._load_calibration(cfg_dir / 'calibration.yaml', catalog)
         for m in self._alertas_config:
             self.get_logger().warning(m)
         providers = make_providers(session, cfg_dir)
@@ -180,19 +180,11 @@ class GameManager(Node):
         return lector
     # [/lp]
 
-    def _load_calibration(self, path: Path) -> dict:
-        """Carga la calibración. Los problemas se anotan para emitirlos como evento
-        `alerta` al iniciar la sesión (ahora nadie está suscrito a /veoveo/events)."""
-        self._alertas_config = []
-        if not path.is_file():
-            self._alertas_config.append(
-                f'Falta {path.name}: los planes no llevarán look_at ni point_at.')
-            return {}
-        with open(path, encoding='utf-8') as f:
-            cal = yaml.safe_load(f) or {}
-        if not cal.get('calibrado', False):
-            self._alertas_config.append(
-                f'{path.name} no está calibrado (calibrado: false): poses y puntos de ejemplo.')
+    def _load_calibration(self, path: Path, catalog) -> dict:
+        """Carga la calibración con el mismo cargador que el script `calibrar`. Los
+        problemas se anotan para emitirlos como evento `alerta` al iniciar la sesión
+        (ahora nadie está suscrito a /veoveo/events)."""
+        cal, self._alertas_config = cargar_calibracion(path, catalog)
         return cal
 
     def _aplicar_falla_mock(self, falla: str, cual: str = 'judge_llm'):

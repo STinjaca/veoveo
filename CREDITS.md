@@ -23,7 +23,7 @@ Murillo Cristancho, N. M. (2026). *Asistente Personal basado en robot NAO usando
 - Autor: **Nicolas Migul Murillo Cristancho** (nombre tal como aparece en el README de su repo; la cita formal usa las iniciales N. M.)
 - Repo: https://github.com/nicolas23589/PersonalAgentNAO
 - Commit de referencia: `03af86b8c180804e9d2a911ca4c02344d8739ecb`
-- Qué se reutilizará: el cliente de Vertex AI y Gemini con su configuración de credenciales.
+- Qué se reutiliza: la idea de usar Gemini por Vertex AI y el patrón de componente Python dentro de un nodo. No se copia código de Murillo: el cliente es el SDK `google-genai`, con las credenciales de sus variables de entorno.
 
 ## Relación entre los repos
 
@@ -59,3 +59,4 @@ Cada archivo copiado o adaptado se registra aquí y conserva en su cabecera los 
 | Archivo aquí | Autor(es) y aporte de cada uno | Repo | Commit | Ruta de origen | Cambios hechos aquí |
 |---|---|---|---|---|---|
 | `host/mic_client/mic_client/stt.py` (`a_float` y `TranscriptorOpenAI.transcribir`) | Peña: la función `transcribe` (int16 a float y llamada a Whisper en español). El archivo de Peña no tiene cambios de Murillo en el repo de Peña; Murillo lo modificó después solo en su fork, y aquí no se usa esa versión | https://github.com/juanppjaime/ArquitecturaEmocionalNAO | `bdcebb7` | `src/speech_2_text/speech_2_text/speech_2_text_node.py` | La conversión es una función aparte que comparten tres backends (openai-whisper, faster-whisper, mlx-whisper); se agrega el `initial_prompt` con el catálogo; el error se propaga para registrarlo en lugar de devolver "" |
+| `veoveo/veoveo/core/renderer.py` y `veoveo/veoveo/nodes/behavior_renderer.py` | Peña: todo el archivo de origen (cola de acciones, `_preprocess_actions`, `_ensure_posture`, `_parse_color`, `_infer_posture_from_anim` y las acciones `say`, `set_leds`, `go_to_posture`, `point_at` y `play_animation`). Según `git log --follow` y `git blame`, el archivo es de autoría única de Peña; Murillo solo le agregó en su fork la suscripción a `/tts/say`, que aquí no se usa | https://github.com/juanppjaime/ArquitecturaEmocionalNAO | `af42b33` | `src/behavior_renderer/behavior_renderer/behavior_renderer_node.py` | Lógica separada de ROS (`core/renderer.py`, puerto `Robot`, reloj inyectado); planes en orden con `plan_done` por plan en lugar de vaciar la cola; `say` siempre sincrónico con una estrategia de fin de frase y aviso `habla_inicio`; normalización al empezar el plan; sin `move_to`, sin ojos morados ni `/interaction/state`; acciones nuevas `look_at`, `wait`, `breathing` y `eyes_spin`; `point_at` con el brazo del lado del objeto y `play_animation` con nombres lógicos de `config/renderer.yaml` |

@@ -19,6 +19,14 @@ services:
       - log:/workspace/veoveo_ws/log
       # SDK de Gemini (make genai-deps), fuera de la imagen compartida.
       - pydeps:/opt/veoveo-py
+      # Bringup de SinfonIA (make sinfonia-build, make bringup): las fuentes del workspace
+      # compartido, SOLO LECTURA, y su build/install/log en volúmenes propios veoveo_sinfonia_*.
+      # El build/install/log del workspace compartido no se toca. SINFONIA_SRC es relativo
+      # a esta carpeta (docker/); por defecto, el src/ que contiene este repo.
+      - ${SINFONIA_SRC:-../..}:/workspace/sinfonia_src:ro
+      - sinfonia_build:/workspace/sinfonia_ws/build
+      - sinfonia_install:/workspace/sinfonia_ws/install
+      - sinfonia_log:/workspace/sinfonia_ws/log
     env_file:
       - path: ../.env
         required: false
@@ -45,3 +53,9 @@ volumes:
     name: veoveo_log
   pydeps:
     name: veoveo_pydeps
+  sinfonia_build:
+    name: veoveo_sinfonia_build
+  sinfonia_install:
+    name: veoveo_sinfonia_install
+  sinfonia_log:
+    name: veoveo_sinfonia_log

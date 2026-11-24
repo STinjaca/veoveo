@@ -44,20 +44,13 @@ El contrato está en el diseño; aquí no se repite:
 | El banco tiene su propia semilla (`semilla_frases`), registrada en `preflight` y en cada `reaccion` del banco; el mock del LLM usa otra | Sesión reproducible sin que el mock altere la secuencia de frases del juego |
 | `config/frases.yaml` tiene una sección `guion` (una frase fija por momento) y una `banco` (varias); cómo arma sus frases cada modo se describe en el capítulo de la fase 4c | Las frases del respaldo y del modo guion viven en un solo archivo y pasan por el mismo filtro |
 | Cada frase del robot es un evento `reaccion` con `momento`, también el coro, el anuncio y la espera | El registro permite reconstruir todo lo que dijo el robot |
-| Acciones nuevas y abstractas en los planes: `breathing`, `eyes_spin` y gestos con `play_animation` | `plans.py` no depende de SinfonIA; el renderer las traduce en la fase 3 |
+| Acciones nuevas y abstractas en los planes: `breathing`, `eyes_spin` y gestos con `play_animation` por nombre lógico (`coro`, `anuncio`, `acierto`) | `plans.py` no depende de SinfonIA; el `behavior_renderer` las traduce (capítulo de la fase 3) |
 | La vida autónoma se implementa como respiración (`breathing`), no con `set_autonomous_state` | En SinfonIA, apagar la vida autónoma tarda más de 2 s y vuelve a Stand, y encenderla activa el modo `interactive`, que gira la cabeza hacia la gente |
 | El plan de barrido (`mirar`) se arma en `plans.py` | Las reglas de expresividad se prueban sobre todos los planes, barrido incluido |
 
-### Interfaz de SinfonIA para la fase 3
+### Interfaces de SinfonIA
 
-El renderer usará estas interfaces del bringup (`namespace: nao`):
-
-| Acción del plan | Interfaz | Tipo | Nodo |
-|---|---|---|---|
-| `breathing {enabled}` | servicio `/nao/toggle_breathing` | `naoqi_utilities_msgs/srv/SetBreathing` (`joint_group: "Body"`, `enabled`) | `naoqi_manipulation` (ALMotion.setBreathEnabled; solo en Stand) |
-| `set_leds {color}` | tópico `/nao/set_leds` | `naoqi_utilities_msgs/msg/LedParameters` (`name: "FaceLeds"`, `red`, `green`, `blue` 0–255, `duration`) | `naoqi_miscellaneous` (ALLeds.fadeRGB) |
-| `eyes_spin {color, s}` | tópico `/nao/set_leds`, una secuencia sobre los segmentos de los ojos | `LedParameters` | No hay interfaz de giro; el renderer la arma |
-| Vida autónoma completa (no se usa) | servicio `/nao/set_autonomous_state` | `std_srvs/srv/SetBool` | `naoqi_miscellaneous` (ALAutonomousLife) |
+Las acciones de expresividad las ejecuta el `behavior_renderer` con las interfaces del bringup bajo `/nao`; la tabla completa está en `docs/lp/fase-3.md` § Interfaces de SinfonIA. La vida autónoma completa (`/nao/set_autonomous_state`, `std_srvs/srv/SetBool`, ALAutonomousLife) no se usa.
 
 ### Eventos propios de esta fase
 
@@ -178,7 +171,7 @@ Verifican además el preflight omitido, un `juez_llm` por cada intento que fue a
 **Lo que no cubre:**
 
 - Gemini real: estos tests usan el mock del juez. Las pruebas reales y la latencia están en `docs/lp/fase-2.md`.
-- La interfaz real de SinfonIA: los nombres de las animaciones y el giro de ojos se verifican en Orion (fase 3).
+- La interfaz real de SinfonIA: los nombres de las animaciones y el giro de ojos se verifican en Orion (`docs/lp/fase-3.md` § Estado).
 
 ## Estado
 
@@ -186,7 +179,6 @@ Verifican además el preflight omitido, un `juez_llm` por cada intento que fue a
 
 **Falta:**
 
-- Renderer: `breathing`, `eyes_spin`, gestos y `/veoveo/plan_progress` (fase 3).
 - `mic_client` (fase 5), con los requisitos de abajo.
 
 **Riesgos abiertos:**
