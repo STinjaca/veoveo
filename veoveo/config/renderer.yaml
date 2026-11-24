@@ -12,3 +12,13 @@ habla:
   margen_s: 0.3
 
 postura_espera_s: 0.8     # espera después de go_to_posture (Peña)
+
+# look_at {yaw, pitch, t}: /nao/joint_trajectory con HeadYaw y HeadPitch. naoqi_driver
+# llama setAngles con la fracción de velocidad de velocities[0], así que `t` se
+# traduce a esa fracción con las velocidades máximas. Por verificar en Orion que
+# el giro dure `t` (checklist, punto 2).
+cabeza:
+  t_defecto_s: 0.8
+  vel_max: {yaw: 8.27, pitch: 7.19}          # rad/s, NAO V6
+  vel_min: 0.05                              # fracción mínima de la velocidad máxima
+  limites: {yaw: [-2.0857, 2.0857], pitch: [-0.672, 0.5149]}   # rad

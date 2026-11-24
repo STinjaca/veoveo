@@ -260,3 +260,35 @@ def test_normalizar_inserta_postura_antes_de_un_gesto():
     assert rend.normalizar(acts) == [{'type': 'go_to_posture', 'name': 'Stand'}, acts[0]]
     rend.current_posture = 'Stand'
     assert rend.normalizar(acts) == acts
+
+
+# ------------------------------------------------------------------ look_at
+
+def test_look_at_traduce_t_a_velocidad_y_espera():
+    rend, robot, reloj, dones, _ = hacer()
+    rend.recibir(plan('p', {'type': 'look_at', 'yaw': 0.6, 'pitch': 0.1, 't': 0.8},
+                      {'type': 'look_at', 'yaw': -0.6, 'pitch': 0.1, 't': 0.8}))
+    rend.paso()
+    a, b = robot.datos('cabeza')
+    assert (a['yaw'], a['pitch'], a['t']) == (0.6, 0.1, 0.8)
+    assert a['velocidad'] == pytest.approx(0.6 / 8.27 / 0.8)
+    assert b['velocidad'] == pytest.approx(1.2 / 8.27 / 0.8)    # desde la pose anterior
+    assert reloj.now() == pytest.approx(1.6) and dones[0]['ok']
+
+
+def test_look_at_limita_angulos_y_velocidad():
+    rend, robot, reloj, *_ = hacer({'cabeza': {'vel_min': 0.1}})
+    rend.recibir(plan('p', {'type': 'look_at', 'yaw': 5.0, 'pitch': -3.0, 't': 0.01},
+                      {'type': 'look_at', 'yaw': 2.0857, 'pitch': -0.672}))
+    rend.paso()
+    a, b = robot.datos('cabeza')
+    assert (a['yaw'], a['pitch']) == (2.0857, -0.672)
+    assert a['velocidad'] == 1.0 and a['t'] == pytest.approx(2.0857 / 8.27)
+    assert b['velocidad'] == 0.1 and b['t'] == 0.8          # sin giro: t por defecto
+
+
+def test_look_at_invalido():
+    rend, robot, *_, dones, _ = hacer()
+    rend.recibir(plan('p', {'type': 'look_at', 'yaw': 'x'}))
+    rend.paso()
+    assert robot.llamadas == [] and dones[0]['ok'] is False

@@ -73,6 +73,10 @@ class Robot(ABC):
     @abstractmethod
     def leds(self, nombre: str, r: int, g: int, b: int, duracion: float) -> None:
         """Tópico `set_leds` de naoqi_miscellaneous (fadeRGB, no bloquea)."""
+
+    @abstractmethod
+    def cabeza(self, yaw: float, pitch: float, velocidad: float, t: float) -> None:
+        """Tópico `joint_trajectory` de naoqi_driver (setAngles, no bloquea)."""
 # [/lp]
 
 
@@ -148,6 +152,28 @@ class FinPorDuracion(FinDeHabla):
 # ------------------------------------------------------------ configuración
 
 @dataclass
+class ConfigCabeza:
+    t_defecto_s: float = 0.8
+    vel_max_yaw: float = 8.27       # rad/s, NAO V6
+    vel_max_pitch: float = 7.19
+    vel_min: float = 0.05           # fracción de la velocidad máxima
+    yaw_lim: tuple = (-2.0857, 2.0857)
+    pitch_lim: tuple = (-0.672, 0.5149)
+
+    @classmethod
+    def desde_dict(cls, d: Optional[dict]) -> 'ConfigCabeza':
+        d = d or {}
+        vel = d.get('vel_max') or {}
+        lim = d.get('limites') or {}
+        return cls(t_defecto_s=float(d.get('t_defecto_s', cls.t_defecto_s)),
+                   vel_max_yaw=float(vel.get('yaw', cls.vel_max_yaw)),
+                   vel_max_pitch=float(vel.get('pitch', cls.vel_max_pitch)),
+                   vel_min=float(d.get('vel_min', cls.vel_min)),
+                   yaw_lim=tuple(float(x) for x in lim.get('yaw', cls.yaw_lim)),
+                   pitch_lim=tuple(float(x) for x in lim.get('pitch', cls.pitch_lim)))
+
+
+@dataclass
 class ConfigRenderer:
     """Contenido de `config/renderer.yaml`, con valores por defecto."""
     fin_de_habla: str = 'bloqueante'
@@ -155,6 +181,7 @@ class ConfigRenderer:
     margen_habla_s: float = 0.3
     postura_espera_s: float = 0.8      # Peña: espera después de go_to_posture
     leds_grupo: str = 'FaceLeds'
+    cabeza: ConfigCabeza = field(default_factory=ConfigCabeza)
     extra: dict = field(default_factory=dict)
 
     @classmethod
@@ -167,6 +194,7 @@ class ConfigRenderer:
             margen_habla_s=float(habla.get('margen_s', cls.margen_habla_s)),
             postura_espera_s=float(d.get('postura_espera_s', cls.postura_espera_s)),
             leds_grupo=str((d.get('ojos') or {}).get('grupo', cls.leds_grupo)),
+            cabeza=ConfigCabeza.desde_dict(d.get('cabeza')),
             extra=d,
         )
         cfg.validar()
@@ -216,6 +244,7 @@ class Renderer:
         self.fin = fin_de_habla or self.cfg.estrategia_fin()
         self.cola: 'queue.Queue' = queue.Queue()
         self.current_posture: Optional[str] = None
+        self.pose_cabeza = (0.0, 0.0)   # última pose pedida; Stand deja la cabeza al frente
         self._lock = threading.Lock()
 
     # ------------------------------------------------------------ entrada
@@ -386,6 +415,7 @@ class Renderer:
         r = self.robot.postura(needed)
         if r.ok:
             self.current_posture = needed
+            self.pose_cabeza = (0.0, 0.0)   # las posturas dejan la cabeza al frente
         else:
             self.log('warning', f'go_to_posture {needed!r} falló: {r.mensaje}')
         self.reloj.sleep(self.cfg.postura_espera_s)
@@ -426,6 +456,34 @@ class Renderer:
     def _leds(self, name: str, r, g, b, duration: float) -> None:
         self.robot.leds(name, _canal(r), _canal(g), _canal(b), max(0.05, min(2.0, duration)))
 
+    # [lp:accion-look-at]
+    def _accion_look_at(self, action: dict) -> Resultado:
+        """Gira la cabeza a (yaw, pitch) en `t` segundos y espera a que llegue.
+
+        El `joint_trajectory` de naoqi_driver llama `setAngles` con la fracción de
+        velocidad de `velocities[0]` (no usa `time_from_start`) y no bloquea. Por
+        eso la duración pedida se traduce a la fracción que recorre el giro más
+        largo de los dos en `t`, y el renderer espera `t` (o lo que tarde a la
+        velocidad máxima, si `t` es muy corto).
+        """
+        c = self.cfg.cabeza
+        try:
+            yaw = _limitar(float(action['yaw']), c.yaw_lim)
+            pitch = _limitar(float(action['pitch']), c.pitch_lim)
+            t = float(action.get('t') or c.t_defecto_s)
+        except (KeyError, TypeError, ValueError):
+            self.log('warning', f'Parámetros inválidos en look_at: {action}')
+            return Resultado(False, 'look_at inválido')
+        yaw0, pitch0 = self.pose_cabeza
+        t_min = max(abs(yaw - yaw0) / c.vel_max_yaw, abs(pitch - pitch0) / c.vel_max_pitch)
+        t = max(t, t_min)
+        velocidad = _limitar(t_min / t if t > 0 else 1.0, (c.vel_min, 1.0))
+        self.robot.cabeza(yaw, pitch, velocidad, t)
+        self.pose_cabeza = (yaw, pitch)
+        self.reloj.sleep(t)
+        return Resultado(True)
+    # [/lp]
+
     def _accion_go_to_posture(self, action: dict) -> Resultado:
         name = str(action.get('name', '')).strip()
         if not name:
@@ -455,6 +513,10 @@ class Renderer:
 def _misma_postura(a: Optional[str], b: Optional[str]) -> bool:
     """naoqi_manipulation compara las posturas en minúsculas."""
     return bool(a) and bool(b) and a.lower() == b.lower()
+
+
+def _limitar(v: float, lim) -> float:
+    return max(lim[0], min(lim[1], v))
 
 
 def _canal(v) -> int:
