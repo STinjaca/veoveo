@@ -77,6 +77,11 @@ class Robot(ABC):
     @abstractmethod
     def cabeza(self, yaw: float, pitch: float, velocidad: float, t: float) -> None:
         """Tópico `joint_trajectory` de naoqi_driver (setAngles, no bloquea)."""
+
+    @abstractmethod
+    def point_at(self, effector: str, x: float, y: float, z: float, frame: int,
+                 velocidad: float) -> Resultado:
+        """Servicio `point_at` de naoqi_perception (ALTracker.pointAt)."""
 # [/lp]
 
 
@@ -174,6 +179,20 @@ class ConfigCabeza:
 
 
 @dataclass
+class ConfigPointAt:
+    velocidad: float = 0.3          # Peña
+    sostener_s: float = 1.0         # Peña: espera después de señalar
+    bajar_brazo: bool = True        # go_to_posture(Stand) forzado al terminar
+
+    @classmethod
+    def desde_dict(cls, d: Optional[dict]) -> 'ConfigPointAt':
+        d = d or {}
+        return cls(velocidad=float(d.get('velocidad', cls.velocidad)),
+                   sostener_s=float(d.get('sostener_s', cls.sostener_s)),
+                   bajar_brazo=bool(d.get('bajar_brazo', cls.bajar_brazo)))
+
+
+@dataclass
 class ConfigRenderer:
     """Contenido de `config/renderer.yaml`, con valores por defecto."""
     fin_de_habla: str = 'bloqueante'
@@ -182,6 +201,7 @@ class ConfigRenderer:
     postura_espera_s: float = 0.8      # Peña: espera después de go_to_posture
     leds_grupo: str = 'FaceLeds'
     cabeza: ConfigCabeza = field(default_factory=ConfigCabeza)
+    point_at: ConfigPointAt = field(default_factory=ConfigPointAt)
     extra: dict = field(default_factory=dict)
 
     @classmethod
@@ -195,6 +215,7 @@ class ConfigRenderer:
             postura_espera_s=float(d.get('postura_espera_s', cls.postura_espera_s)),
             leds_grupo=str((d.get('ojos') or {}).get('grupo', cls.leds_grupo)),
             cabeza=ConfigCabeza.desde_dict(d.get('cabeza')),
+            point_at=ConfigPointAt.desde_dict(d.get('point_at')),
             extra=d,
         )
         cfg.validar()
@@ -484,6 +505,40 @@ class Renderer:
         return Resultado(True)
     # [/lp]
 
+    # [lp:accion-point-at]
+    def _accion_point_at(self, action: dict) -> Resultado:
+        """Señala (x, y, z) en el marco del torso con el brazo del lado del objeto.
+
+        La regla del lado (LArm si y > 0, RArm si no) la aplica el renderer
+        aunque el plan traiga otro `effector`: cruzar el brazo frente al cuerpo
+        tapa la cara y puede chocar. Después sostiene el gesto y, si
+        `point_at.bajar_brazo`, vuelve a Stand para bajar el brazo.
+        """
+        try:
+            x, y, z = (float(action[k]) for k in ('x', 'y', 'z'))
+        except (KeyError, TypeError, ValueError):
+            self.log('warning', f'Parámetros inválidos en point_at: {action}')
+            return Resultado(False, 'point_at inválido')
+        effector = efector_por_lado(y)
+        if action.get('effector') and action['effector'] != effector:
+            self.log('warning', f'point_at: effector {action["effector"]} cambiado a {effector} '
+                                f'(y = {y:.2f})')
+        frame = FRAMES.get(str(action.get('frame', 'TORSO')).upper(), 0)
+        try:
+            speed = float(action.get('speed', self.cfg.point_at.velocidad))
+        except (TypeError, ValueError):
+            speed = self.cfg.point_at.velocidad
+        speed = max(0.05, min(0.8, speed))
+        r = self._ensure_posture('Stand')
+        r2 = self.robot.point_at(effector, x, y, z, frame, speed)
+        if not r2.ok:
+            self.log('warning', f'point_at falló: {r2.mensaje}')
+        self.reloj.sleep(self.cfg.point_at.sostener_s)
+        r3 = self._ensure_posture('Stand', force=True) if self.cfg.point_at.bajar_brazo \
+            else Resultado(True)
+        return Resultado(r.ok and r2.ok and r3.ok, r2.mensaje)
+    # [/lp]
+
     def _accion_go_to_posture(self, action: dict) -> Resultado:
         name = str(action.get('name', '')).strip()
         if not name:
@@ -513,6 +568,16 @@ class Renderer:
 def _misma_postura(a: Optional[str], b: Optional[str]) -> bool:
     """naoqi_manipulation compara las posturas en minúsculas."""
     return bool(a) and bool(b) and a.lower() == b.lower()
+
+
+FRAMES = {'TORSO': 0, 'WORLD': 1, 'ROBOT': 2}     # constantes de PointAt.srv
+
+
+# [lp:efector-por-lado]
+def efector_por_lado(y: float) -> str:
+    """Brazo del lado del objeto: y > 0 es la izquierda del robot (marco TORSO)."""
+    return 'LArm' if y > 0 else 'RArm'
+# [/lp]
 
 
 def _limitar(v: float, lim) -> float:

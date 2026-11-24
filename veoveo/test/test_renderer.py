@@ -10,7 +10,8 @@ import json
 import pytest
 
 from veoveo.core.renderer import (ConfigRenderer, FinBloqueante, FinPorDuracion, Renderer,
-                                  Resultado, Robot, _parse_color, estimar_habla_s)
+                                  Resultado, Robot, _parse_color, efector_por_lado,
+                                  estimar_habla_s)
 
 
 class RelojFalso:
@@ -292,3 +293,49 @@ def test_look_at_invalido():
     rend.recibir(plan('p', {'type': 'look_at', 'yaw': 'x'}))
     rend.paso()
     assert robot.llamadas == [] and dones[0]['ok'] is False
+
+
+# ----------------------------------------------------------------- point_at
+
+@pytest.mark.parametrize('y,brazo', [(0.55, 'LArm'), (-0.7, 'RArm'), (0.0, 'RArm')])
+def test_point_at_brazo_del_lado_del_objeto(y, brazo):
+    rend, robot, *_ = hacer()
+    rend.current_posture = 'Stand'
+    otro = 'RArm' if brazo == 'LArm' else 'LArm'
+    rend.recibir(plan('p', {'type': 'point_at', 'x': 1.2, 'y': y, 'z': -0.1,
+                            'effector': otro, 'frame': 'TORSO'}))
+    rend.paso()
+    d = robot.datos('point_at')[0]
+    assert d['effector'] == brazo and d['frame'] == 0 and d['velocidad'] == 0.3
+
+
+def test_point_at_en_stand_sostiene_y_baja_el_brazo():
+    rend, robot, reloj, dones, _ = hacer()
+    rend.recibir(plan('p', {'type': 'point_at', 'x': 1.0, 'y': 0.5, 'z': 0.0}))
+    rend.paso()
+    assert robot.nombres() == ['postura', 'point_at', 'postura']   # Stand, señala, baja
+    t_point = robot.llamadas[1][0]
+    assert robot.llamadas[2][0] - t_point == pytest.approx(1.0)
+    assert dones[0]['ok']
+
+
+def test_point_at_sin_bajar_brazo():
+    rend, robot, *_ = hacer({'point_at': {'bajar_brazo': False, 'sostener_s': 0.5}})
+    rend.current_posture = 'Stand'
+    rend.recibir(plan('p', {'type': 'point_at', 'x': 1.0, 'y': -0.5, 'z': 0.0, 'speed': 5}))
+    rend.paso()
+    assert robot.nombres() == ['point_at'] and robot.datos('point_at')[0]['velocidad'] == 0.8
+
+
+def test_point_at_falla():
+    rend, robot, *_, dones, _ = hacer(fallan={'point_at'})
+    rend.current_posture = 'Stand'
+    rend.recibir(plan('p', {'type': 'point_at', 'x': 1.0, 'y': -0.5, 'z': 0.0}))
+    rend.paso()
+    assert dones[0]['ok'] is False
+
+
+def test_plans_y_renderer_eligen_el_mismo_brazo():
+    from veoveo.core.plans import point_at
+    for y in (0.9, 0.01, 0.0, -0.3):
+        assert point_at({'x': 1, 'y': y, 'z': 0})[0]['effector'] == efector_por_lado(y)
