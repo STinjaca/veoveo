@@ -35,3 +35,13 @@ point_at:
 # se enciende con el robot en Stand.
 respiracion:
   grupo: Body
+
+# Ojos: set_leds {color} usa `grupo`; eyes_spin {color, t} gira sobre `segmentos`
+# con /nao/set_leds (no hay interfaz de giro) sin detener la cola. Por verificar en
+# Orion que existan los grupos FaceLed0..7 de ALLeds y que el giro se vea.
+ojos:
+  grupo: FaceLeds
+  segmentos: [FaceLed0, FaceLed1, FaceLed2, FaceLed3, FaceLed4, FaceLed5, FaceLed6, FaceLed7]
+  periodo_s: 0.08          # un segmento cada 80 ms
+  tenue: 0.15              # brillo de los segmentos apagados (fracción del color)
+  t_defecto_s: 1.5

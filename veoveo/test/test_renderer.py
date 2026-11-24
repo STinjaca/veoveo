@@ -6,12 +6,13 @@ inmediato). Así se prueban las dos estrategias de fin de frase sin dormir.
 """
 
 import json
+import time
 
 import pytest
 
-from veoveo.core.renderer import (ConfigRenderer, FinBloqueante, FinPorDuracion, Renderer,
-                                  Resultado, Robot, _parse_color, efector_por_lado,
-                                  estimar_habla_s)
+from veoveo.core.renderer import (ConfigRenderer, FinBloqueante, FinPorDuracion, GiroOjos,
+                                  Renderer, Resultado, Robot, _parse_color, cuadros_giro,
+                                  efector_por_lado, estimar_habla_s)
 
 
 class RelojFalso:
@@ -79,12 +80,25 @@ class RobotFalso(Robot):
         return self._reg('animacion', nombre=nombre)
 
 
+class GiroFalso:
+    """Registra el giro de ojos en lugar de correr su hilo."""
+
+    def __init__(self, robot):
+        self.robot = robot
+
+    def iniciar(self, rgb, t):
+        self.robot._reg('giro', rgb=rgb, t=t)
+
+    def detener(self):
+        self.robot._reg('giro_fin')
+
+
 def hacer(cfg=None, **kw):
     reloj = RelojFalso()
     robot = RobotFalso(reloj, **kw)
     dones, progresos = [], []
     rend = Renderer(robot, ConfigRenderer.desde_dict(cfg or {}), reloj=reloj,
-                    on_done=dones.append, on_progress=progresos.append)
+                    on_done=dones.append, on_progress=progresos.append, giro=GiroFalso(robot))
     return rend, robot, reloj, dones, progresos
 
 
@@ -138,7 +152,7 @@ def test_accion_que_falla_no_detiene_el_plan_pero_da_ok_false():
     rend, robot, *_, dones, _ = hacer(fallan={'say'})
     rend.recibir(plan('p', say('uno'), {'type': 'set_leds', 'color': 'verde'}))
     rend.paso()
-    assert robot.nombres() == ['say', 'leds']
+    assert robot.nombres() == ['say', 'giro_fin', 'leds']
     assert dones[0]['plan_id'] == 'p' and dones[0]['ok'] is False
 
 
@@ -185,7 +199,7 @@ def test_fin_de_habla(estrategia, say_bloquea, pisa):
     rend.recibir(plan('p', say('veo veo una cosita'), {'type': 'set_leds', 'color': 'verde'}))
     rend.paso()
     fin_frase = robot.habla[0][1]
-    t_leds = robot.llamadas[1][0]
+    t_leds = robot.llamadas[-1][0]
     assert (t_leds < fin_frase) is pisa
     assert (reloj.now() < fin_frase) is pisa
     if estrategia == 'duracion':
@@ -383,3 +397,56 @@ def test_breathing_falla():
     rend.recibir(plan('p', {'type': 'breathing', 'enabled': False}))
     rend.paso()
     assert dones[0]['ok'] is False
+
+
+# ---------------------------------------------------------------- eyes_spin
+
+def test_eyes_spin_no_detiene_la_cola_y_set_leds_lo_termina():
+    rend, robot, reloj, dones, progresos = hacer()
+    rend.recibir(plan('pensando', {'type': 'eyes_spin', 'color': 'blanco', 't': 1.5},
+                      say('A ver.'), {'type': 'breathing', 'enabled': False}))
+    rend.recibir(plan('escuchando', {'type': 'set_leds', 'color': 'azul'}))
+    rend.paso()
+    assert robot.nombres()[:2] == ['giro', 'say']
+    assert robot.llamadas[1][0] == 0.0               # habla sin esperar el giro
+    assert robot.datos('giro')[0] == {'rgb': (255, 255, 255), 't': 1.5}
+    rend.paso()
+    assert robot.nombres()[-2:] == ['giro_fin', 'leds']
+
+
+def test_cuadros_giro():
+    cuadros = cuadros_giro((200, 100, 0), ['A', 'B', 'C'], 0.5)
+    assert cuadros == [[('C', (100, 50, 0)), ('A', (200, 100, 0))],
+                       [('A', (100, 50, 0)), ('B', (200, 100, 0))],
+                       [('B', (100, 50, 0)), ('C', (200, 100, 0))]]
+
+
+def _giro_real(periodo=0.005):
+    llamadas = []
+    giro = GiroOjos(lambda n, r, g, b, d: llamadas.append((n, (r, g, b))), 'FaceLeds',
+                    ['L0', 'L1'], periodo, 0.5)
+    return giro, llamadas
+
+
+def test_giro_real_termina_en_el_color_pedido():
+    giro, llamadas = _giro_real()
+    giro.iniciar((0, 0, 200), 0.05)
+    giro._hilo.join(timeout=2)
+    assert llamadas[0] == ('FaceLeds', (0, 0, 100))
+    assert {n for n, _ in llamadas[1:-1]} <= {'L0', 'L1'} and len(llamadas) > 3
+    assert llamadas[-1] == ('FaceLeds', (0, 0, 200))
+
+
+def test_giro_real_detenido_no_restaura_el_color():
+    giro, llamadas = _giro_real()
+    giro.iniciar((0, 0, 200), 10)
+    time.sleep(0.03)
+    giro.detener()
+    n = len(llamadas)
+    time.sleep(0.03)
+    assert len(llamadas) == n and llamadas[-1][0] != 'FaceLeds'
+
+
+def test_plan_pensando_usa_t():
+    from veoveo.core.plans import eyes_spin
+    assert eyes_spin() == {'type': 'eyes_spin', 'color': 'blanco', 't': 1.5}

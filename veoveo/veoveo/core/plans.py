@@ -14,7 +14,7 @@ Las nuevas, que el renderer implementa en la fase 3: `look_at`, `wait`,
 - `{"type": "wait", "s"}`
 - `{"type": "play_animation", "animation_name"}`: gesto (nombres por verificar en Orion).
 - `{"type": "breathing", "enabled"}`: respiración del modo de vida (micro-movimientos).
-- `{"type": "eyes_spin", "color", "s"}`: ojos girando mientras piensa.
+- `{"type": "eyes_spin", "color", "t"}`: ojos girando mientras piensa (no detiene la cola).
 
 Expresividad (docs/diseno.md § Expresividad del robot). Dos reglas que prueba
 `test_expresividad.py`: las plantillas no dependen del modo (llm o guion), y antes
@@ -89,8 +89,8 @@ def animation(momento: str) -> dict:
     return {'type': 'play_animation', 'animation_name': ANIMACIONES[momento]}
 
 
-def eyes_spin(color: str = LED_NORMAL, s: float = EYES_SPIN_S) -> dict:
-    return {'type': 'eyes_spin', 'color': color, 's': float(s)}
+def eyes_spin(color: str = LED_NORMAL, t: float = EYES_SPIN_S) -> dict:
+    return {'type': 'eyes_spin', 'color': color, 't': float(t)}
 
 
 def go_to_posture(nombre: str) -> dict:

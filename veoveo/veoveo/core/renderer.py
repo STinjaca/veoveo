@@ -158,6 +158,62 @@ class FinPorDuracion(FinDeHabla):
 # [/lp]
 
 
+# ----------------------------------------------------------- ojos girando
+
+# [lp:giro-ojos]
+def cuadros_giro(rgb: tuple, segmentos: list, tenue: float) -> list:
+    """Una vuelta de los ojos: cada cuadro enciende un segmento y atenúa el anterior.
+    Cada cuadro es una lista de (nombre del LED, (r, g, b))."""
+    bajo = tuple(int(c * tenue) for c in rgb)
+    return [[(segmentos[i - 1], bajo), (seg, tuple(rgb))] for i, seg in enumerate(segmentos)]
+
+
+class GiroOjos:
+    """Ojos girando, como una secuencia de `set_leds` en un hilo propio.
+
+    No hay una interfaz de giro en SinfonIA. El giro no bloquea la cola: el robot
+    puede hablar mientras los ojos giran ("pensando"). Termina a los `t` segundos
+    dejando los ojos en el color pedido, o antes si llega otra acción de LEDs.
+    """
+
+    def __init__(self, leds: Callable, grupo: str, segmentos: list, periodo_s: float,
+                 tenue: float):
+        self.leds = leds
+        self.grupo = grupo
+        self.segmentos = list(segmentos)
+        self.periodo_s = periodo_s
+        self.tenue = tenue
+        self._hilo: Optional[threading.Thread] = None
+        self._parar = threading.Event()
+
+    def iniciar(self, rgb: tuple, t: float) -> None:
+        self.detener()
+        self._parar = threading.Event()
+        self._hilo = threading.Thread(target=self._girar, args=(tuple(rgb), t, self._parar),
+                                      daemon=True)
+        self._hilo.start()
+
+    def detener(self) -> None:
+        self._parar.set()
+        if self._hilo is not None and self._hilo is not threading.current_thread():
+            self._hilo.join(timeout=1.0)
+        self._hilo = None
+
+    def _girar(self, rgb: tuple, t: float, parar: threading.Event) -> None:
+        cuadros = cuadros_giro(rgb, self.segmentos, self.tenue)
+        fade = max(0.05, self.periodo_s)
+        self.leds(self.grupo, *(int(c * self.tenue) for c in rgb), fade)
+        fin = time.monotonic() + t
+        i = 0
+        while not parar.wait(self.periodo_s) and time.monotonic() < fin:
+            for nombre, (r, g, b) in cuadros[i % len(cuadros)]:
+                self.leds(nombre, r, g, b, fade)
+            i += 1
+        if not parar.is_set():
+            self.leds(self.grupo, *rgb, fade)
+# [/lp]
+
+
 # ------------------------------------------------------------ configuración
 
 @dataclass
@@ -196,6 +252,29 @@ class ConfigPointAt:
                    bajar_brazo=bool(d.get('bajar_brazo', cls.bajar_brazo)))
 
 
+SEGMENTOS_OJOS = [f'FaceLed{i}' for i in range(8)]
+
+
+@dataclass
+class ConfigOjos:
+    grupo: str = 'FaceLeds'
+    segmentos: list = field(default_factory=lambda: list(SEGMENTOS_OJOS))
+    periodo_s: float = 0.08
+    tenue: float = 0.15
+    t_defecto_s: float = 1.5
+
+    @classmethod
+    def desde_dict(cls, d: Optional[dict]) -> 'ConfigOjos':
+        d = d or {}
+        segs = list(d.get('segmentos') or SEGMENTOS_OJOS)
+        if not segs:
+            raise ValueError('ojos.segmentos no puede estar vacío')
+        return cls(grupo=str(d.get('grupo', cls.grupo)), segmentos=segs,
+                   periodo_s=float(d.get('periodo_s', cls.periodo_s)),
+                   tenue=float(d.get('tenue', cls.tenue)),
+                   t_defecto_s=float(d.get('t_defecto_s', cls.t_defecto_s)))
+
+
 @dataclass
 class ConfigRenderer:
     """Contenido de `config/renderer.yaml`, con valores por defecto."""
@@ -203,7 +282,7 @@ class ConfigRenderer:
     palabras_por_s: float = 2.5
     margen_habla_s: float = 0.3
     postura_espera_s: float = 0.8      # Peña: espera después de go_to_posture
-    leds_grupo: str = 'FaceLeds'
+    ojos: ConfigOjos = field(default_factory=ConfigOjos)
     respiracion_grupo: str = 'Body'
     cabeza: ConfigCabeza = field(default_factory=ConfigCabeza)
     point_at: ConfigPointAt = field(default_factory=ConfigPointAt)
@@ -218,7 +297,7 @@ class ConfigRenderer:
             palabras_por_s=float(habla.get('palabras_por_s', cls.palabras_por_s)),
             margen_habla_s=float(habla.get('margen_s', cls.margen_habla_s)),
             postura_espera_s=float(d.get('postura_espera_s', cls.postura_espera_s)),
-            leds_grupo=str((d.get('ojos') or {}).get('grupo', cls.leds_grupo)),
+            ojos=ConfigOjos.desde_dict(d.get('ojos')),
             respiracion_grupo=str((d.get('respiracion') or {}).get('grupo', 'Body')),
             cabeza=ConfigCabeza.desde_dict(d.get('cabeza')),
             point_at=ConfigPointAt.desde_dict(d.get('point_at')),
@@ -261,7 +340,8 @@ class Renderer:
                  on_done: Callable[[dict], None] = lambda d: None,
                  on_progress: Callable[[dict], None] = lambda d: None,
                  log: Callable[[str, str], None] = _log_nulo,
-                 fin_de_habla: Optional[FinDeHabla] = None):
+                 fin_de_habla: Optional[FinDeHabla] = None,
+                 giro: Optional[GiroOjos] = None):
         self.robot = robot
         self.cfg = cfg or ConfigRenderer()
         self.reloj = reloj or Reloj()
@@ -269,12 +349,17 @@ class Renderer:
         self.on_progress = on_progress
         self.log = log
         self.fin = fin_de_habla or self.cfg.estrategia_fin()
+        o = self.cfg.ojos
+        self.giro = giro or GiroOjos(robot.leds, o.grupo, o.segmentos, o.periodo_s, o.tenue)
         self.cola: 'queue.Queue' = queue.Queue()
         self.current_posture: Optional[str] = None
         self.pose_cabeza = (0.0, 0.0)   # última pose pedida; Stand deja la cabeza al frente
         self._lock = threading.Lock()
 
     # ------------------------------------------------------------ entrada
+
+    def cerrar(self) -> None:
+        self.giro.detener()
 
     def recibir(self, data) -> bool:
         """Valida y encola un plan (str JSON o dict). False si se descarta."""
@@ -463,7 +548,7 @@ class Renderer:
     # [/lp]
 
     def _accion_set_leds(self, action: dict) -> Resultado:
-        name = str(action.get('name', '') or self.cfg.leds_grupo)
+        name = str(action.get('name', '') or self.cfg.ojos.grupo)
         r, g, b = _parse_color(action.get('color'))
         for k in ('red', 'green', 'blue'):
             if k in action:
@@ -481,6 +566,7 @@ class Renderer:
         return Resultado(True)
 
     def _leds(self, name: str, r, g, b, duration: float) -> None:
+        self.giro.detener()          # otra acción de LEDs termina el giro
         self.robot.leds(name, _canal(r), _canal(g), _canal(b), max(0.05, min(2.0, duration)))
 
     # [lp:accion-look-at]
@@ -573,6 +659,17 @@ class Renderer:
         if not r.ok:
             self.log('warning', f'toggle_breathing falló: {r.mensaje}')
         return r
+    # [/lp]
+
+    # [lp:accion-eyes-spin]
+    def _accion_eyes_spin(self, action: dict) -> Resultado:
+        """Ojos girando `t` segundos en el color pedido, sin detener la cola."""
+        try:
+            t = float(action.get('t') or self.cfg.ojos.t_defecto_s)
+        except (TypeError, ValueError):
+            t = self.cfg.ojos.t_defecto_s
+        self.giro.iniciar(_parse_color(action.get('color')), t)
+        return Resultado(True)
     # [/lp]
 
     def _accion_go_to_posture(self, action: dict) -> Resultado:
