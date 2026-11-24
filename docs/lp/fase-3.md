@@ -137,7 +137,7 @@ El giro es una secuencia de cuadros, cada uno con un segmento encendido y el ant
 
 - La normalización y las posturas de Peña, los colores, `look_at` (velocidad, límites y espera), `point_at` (brazo, sostener y bajar), `wait`, la respiración solo en Stand, los gestos por nombre lógico con la configuración real y el giro de ojos, con su hilo real en tiempos cortos.
 
-`test_behavior_renderer_ros.py` prueba `RobotRos` con publishers y clientes de servicio mock: los campos de cada mensaje y petición, un servicio que no está, que no responde o que responde con error, y un plan completo sobre los mocks. Necesita los mensajes de SinfonIA, así que solo corre en el contenedor (`make ros-test`); en el host se salta.
+`test_behavior_renderer_ros.py` prueba `RobotRos` con publishers y clientes de servicio mock: los campos de cada mensaje y petición, un servicio que no está, que no responde o que responde con error, y un plan completo sobre los mocks. Necesita ROS 2 y los mensajes de SinfonIA: en el host se salta, y en el contenedor (`make ros-test`) falla si faltan, con la indicación de correr `make sinfonia-build`. El contenedor se reconoce por `VEOVEO_CONTENEDOR=1`, que define `docker/compose.yaml`; la regla está en `veoveo/test/requisitos.py`, para que un SinfonIA sin compilar no deje el nodo sin probar en silencio.
 
 La **prueba de cierre** es `make cierre-fase3` (`scripts/cierre_fase3.py`). Lanza el `behavior_renderer` real y, en el mismo proceso, un NAOqi falso con los servicios y tópicos de `/nao`, que registra cuándo llega cada llamada y cuándo suena cada frase:
 

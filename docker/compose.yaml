@@ -40,6 +40,9 @@ services:
       VEOVEO_LOGS_DIR: /workspace/veoveo_ws/src/veoveo/logs
       # google-genai y sus dependencias, instaladas por make genai-deps en el volumen pydeps.
       PYTHONPATH: /opt/veoveo-py
+      # Marca el contenedor de veoveo: aquí los tests que necesitan ROS 2 o los mensajes
+      # de SinfonIA fallan si faltan (en el host se saltan). Ver veoveo/test/conftest.py.
+      VEOVEO_CONTENEDOR: "1"
     # Sin puertos publicados. rosbridge (9090) se publica solo con `make ros-bridge`.
     stdin_open: true
     tty: true
