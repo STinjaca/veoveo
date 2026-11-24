@@ -9,6 +9,8 @@ El proveedor `genai` (`modelos.provider: genai` en `veoveo/config/session.yaml`)
 
 Son los nombres que lee `genai.Client()` en google-genai 2.34.0. El SDK también acepta `GEMINI_API_KEY` en lugar de `GOOGLE_API_KEY`; si están las dos, gana `GOOGLE_API_KEY`. `GOOGLE_GENAI_USE_VERTEXAI` es el nombre anterior de `GOOGLE_GENAI_USE_ENTERPRISE`, y si están las dos con valores distintos, gana `GOOGLE_GENAI_USE_ENTERPRISE`.
 
+Nombres como `VERTEX_PROJECT` o `VERTEX_LOCATION` (de un `.env` viejo o de otro proyecto) **no** los lee nadie. Si faltan las variables `GOOGLE_*` y hay alguna `VERTEX_*`, el proveedor `genai` falla nombrándolas, sin mostrar sus valores, y dice cuáles poner.
+
 Las variables van en `.env`, en la raíz del repo. `.env` está en `.gitignore`, y `docker/compose.yaml` lo pasa al contenedor. Copia `.env.example` y llena **un solo** backend. La key nunca se escribe en el repo, en los logs ni en los eventos: los mensajes de error pasan por `sanear` (`veoveo/core/genai_provider.py`), que la reemplaza por `***`.
 
 > No subas a AI Studio imágenes del salón ni de estudiantes. Las sesiones van por Vertex AI, con el proyecto del laboratorio.
