@@ -103,7 +103,7 @@ La prueba de cierre de la fase 4 verifica sobre las dos sesiones completas:
 - una lectura de temperatura por ronda;
 - la muletilla solo en la ronda del juez lento.
 
-**Lo que no cubre:** el tópico de temperatura real en Orion, los nombres de las posturas en el renderer real (fase 3) y los filtros de seguridad de Gemini con un bloqueo real.
+**Lo que no cubre:** el tópico de temperatura real en Orion, las posturas en Orion con el `behavior_renderer` (`docs/lp/fase-3.md` § Estado) y los filtros de seguridad de Gemini con un bloqueo real.
 
 ## Estado
 

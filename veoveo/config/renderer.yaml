@@ -1,0 +1,57 @@
+# behavior_renderer (fase 3): cómo ejecuta los planes en el robot.
+# No cambia entre sesiones; se ajusta una vez en Orion. Lo marcado "por verificar"
+# está en CLAUDE.md § Checklist para la primera sesión en el lab.
+
+# Cómo se sabe que el robot terminó una frase (`say` siempre va con asynchronous: false).
+#  - bloqueante: el servicio say de naoqi_speech vuelve al terminar de hablar.
+#  - duracion:   se espera la duración estimada (palabras / palabras_por_s + margen_s).
+# Por verificar en Orion (checklist, punto 1). El nodo acepta el parámetro fin_de_habla.
+fin_de_habla: bloqueante
+habla:
+  palabras_por_s: 2.5
+  margen_s: 0.3
+
+postura_espera_s: 0.8     # espera después de go_to_posture (Peña)
+
+# look_at {yaw, pitch, t}: /nao/joint_trajectory con HeadYaw y HeadPitch. naoqi_driver
+# llama setAngles con la fracción de velocidad de velocities[0], así que `t` se
+# traduce a esa fracción con las velocidades máximas. Por verificar en Orion que
+# el giro dure `t` (checklist, punto 2).
+cabeza:
+  t_defecto_s: 0.8
+  vel_max: {yaw: 8.27, pitch: 7.19}          # rad/s, NAO V6
+  vel_min: 0.05                              # fracción mínima de la velocidad máxima
+  limites: {yaw: [-2.0857, 2.0857], pitch: [-0.672, 0.5149]}   # rad
+
+# point_at {x, y, z, effector}: servicio /nao/point_at (naoqi_perception). El brazo
+# sale del lado del objeto (LArm si y > 0, RArm si no). Por verificar en Orion el
+# marco de referencia y si pointAt bloquea (checklist, punto 3).
+point_at:
+  velocidad: 0.3           # fracción de la velocidad máxima (0.05–0.8)
+  sostener_s: 1.0          # cuánto se sostiene el gesto
+  bajar_brazo: true        # al terminar, go_to_posture(Stand) forzado para bajar el brazo
+
+# breathing {enabled}: servicio /nao/toggle_breathing (naoqi_manipulation). Solo
+# se enciende con el robot en Stand.
+respiracion:
+  grupo: Body
+
+# Ojos: set_leds {color} usa `grupo`; eyes_spin {color, t} gira sobre `segmentos`
+# con /nao/set_leds (no hay interfaz de giro) sin detener la cola. Por verificar en
+# Orion que existan los grupos FaceLed0..7 de ALLeds y que el giro se vea.
+ojos:
+  grupo: FaceLeds
+  segmentos: [FaceLed0, FaceLed1, FaceLed2, FaceLed3, FaceLed4, FaceLed5, FaceLed6, FaceLed7]
+  periodo_s: 0.08          # un segmento cada 80 ms
+  tenue: 0.15              # brillo de los segmentos apagados (fracción del color)
+  t_defecto_s: 1.5
+
+# play_animation {nombre}: servicio /nao/play_animation (naoqi_manipulation), que
+# antepone "animations/" y lanza el gesto sin esperar a que termine. Los planes usan
+# nombres lógicos; aquí van la ruta real y `s`, cuánto espera la cola después de
+# lanzarlo (0 = el gesto acompaña lo que sigue, por ejemplo la frase del coro).
+# Por verificar en Orion: que existan, cuánto duran y que ninguno señale con el brazo.
+animaciones:
+  coro:    {behavior: Stand/Gestures/Enthusiastic_4, s: 0.0}
+  anuncio: {behavior: Stand/Gestures/Explain_1, s: 0.0}
+  acierto: {behavior: Stand/Emotions/Positive/Happy_4, s: 2.5}
