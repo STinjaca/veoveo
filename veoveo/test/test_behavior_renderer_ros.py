@@ -1,13 +1,15 @@
 """RobotRos (nodes/behavior_renderer.py) con publishers y servicios mock.
 
-Necesita los mensajes de ROS 2 y de SinfonIA (naoqi_utilities_msgs), así que solo
-corre en el contenedor (`make ros-test`); en el host (`make test`) se salta.
+Necesita los mensajes de ROS 2 y de SinfonIA (naoqi_utilities_msgs). En el host
+(`make test`) se salta; en el contenedor (`make ros-test`) falla si faltan, para que
+un SinfonIA sin compilar no deje el nodo sin probar en silencio.
 """
 
 import pytest
 
-pytest.importorskip('rclpy')
-pytest.importorskip('naoqi_utilities_msgs')
+from requisitos import requiere_en_contenedor
+
+requiere_en_contenedor('rclpy', 'naoqi_utilities_msgs')
 
 from rclpy.task import Future  # noqa: E402
 
