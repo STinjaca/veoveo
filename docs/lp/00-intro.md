@@ -129,7 +129,7 @@ Sin acceso al robot ni a Vertex AI, primero se avanzan las fases que no los nece
 | FSM (*finite state machine*) | Máquina de estados finitos. En el texto se dice "máquina de estados"; FSM queda para nombres de código (`fsm.py`, `SessionFSM`) |
 | Gemini | Familia de modelos de Google. veoveo la usa para la visión, el juez y las pistas |
 | Guion inteligente | Módulo determinista sobre el catálogo: pista 2 por regla (el respaldo en modo llm) y, en modo guion, plantilla de reacción con lo que comparten el objeto nombrado y el escondido |
-| Juez híbrido | La comparación local decide si encuentra un solo candidato; si no, decide el LLM. El veredicto registra `via: local` o `via: llm` |
+| Juez híbrido | La comparación local decide si encuentra un solo candidato y no hay negaciones ("no", "ni", "tampoco"); si no, decide el LLM. El veredicto registra `via: local` o `via: llm` |
 | HTTPS / TLS (*Transport Layer Security*) | HTTP cifrado. El navegador solo da el micrófono a páginas servidas por HTTPS; la app usa un certificado local |
 | Hilo (*thread*) | Ejecución en paralelo dentro de un mismo proceso. El juez llama al LLM en un hilo para cumplir su plazo |
 | HTTP (*Hypertext Transfer Protocol*) | Protocolo de la web. `make consola` sirve la consola por HTTP para abrirla desde otro dispositivo |

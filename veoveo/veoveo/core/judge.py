@@ -3,14 +3,17 @@
 1. Normaliza el intento.
 2. Comandos ("nos rendimos" y variantes) → rendición, sin llamar al LLM.
 3. Comparación local (exacto + similitud contra nombres y sinónimos). Si hay un
-   solo candidato, decide ella (`via: local`) y la reacción sale del banco.
-4. Si no hay candidato o hay varios, decide el JudgeLLM (`via: llm`) con su
-   reacción. Si falla o no responde dentro de `juez.llm_timeout_s`, decide la
-   comparación local: el veredicto queda degradado y para revisión.
+   solo candidato y el intento no tiene negaciones ("no", "ni", "tampoco"),
+   decide ella (`via: local`) y la reacción sale del banco.
+4. Si no hay candidato, hay varios o hay una negación, decide el JudgeLLM
+   (`via: llm`) con su reacción. Si falla o no responde dentro de
+   `juez.llm_timeout_s`, decide la comparación local: el veredicto queda degradado
+   y para revisión. Un intento con negación nunca cuenta como acierto en el
+   respaldo: queda como fallo para que el operador lo corrija.
 5. Si el LLM marca el intento como ambiguo, el resultado es `ambiguo`.
 
 Los puestos sin registro (`solo_local`) nunca llegan al LLM: si la comparación
-local no decide, el intento cuenta como fallido y para revisión.
+local no decide (o hay una negación), el intento cuenta como fallido y para revisión.
 """
 
 import time
@@ -35,6 +38,14 @@ DETERMINISTA = 'determinista'   # respaldo sin coincidencia exacta ni por simili
 
 VIA_LOCAL = 'local'
 VIA_LLM = 'llm'
+
+# Palabras completas del intento normalizado que lo sacan de la decisión local: la
+# comparación local no las entiende ("no es la taza" nombra un solo objeto).
+NEGACIONES = frozenset({'no', 'ni', 'tampoco'})
+
+
+def tiene_negacion(norm: str) -> bool:
+    return not NEGACIONES.isdisjoint(norm.split())
 
 
 # [lp:verdict]
@@ -91,13 +102,15 @@ class Judge:
 
         # [lp:local]
         det = self.det.decidir(norm)
-        if len(det.candidatos) == 1:
-            # Un solo candidato: decide la comparación local, sin red.
+        negacion = tiene_negacion(norm)
+        if len(det.candidatos) == 1 and not negacion:
+            # Un solo candidato sin negación: decide la comparación local, sin red.
             v = Verdict(self._por_objeto(det.objeto, target_id), det.metodo, det.objeto,
                         norm, ms(), det.score, via=VIA_LOCAL)
             return Juicio(v, None, None)
         if solo_local:
-            # Puesto sin registro: su texto nunca sale a la nube.
+            # Puesto sin registro: su texto nunca sale a la nube. Con una negación, la
+            # comparación local tampoco decide.
             v = Verdict(FALLO, det.metodo or DETERMINISTA, None, norm, ms(), det.score,
                         revision=True, via=VIA_LOCAL)
             return Juicio(v, None, None)
@@ -129,9 +142,11 @@ class Judge:
         if error is not None:
             # Respaldo: decide la comparación local y el veredicto queda para revisión.
             # Un bloqueo de seguridad no es una falla de red: no queda degradado, y la
-            # reacción sale del banco con motivo tono.
-            resultado = self._por_objeto(det.objeto, target_id) if det.objeto else FALLO
-            v = Verdict(resultado, det.metodo or DETERMINISTA, det.objeto, norm, ms(),
+            # reacción sale del banco con motivo tono. Con una negación, la comparación
+            # local no sabe qué objeto se afirma: fallo, nunca acierto.
+            objeto = None if negacion else det.objeto
+            resultado = self._por_objeto(objeto, target_id) if objeto else FALLO
+            v = Verdict(resultado, det.metodo or DETERMINISTA, objeto, norm, ms(),
                         det.score, error, degradado=not bloqueo, revision=True, via=VIA_LOCAL)
             return Juicio(v, None, info, tono=bloqueo)
         # [/lp]
