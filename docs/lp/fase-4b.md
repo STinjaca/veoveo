@@ -4,7 +4,7 @@
 
 La fase 4b cubre tres piezas del juego:
 
-- **El juez de intentos:** una comparación local (comandos, coincidencia exacta y similitud) y un LLM, que entiende descripciones y dudas. La comparación local decide cuando encuentra un solo candidato; si no, decide el LLM y la comparación local queda como su respaldo. La regla de cuándo decide cada uno está en `docs/lp/fase-4e.md`; este capítulo cubre las piezas.
+- **El juez de intentos:** una comparación local (comandos, coincidencia exacta y similitud) y un LLM, que entiende descripciones y dudas. La comparación local decide cuando encuentra un solo candidato y el intento no tiene negaciones; si no, decide el LLM y la comparación local queda como su respaldo. La regla de cuándo decide cada uno está en `docs/lp/fase-4e.md`; este capítulo cubre las piezas.
 - **La resiliencia:** el sistema depende de internet, pero una falla de red nunca detiene la ronda.
 - **La expresividad:** gestos, ojos, respiración y reacciones habladas, sin contaminar el estudio.
 
