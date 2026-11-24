@@ -245,14 +245,15 @@ def jugar_guion(h: Harness):
     h.fallar_y_seguir(6)
     h.retirar()
     # 4 · 30 s sin unmute y, con el juez lento, acierto sin bloquear el nodo. El intento
-    # nombra dos objetos para que vaya al LLM; al vencer, el respaldo toma el último.
+    # nombra dos objetos para que vaya al LLM; al vencer, el respaldo toma el último. Sin
+    # negaciones: con una, el respaldo daría fallo para revisión.
     h.turno()
     print('   ronda 4: esperando el timeout de 30 s sin unmute...', flush=True)
     t = h.turno(timeout=40)
     h.param(gm, 'mock_llm_falla', 'lento')
     n0, t0 = len(h.state_t), time.monotonic()
     # Con 0,5 s de Whisper, el juez lento vence a 2,5 s del mute: la muletilla (2 s) sale antes.
-    h.intentar(t, f'{h.otros(1)[0]}, no, {h.respuesta()}', stt_s=0.5)
+    h.intentar(t, f'{h.otros(1)[0]} o {h.respuesta()}', stt_s=0.5)
     h.evento(lambda e: (e['tipo'] == 'veredicto' and e['ronda'] == 4
                         and e['resultado'] == 'acierto'), 15, 'el veredicto lento de la ronda 4')
     h.lento = {'s': time.monotonic() - t0,

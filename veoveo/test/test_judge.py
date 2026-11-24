@@ -3,9 +3,9 @@ import threading
 
 import pytest
 
-from veoveo.core.judge import Judge
-from veoveo.core.judge_llm import (JudgeLLM, LLMRespuesta, LLMRespuestaInvalida, MockJudgeLLM,
-                                   parse_respuesta)
+from veoveo.core.judge import Judge, tiene_negacion
+from veoveo.core.judge_llm import (BloqueoSeguridad, JudgeLLM, LLMRespuesta, LLMRespuestaInvalida,
+                                   MockJudgeLLM, parse_respuesta)
 from veoveo.core.text import normalize, similarity
 
 
@@ -132,11 +132,50 @@ def test_un_solo_candidato_decide_local_sin_llamar_al_llm(catalog, text, objeto,
     assert spy.calls == [] and j.juez_llm is None and j.reaccion_llm is None
 
 
-def test_negacion_con_un_solo_candidato_decide_local(catalog):
-    """Riesgo del juez híbrido: la comparación local no entiende negaciones."""
+# --- Negaciones: van al LLM aunque haya un solo candidato -----------------------
+
+@pytest.mark.parametrize('text', ['no es la taza', 'ni la taza', 'tampoco el pocillo',
+                                  'No, la taza no'])
+def test_negacion_con_un_solo_candidato_va_al_llm(catalog, text):
     spy = SpyLLM(resp(None))
-    v = judge_con(catalog, spy).judge('no es la taza', 'taza').veredicto
-    assert (v.resultado, v.via) == ('acierto', 'local') and spy.calls == []
+    j = judge_con(catalog, spy).judge(text, 'taza')
+    v = j.veredicto
+    assert len(spy.calls) == 1
+    assert (v.resultado, v.metodo, v.via) == ('fallo', 'llm', 'llm')
+    assert j.juez_llm['veredicto_determinista']['candidatos'] == ['taza']
+
+
+@pytest.mark.parametrize('text', ['nota la taza', 'el nido', 'notable taza'])
+def test_negacion_es_palabra_completa(catalog, text):
+    """"nota" o "nido" no son negaciones: el intento sigue siendo local."""
+    assert not tiene_negacion(text)
+
+
+@pytest.mark.parametrize('falla', [ConnectionError('sin red'), 'timeout'])
+def test_negacion_con_llm_caido_es_fallo_para_revision(catalog, falla):
+    if falla == 'timeout':
+        spy, kw = SpyLLM(resp('taza'), bloquear=True), {'timeout': 0.05}
+    else:
+        spy, kw = SpyLLM(exc=falla), {}
+    v = judge_con(catalog, spy, **kw).judge('no es la taza', 'taza').veredicto
+    spy.liberar.set()
+    assert (v.resultado, v.objeto, v.via) == ('fallo', None, 'local')
+    assert v.revision and v.degradado and v.error
+
+
+def test_negacion_con_bloqueo_es_fallo_para_revision_sin_degradar(catalog):
+    j = judge_con(catalog, SpyLLM(exc=BloqueoSeguridad('SAFETY'))).judge('no es la taza', 'taza')
+    v = j.veredicto
+    assert (v.resultado, v.via, v.revision, v.degradado, j.tono) == (
+        'fallo', 'local', True, False, True)
+
+
+def test_negacion_en_puesto_sin_registro_es_fallo_para_revision(catalog):
+    spy = SpyLLM(resp('taza'))
+    v = judge_con(catalog, spy).judge('no es la taza', 'taza', solo_local=True).veredicto
+    assert (v.resultado, v.objeto, v.via, v.revision, v.degradado) == (
+        'fallo', None, 'local', True, False)
+    assert spy.calls == []
 
 
 @pytest.mark.parametrize('text', ['la taza o la pelota', 'la taza, no, la pelota',
