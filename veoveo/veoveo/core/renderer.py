@@ -539,6 +539,18 @@ class Renderer:
         return Resultado(r.ok and r2.ok and r3.ok, r2.mensaje)
     # [/lp]
 
+    # [lp:accion-wait]
+    def _accion_wait(self, action: dict) -> Resultado:
+        """Pausa la cola `s` segundos (las pausas del coro)."""
+        try:
+            s = float(action.get('s', 0))
+        except (TypeError, ValueError):
+            self.log('warning', f'Parámetros inválidos en wait: {action}')
+            return Resultado(False, 'wait inválido')
+        self.reloj.sleep(max(0.0, s))
+        return Resultado(True)
+    # [/lp]
+
     def _accion_go_to_posture(self, action: dict) -> Resultado:
         name = str(action.get('name', '')).strip()
         if not name:

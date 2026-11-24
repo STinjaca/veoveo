@@ -339,3 +339,23 @@ def test_plans_y_renderer_eligen_el_mismo_brazo():
     from veoveo.core.plans import point_at
     for y in (0.9, 0.01, 0.0, -0.3):
         assert point_at({'x': 1, 'y': y, 'z': 0})[0]['effector'] == efector_por_lado(y)
+
+
+# --------------------------------------------------------------------- wait
+
+def test_wait_pausa_la_cola_entre_frases():
+    rend, robot, reloj, dones, _ = hacer()
+    rend.recibir(plan('coro', say('Veo, veo.'), {'type': 'wait', 's': 2.0}, say('Una cosita.'),
+                      {'type': 'wait', 's': 2.0}))
+    rend.paso()
+    (i1, f1, _), (i2, f2, _) = robot.habla
+    assert i2 - f1 == pytest.approx(2.0)
+    assert dones[0]['ms'] == round((f2 + 2.0) * 1000)
+
+
+@pytest.mark.parametrize('s', [-1, 'x'])
+def test_wait_invalido_o_negativo(s):
+    rend, robot, reloj, dones, _ = hacer()
+    rend.recibir(plan('p', {'type': 'wait', 's': s}))
+    rend.paso()
+    assert reloj.now() == 0 and dones[0]['ok'] is (s == -1)
