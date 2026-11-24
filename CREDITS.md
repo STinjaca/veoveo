@@ -23,7 +23,7 @@ Murillo Cristancho, N. M. (2026). *Asistente Personal basado en robot NAO usando
 - Autor: **Nicolas Migul Murillo Cristancho** (nombre tal como aparece en el README de su repo; la cita formal usa las iniciales N. M.)
 - Repo: https://github.com/nicolas23589/PersonalAgentNAO
 - Commit de referencia: `03af86b8c180804e9d2a911ca4c02344d8739ecb`
-- Qué se reutilizará: el cliente de Vertex AI y Gemini con su configuración de credenciales.
+- Qué se reutiliza: la idea de usar Gemini por Vertex AI y el patrón de componente Python dentro de un nodo. No se copia código de Murillo: el cliente es el SDK `google-genai`, con las credenciales de sus variables de entorno.
 
 ## Relación entre los repos
 

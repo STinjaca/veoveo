@@ -19,7 +19,7 @@ Juego "Veo veo" para un salón de clase con el robot NAO V6 (Orion), en el grupo
 - Host ↔ ROS 2: `rosbridge_server` en Docker; `roslibpy` (mic_client) y `roslibjs` (consola) en el host.
 - Código base que se reutiliza:
   - Peña (2026): `behavior_renderer`, `context_node` y la función `transcribe` de `speech_2_text_node`.
-  - Murillo (2026): cliente de Vertex AI y Gemini con su configuración de credenciales.
+  - Murillo (2026): el uso de Gemini por Vertex AI y el patrón de componente Python dentro de un nodo. Su cliente no se reutiliza: el cliente es el SDK `google-genai`, con las credenciales de sus variables de entorno.
 - Rutas en esta máquina:
   - Raíz: `~/dev/proyectos/robotica-social`. Se monta en el contenedor como `/workspace` (`Dockerfile` y `docker-compose.yml` en la raíz).
   - Workspace ROS 2: `ros2_naoqi_ws/` (`/workspace/ros2_naoqi_ws` dentro de Docker). Ya trae `naoqi_bringup2_sinfonIA`, `naoqi_driver2`, `naoqi_speech`, `naoqi_perception`, `naoqi_manipulation`, `naoqi_interface`, `audio_common`, etc. (ver `sinfonia.repos`).
