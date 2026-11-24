@@ -77,7 +77,8 @@ class NaoqiFalso(Node):
         self.progresos = []       # (t, {plan_id, evento})
         self.postura = None
         cg = ReentrantCallbackGroup()
-        for tipo, nombre, cb in ((Say, 'say', self._say), (GoToPosture, 'go_to_posture', self._postura),
+        for tipo, nombre, cb in ((Say, 'say', self._say),
+                                 (GoToPosture, 'go_to_posture', self._postura),
                                  (PlayAnimation, 'play_animation', self._animacion),
                                  (SetBreathing, 'toggle_breathing', self._respiracion),
                                  (PointAt, 'point_at', self._point_at)):
@@ -234,7 +235,8 @@ def verificar(nq: NaoqiFalso, planes: list, cal: dict, rcfg) -> list:
         fallos.append(f'point_at con {brazos}; esperado LArm (taza, y > 0) y RArm (pelota)')
 
     for _, tipo, d in nq.llamadas:
-        if tipo == 'respiracion' and (d['grupo'] != 'Body' or (d['activa'] and d['postura'] != 'stand')):
+        fuera_de_stand = tipo == 'respiracion' and d['activa'] and d['postura'] != 'stand'
+        if tipo == 'respiracion' and (d['grupo'] != 'Body' or fuera_de_stand):
             fallos.append(f'respiración fuera de Stand o con otro grupo: {d}')
     if not any(d['activa'] for _, tipo, d in nq.llamadas if tipo == 'respiracion'):
         fallos.append('nunca se encendió la respiración')
@@ -269,7 +271,8 @@ def correr(escenario: str, fin_de_habla: str, say_bloquea: bool, cfg_dir: Path, 
         fin = time.monotonic() + 20
         while nq.pub_plan.get_subscription_count() == 0:
             if time.monotonic() > fin or proc.poll() is not None:
-                return [f'el behavior_renderer no se suscribió a /veoveo/plan (código {proc.poll()})']
+                return ['el behavior_renderer no se suscribió a /veoveo/plan '
+                        f'(código {proc.poll()})']
             time.sleep(0.1)
         time.sleep(0.5)                       # que el renderer también descubra /nao
         nq.t0 = time.monotonic()

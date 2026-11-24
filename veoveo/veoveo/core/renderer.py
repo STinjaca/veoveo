@@ -311,7 +311,6 @@ class ConfigRenderer:
     cabeza: ConfigCabeza = field(default_factory=ConfigCabeza)
     point_at: ConfigPointAt = field(default_factory=ConfigPointAt)
     animaciones: dict = field(default_factory=dict)
-    extra: dict = field(default_factory=dict)
 
     @classmethod
     def desde_dict(cls, d: Optional[dict]) -> 'ConfigRenderer':
@@ -327,7 +326,6 @@ class ConfigRenderer:
             cabeza=ConfigCabeza.desde_dict(d.get('cabeza')),
             point_at=ConfigPointAt.desde_dict(d.get('point_at')),
             animaciones=_animaciones(d.get('animaciones')),
-            extra=d,
         )
         cfg.validar()
         return cfg
@@ -380,7 +378,6 @@ class Renderer:
         self.cola: 'queue.Queue' = queue.Queue()
         self.current_posture: Optional[str] = None
         self.pose_cabeza = (0.0, 0.0)   # última pose pedida; Stand deja la cabeza al frente
-        self._lock = threading.Lock()
 
     # ------------------------------------------------------------ entrada
 

@@ -124,7 +124,7 @@ def test_plan_done_al_vaciar_cada_plan_en_orden():
 
 def test_un_plan_nuevo_no_vacia_la_cola():
     """Distinto de Peña: el game_manager espera el plan_done de cada plan."""
-    rend, robot, *_ , dones, _ = hacer()
+    rend, robot, *_, dones, _ = hacer()
     rend.recibir(plan('a', say('hola')))
     rend.recibir(plan('b', say('chao')))
     while rend.paso():
