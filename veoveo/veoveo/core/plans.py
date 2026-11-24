@@ -12,7 +12,8 @@ Las nuevas, que el renderer implementa en la fase 3: `look_at`, `wait`,
 - `{"type": "look_at", "yaw", "pitch", "t"}`
 - `{"type": "point_at", "x", "y", "z", "effector", "frame"}`
 - `{"type": "wait", "s"}`
-- `{"type": "play_animation", "animation_name"}`: gesto (nombres por verificar en Orion).
+- `{"type": "play_animation", "nombre"}`: gesto con un nombre lógico (`ANIMACIONES`); la
+  ruta real de NAOqi está en `config/renderer.yaml` › `animaciones`.
 - `{"type": "breathing", "enabled"}`: respiración del modo de vida (micro-movimientos).
 - `{"type": "eyes_spin", "color", "t"}`: ojos girando mientras piensa (no detiene la cola).
 
@@ -40,13 +41,9 @@ LED_ESCUCHA = 'azul'
 EYES_SPIN_S = 1.5
 ESCUCHA_PITCH = 0.12  # rad que inclina la cabeza (hacia abajo) al escuchar, sobre la pose de la clase
 
-# Gestos de la biblioteca estándar de NAO. Por verificar en Orion (fase 3): que existan
-# y que ninguno señale con el brazo hacia adelante.
-ANIMACIONES = {
-    'coro': 'animations/Stand/Gestures/Enthusiastic_4',
-    'anuncio': 'animations/Stand/Gestures/Explain_1',
-    'acierto': 'animations/Stand/Emotions/Positive/Happy_4',
-}
+# Gestos por momento, con nombre lógico. El behavior_renderer los traduce a la ruta
+# de NAOqi con config/renderer.yaml › animaciones, que se verifica en Orion.
+ANIMACIONES = ('coro', 'anuncio', 'acierto')
 
 FRASES = {
     'veo_veo': 'Veo, veo.',
@@ -86,7 +83,9 @@ def breathing(enabled: bool) -> dict:
 
 
 def animation(momento: str) -> dict:
-    return {'type': 'play_animation', 'animation_name': ANIMACIONES[momento]}
+    if momento not in ANIMACIONES:
+        raise KeyError(momento)
+    return {'type': 'play_animation', 'nombre': momento}
 
 
 def eyes_spin(color: str = LED_NORMAL, t: float = EYES_SPIN_S) -> dict:

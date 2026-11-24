@@ -45,3 +45,13 @@ ojos:
   periodo_s: 0.08          # un segmento cada 80 ms
   tenue: 0.15              # brillo de los segmentos apagados (fracción del color)
   t_defecto_s: 1.5
+
+# play_animation {nombre}: servicio /nao/play_animation (naoqi_manipulation), que
+# antepone "animations/" y lanza el gesto sin esperar a que termine. Los planes usan
+# nombres lógicos; aquí van la ruta real y `s`, cuánto espera la cola después de
+# lanzarlo (0 = el gesto acompaña lo que sigue, por ejemplo la frase del coro).
+# Por verificar en Orion: que existan, cuánto duran y que ninguno señale con el brazo.
+animaciones:
+  coro:    {behavior: Stand/Gestures/Enthusiastic_4, s: 0.0}
+  anuncio: {behavior: Stand/Gestures/Explain_1, s: 0.0}
+  acierto: {behavior: Stand/Emotions/Positive/Happy_4, s: 2.5}

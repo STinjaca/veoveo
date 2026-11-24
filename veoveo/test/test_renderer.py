@@ -450,3 +450,52 @@ def test_giro_real_detenido_no_restaura_el_color():
 def test_plan_pensando_usa_t():
     from veoveo.core.plans import eyes_spin
     assert eyes_spin() == {'type': 'eyes_spin', 'color': 'blanco', 't': 1.5}
+
+
+# ----------------------------------------------------------- play_animation
+
+CFG_ANIM = {'animaciones': {'coro': {'behavior': 'animations/Stand/Gestures/Hey_1', 's': 0},
+                            'acierto': {'behavior': 'Stand/Emotions/Positive/Happy_4', 's': 2.5},
+                            'sentado': 'Sit/Gestures/Hey_3'}}
+
+
+def test_play_animation_por_nombre_logico():
+    rend, robot, reloj, dones, _ = hacer(CFG_ANIM)
+    rend.current_posture = 'Stand'
+    rend.recibir(plan('p', {'type': 'play_animation', 'nombre': 'coro'}, say('Veo, veo.'),
+                      {'type': 'play_animation', 'nombre': 'acierto'}))
+    rend.paso()
+    assert robot.datos('animacion') == [{'nombre': 'Stand/Gestures/Hey_1'},
+                                        {'nombre': 'Stand/Emotions/Positive/Happy_4'}]
+    assert robot.llamadas[1][0] == 0.0          # s: 0, la frase acompaña al gesto
+    assert reloj.now() - robot.llamadas[2][0] == pytest.approx(2.5)
+    assert 'postura' not in robot.nombres() and dones[0]['ok']
+
+
+def test_play_animation_pide_la_postura_del_gesto_sin_forzarla():
+    rend, robot, *_ = hacer(CFG_ANIM)
+    rend.recibir(plan('p', {'type': 'play_animation', 'nombre': 'sentado'},
+                      {'type': 'play_animation', 'nombre': 'sentado'}, say('x'),
+                      {'type': 'play_animation', 'animation_name': 'animations/Sit/Hey'}))
+    rend.paso()
+    # El segundo gesto idéntico y seguido se descarta (duplicado consecutivo, Peña).
+    assert robot.nombres() == ['postura', 'animacion', 'say', 'animacion']
+    assert robot.datos('postura') == [{'nombre': 'Sit'}]
+    assert robot.datos('animacion')[-1] == {'nombre': 'Sit/Hey'}
+
+
+def test_play_animation_desconocida():
+    rend, robot, *_, dones, _ = hacer(CFG_ANIM)
+    rend.recibir(plan('p', {'type': 'play_animation', 'nombre': 'baile'}))
+    rend.paso()
+    assert robot.llamadas == [] and dones[0]['ok'] is False
+
+
+def test_renderer_yaml_resuelve_todos_los_gestos_de_los_planes():
+    import os
+    from veoveo.core.plans import ANIMACIONES
+    from veoveo.core.renderer import cargar_config
+    cfg = cargar_config(os.path.join(os.path.dirname(__file__), '..', 'config', 'renderer.yaml'))
+    assert set(ANIMACIONES) <= set(cfg.animaciones)
+    for a in cfg.animaciones.values():
+        assert not a.behavior.startswith('animations/') and a.behavior.startswith('Stand/')

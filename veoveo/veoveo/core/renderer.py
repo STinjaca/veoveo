@@ -86,6 +86,10 @@ class Robot(ABC):
     @abstractmethod
     def respiracion(self, grupo: str, activa: bool) -> Resultado:
         """Servicio `toggle_breathing` de naoqi_manipulation (ALMotion.setBreathEnabled)."""
+
+    @abstractmethod
+    def animacion(self, nombre: str) -> Resultado:
+        """Servicio `play_animation` de naoqi_manipulation (startBehavior, no bloquea)."""
 # [/lp]
 
 
@@ -276,6 +280,26 @@ class ConfigOjos:
 
 
 @dataclass
+class Animacion:
+    behavior: str          # ruta sin "animations/": naoqi_manipulation la antepone
+    s: float = 0.0         # cuánto espera la cola después de lanzarla
+
+
+def _animaciones(d: Optional[dict]) -> dict:
+    out = {}
+    for nombre, v in (d or {}).items():
+        v = v if isinstance(v, dict) else {'behavior': v}
+        if not v.get('behavior'):
+            raise ValueError(f'animaciones.{nombre}: falta behavior')
+        out[str(nombre)] = Animacion(_sin_prefijo(str(v['behavior'])), float(v.get('s', 0.0)))
+    return out
+
+
+def _sin_prefijo(behavior: str) -> str:
+    return behavior[len('animations/'):] if behavior.startswith('animations/') else behavior
+
+
+@dataclass
 class ConfigRenderer:
     """Contenido de `config/renderer.yaml`, con valores por defecto."""
     fin_de_habla: str = 'bloqueante'
@@ -286,6 +310,7 @@ class ConfigRenderer:
     respiracion_grupo: str = 'Body'
     cabeza: ConfigCabeza = field(default_factory=ConfigCabeza)
     point_at: ConfigPointAt = field(default_factory=ConfigPointAt)
+    animaciones: dict = field(default_factory=dict)
     extra: dict = field(default_factory=dict)
 
     @classmethod
@@ -301,6 +326,7 @@ class ConfigRenderer:
             respiracion_grupo=str((d.get('respiracion') or {}).get('grupo', 'Body')),
             cabeza=ConfigCabeza.desde_dict(d.get('cabeza')),
             point_at=ConfigPointAt.desde_dict(d.get('point_at')),
+            animaciones=_animaciones(d.get('animaciones')),
             extra=d,
         )
         cfg.validar()
@@ -672,6 +698,29 @@ class Renderer:
         return Resultado(True)
     # [/lp]
 
+    # [lp:accion-play-animation]
+    def _accion_play_animation(self, action: dict) -> Resultado:
+        """Gesto de NAOqi. El plan dice un nombre lógico (`coro`, `anuncio`,
+        `acierto`) y `animaciones` de renderer.yaml da la ruta real y cuánto
+        esperar, porque los nombres se verifican en Orion. Un `animation_name`
+        con la ruta (formato de Peña) se usa tal cual.
+
+        La postura que pide el gesto ya la insertó `normalizar`; Peña la forzaba
+        antes de cada gesto, aquí solo se pide si cambia.
+        """
+        behavior = self._behavior(action)
+        if not behavior:
+            self.log('warning', f'play_animation sin animación conocida: {action}')
+            return Resultado(False, 'animación desconocida')
+        r = self._ensure_posture(self._infer_posture_from_anim(behavior) or '')
+        r2 = self.robot.animacion(behavior)
+        if not r2.ok:
+            self.log('warning', f'play_animation {behavior!r} falló: {r2.mensaje}')
+        anim = self.cfg.animaciones.get(str(action.get('nombre', '')))
+        self.reloj.sleep(anim.s if anim else 0.0)
+        return Resultado(r.ok and r2.ok, r2.mensaje)
+    # [/lp]
+
     def _accion_go_to_posture(self, action: dict) -> Resultado:
         name = str(action.get('name', '')).strip()
         if not name:
@@ -682,7 +731,12 @@ class Renderer:
     # ---------------------------------------------------------- utilidades
 
     def _behavior(self, action: dict) -> Optional[str]:
-        return str(action.get('animation_name', '') or '').strip() or None
+        """Ruta del gesto: la de `animaciones[nombre]` o el `animation_name` del plan."""
+        anim = self.cfg.animaciones.get(str(action.get('nombre', '')))
+        if anim:
+            return anim.behavior
+        crudo = str(action.get('animation_name', '') or '').strip()
+        return _sin_prefijo(crudo) or None
 
     @staticmethod
     def _infer_posture_from_anim(anim_name: str) -> Optional[str]:
