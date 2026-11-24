@@ -72,10 +72,10 @@ El juez es **híbrido**, con la comparación local como respaldo del LLM:
 
 1. Normaliza: minúsculas, sin tildes, sin muletillas.
 2. Si dicen "nos rendimos" o una variante, pasa a Revelar sin llamar al LLM.
-3. Comparación local: coincidencia exacta contra **todo** el catálogo (nombres y sinónimos) y similitud de cadenas (Levenshtein normalizado, con el umbral en la configuración). Si hay **un solo** candidato, decide ella (`via: local`) y la reacción sale del banco.
-4. Si no hay candidato o hay varios, decide Gemini (`via: llm`), con temperatura 0 y salida JSON `{objeto, ambiguo, reaccion}` restringida a los ids del catálogo. Si falla o no responde dentro de `juez.llm_timeout_s`, decide la comparación local: el veredicto queda degradado y para revisión del operador, y la reacción sale del banco de frases.
+3. Comparación local: coincidencia exacta contra **todo** el catálogo (nombres y sinónimos) y similitud de cadenas (Levenshtein normalizado, con el umbral en la configuración). Si hay **un solo** candidato y el intento no tiene negaciones ("no", "ni", "tampoco"), decide ella (`via: local`) y la reacción sale del banco.
+4. Si no hay candidato, hay varios o hay una negación, decide Gemini (`via: llm`), con temperatura 0 y salida JSON `{objeto, ambiguo, reaccion}` restringida a los ids del catálogo. Si falla o no responde dentro de `juez.llm_timeout_s`, decide la comparación local: el veredicto queda degradado y para revisión del operador, y la reacción sale del banco de frases. Con una negación, el respaldo nunca da acierto: es fallo para revisión.
 5. Si el LLM marca el intento como ambiguo, se le pide al mismo puesto que repita.
-6. Los puestos sin registro nunca llegan al LLM: si la comparación local no decide, el intento es fallo con `revision: true`.
+6. Los puestos sin registro nunca llegan al LLM: si la comparación local no decide (o hay una negación), el intento es fallo con `revision: true`.
 7. Las reacciones del LLM pasan además por el filtro de tono (`config/filtros.yaml` y los filtros de seguridad del proveedor); si se activa, la frase sale del banco con `motivo_filtro: tono`.
 
 ## Reglas que no se rompen
