@@ -27,7 +27,7 @@ Juego "Veo veo" para un salón de clase con el robot NAO V6 (Orion), en el grupo
   - Repos de Peña y Murillo, clonados en `~/dev/proyectos/robotica-social/refs/`. Son solo referencia de lectura y tienen `COLCON_IGNORE`:
     - Peña (2026): `refs/ArquitecturaEmocionalNAO`, https://github.com/juanppjaime/ArquitecturaEmocionalNAO
     - Murillo (2026): `refs/PersonalAgentNAO`, https://github.com/nicolas23589/PersonalAgentNAO. Es un fork del de Peña, con trabajo significativamente distinto.
-  - Bringup: `ros2 launch naoqi_bringup2_sinfonIA naoqi_full_bringup.launch.py` (TODO: confirmar los args de IP de Orion y el comando de compose).
+  - Bringup: `make bringup` (`naoqi_full_bringup.launch.py` dentro del proyecto `veoveo`, con `NAO_IP` de `.env`; `DIAG=on` enciende `/diagnostics`). Se compila una vez con `make sinfonia-build` y se verifica con `make bringup-check`. Guía en `docs/bringup.md`.
   - No tocar: `double3_ros2_bringup2/` es del robot Double 3, otro proyecto. Tampoco `build/`, `install/` ni `log/`.
 
 ## Arquitectura
@@ -119,10 +119,11 @@ host/
   mic_client/              # roslibpy + Whisper (faster-whisper o mlx) + servidor HTTPS de la app (web.py); entorno en .venv (make mic-deps)
   console/                 # HTML estático + roslibjs (vendor/), logica.js probada con node --test; mic.html: app del micrófono
 docker/compose.yaml        # entorno de desarrollo aislado (proyecto compose `veoveo`)
-scripts/                   # pruebas de cierre (cierre_fase4.py, cierre_fase5.py + navegador_mic.mjs, cierre_fase5_ceros.py, cierre_fase6.mjs, cierre_fase7a.py), medir_stt.py, probar_gemini.py e imagen_prueba.py (datos/objetos_prueba.png)
+scripts/                   # pruebas de cierre (cierre_fase4.py, cierre_fase5.py + navegador_mic.mjs, cierre_fase5_ceros.py, cierre_fase6.mjs, cierre_fase7a.py), medir_stt.py, probar_gemini.py, imagen_prueba.py (datos/objetos_prueba.png), params_driver.py y verificar_bringup.py (bringup)
 docs/diseno.md
 docs/gcp.md                # AI Studio, Vertex AI e instalación del SDK en el portátil Ubuntu
 docs/mic_web.md            # app del micrófono: certificado, celular y respaldo
+docs/bringup.md            # bringup de SinfonIA en el proyecto veoveo, diag y verificación
 docs/lp/                   # literate programming: 00-intro.md, fase-<n>.md, build_lp.py
 ```
 
@@ -143,8 +144,9 @@ docs/lp/                   # literate programming: 00-intro.md, fase-<n>.md, bui
 
 En esta máquina corren otros proyectos ROS 2 (por ejemplo `double3_ros2`). El desarrollo de veoveo **nunca** toca sus contenedores, redes, volúmenes ni el `build/`, `install/` y `log/` del workspace compartido.
 
-- `docker/compose.yaml` define un proyecto compose propio (`name: veoveo`) con la imagen `sinfonia-ros2:jazzy` ya construida (`pull_policy: never`). Todo lo que crea lleva el prefijo `veoveo`: contenedores `veoveo-ros-run-*`, red `veoveo_default` y volúmenes `veoveo_build`, `veoveo_install`, `veoveo_log` y `veoveo_pydeps` (el SDK de Gemini, en `PYTHONPATH`; la imagen compartida no se modifica).
-- Solo se monta este repo, en `/workspace/veoveo_ws/src/veoveo`. `build/`, `install/` y `log/` viven en los volúmenes nombrados, así que los builds son incrementales y no ensucian el workspace compartido.
+- `docker/compose.yaml` define un proyecto compose propio (`name: veoveo`) con la imagen `sinfonia-ros2:jazzy` ya construida (`pull_policy: never`). Todo lo que crea lleva el prefijo `veoveo`: contenedores `veoveo-ros-run-*`, red `veoveo_default` y volúmenes `veoveo_build`, `veoveo_install`, `veoveo_log`, `veoveo_pydeps` (el SDK de Gemini, en `PYTHONPATH`; la imagen compartida no se modifica) y `veoveo_sinfonia_build`, `veoveo_sinfonia_install` y `veoveo_sinfonia_log` (SinfonIA compilado para el bringup).
+- Se monta este repo, en `/workspace/veoveo_ws/src/veoveo`. `build/`, `install/` y `log/` viven en los volúmenes nombrados, así que los builds son incrementales y no ensucian el workspace compartido.
+- Las fuentes de SinfonIA (`src/` del workspace compartido, o `SINFONIA_SRC` de `.env`) se montan **solo lectura** en `/workspace/sinfonia_src` y se compilan en los volúmenes `veoveo_sinfonia_*` con `make sinfonia-build`. Todos los targets las cargan como underlay si están compiladas. El repo de SinfonIA no se edita: `converters.diag.enabled` se cambia con `make bringup DIAG=on|off`, que pasa una copia de sus parámetros al launch.
 - Red: bridge propia del proyecto, sin `network_mode`, igual que el compose de `robotica-social`, que tampoco lo define.
 - Dominio DDS propio: `ROS_DOMAIN_ID=${VEOVEO_ROS_DOMAIN_ID:-17}`. `robotica-social` usa 0 y `double3_ros2` usa 42. Se cambia en `.env` (ver `.env.example`).
 - Hora local: `TZ=America/Bogota` en el compose, así que los `ts` de los eventos salen con offset `-05:00`.
@@ -154,7 +156,7 @@ En esta máquina corren otros proyectos ROS 2 (por ejemplo `double3_ros2`). El d
   - `make ros-build`, `make ros-test`: colcon en el contenedor.
   - `make ros-shell`: shell en el contenedor.
   - `make ros-clean`: borra solo los recursos del proyecto `veoveo` (contenedores, red y volúmenes `veoveo_*`).
-- Pendiente: para hablar con Orion, el bringup de SinfonIA tendrá que correr dentro de este mismo proyecto (mismo dominio y misma red). Hoy corre en `sinfonia_ros2`, con el dominio 0.
+- El bringup de SinfonIA corre dentro de este proyecto (`make bringup`, contenedor `veoveo-bringup`): mismo dominio y misma red que los nodos de veoveo. Ya no se usa `sinfonia_ros2` (dominio 0) para veoveo. Dos sesiones de desarrollo a la vez en esta máquina comparten el dominio 17: para aislar una prueba, `VEOVEO_ROS_DOMAIN_ID=18 make …`.
 
 ## Decisiones
 
@@ -261,7 +263,7 @@ Cada fase termina con una prueba. Las marcadas con 🤖 necesitan a Orion.
 4. Latencia real de la cámara frontal por rosbridge/DDS y tamaño del frame.
 5. Acceso a Vertex: versión de Flash disponible y costo de una sesión.
 6. Calibración: leer HeadYaw/HeadPitch de `/nao/joint_states` para las 3 zonas y llenar `calibration.yaml`.
-7. Temperatura: encender `converters.diag.enabled` en `naoqi_driver_nao.yaml`, verificar que `/diagnostics` trae `naoqi_driver_joints:<Joint>` con `Temperature` y pasar a `robot.temperatura_fuente: diagnostics`.
+7. Temperatura: `make bringup DIAG=on` (enciende `converters.diag.enabled` sin editar SinfonIA), verificar con `make bringup-check ARGS=--diag` que `/diagnostics` trae `naoqi_driver_joints:<Joint>` con `Temperature` y pasar a `robot.temperatura_fuente: diagnostics`.
 8. `go_to_posture` Stand y Sit desde el renderer real.
 
 Al cerrar cada pomodoro: commit y actualizar esta tabla y las decisiones.
