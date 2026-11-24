@@ -56,7 +56,11 @@ Sin robot, la misma verificación se prueba con la cabeza falsa: `ros2 run veove
 
 ## Calibración (`make calibrar`)
 
-Escribe `veoveo/config/calibration.yaml` (deja el anterior en `calibration.yaml.bak`). Con el bringup arriba:
+Escribe `veoveo/config/calibration.local.yaml` (deja el anterior en `calibration.local.yaml.bak`). Ese archivo está en `.gitignore`: las poses y medidas del salón no van al repo, que es público. El `calibration.yaml` del repo es solo el ejemplo, con `calibrado: false`.
+
+El `game_manager` busca la calibración en este orden: el parámetro `calibration_file`, la variable `VEOVEO_CALIBRATION` (ruta vista desde el contenedor), `calibration.local.yaml` junto a la configuración instalada y, si no hay ninguna, el ejemplo del repo. En ese último caso lo avisa al operador al iniciar la sesión.
+
+Con el bringup arriba:
 
 ```bash
 make calibrar                           # todo, desde cero
@@ -66,7 +70,7 @@ make calibrar ARGS=--soltar-cabeza      # quita la rigidez de la cabeza para mov
 make validar-calibracion                # valida con el cargador del game_manager
 ```
 
-Orden: por cada zona del barrido (izquierda, centro, derecha), su pose y luego la de cada objeto de esa zona; al final, la pose para hablarle a la clase. La zona de cada objeto sale del `calibration.yaml` instalado. Si un objeto no tiene zona, el script la pregunta.
+Orden: por cada zona del barrido (izquierda, centro, derecha), su pose y luego la de cada objeto de esa zona; al final, la pose para hablarle a la clase. La zona de cada objeto sale del `calibration.yaml` de ejemplo instalado. Si un objeto no tiene zona, el script la pregunta.
 
 En cada pose, el operador centra la cabeza y pulsa Enter. La cabeza se mueve a mano (con `--soltar-cabeza`) o con `a`/`d` (girar) y `w`/`s` (subir o bajar), 0,05 rad por empujón (`--paso`), que van por `/nao/joint_trajectory`. `o` omite el paso y `q` sale guardando lo hecho. Al guardar, se toma la primera lectura de `/nao/joint_states` que llega **después** del Enter. En cada objeto se escribe además su punto, medido con cinta: `x y z` en metros, marco del torso (x adelante, y a la izquierda del robot, z arriba).
 

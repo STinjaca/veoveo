@@ -135,11 +135,12 @@ bringup:
 bringup-check:
 	$(RUN) '$(ROS_ENV) && python3 src/veoveo/scripts/verificar_bringup.py $(ARGS)'
 
-## Calibración en el montaje (con make bringup arriba): escribe veoveo/config/calibration.yaml
+## Calibración en el montaje (con make bringup arriba): escribe veoveo/config/calibration.local.yaml
+## (ignorado por git; el calibration.yaml del repo es solo el ejemplo)
 ## (respaldo en .bak). ARGS="--continuar", ARGS="--solo taza,clase" o ARGS="--soltar-cabeza".
 calibrar:
 	$(COMPOSE) run --rm ros bash -lc '$(ROS_ENV) && colcon build && source install/setup.bash \
-	  && ros2 run veoveo calibrar --salida src/veoveo/veoveo/config/calibration.yaml $(ARGS)'
+	  && ros2 run veoveo calibrar --salida src/veoveo/veoveo/config/calibration.local.yaml $(ARGS)'
 
 ## La misma calibración sin robot, con una cabeza falsa (fake_joint_states), en logs/calibracion_mock.yaml.
 ## La cabeza se mueve con a/d/w/s o con `ros2 param set /fake_joint_states head_yaw 0.4`.
@@ -149,7 +150,7 @@ calibrar-mock:
 	  && ros2 run veoveo calibrar --salida src/veoveo/logs/calibracion_mock.yaml $(ARGS)'
 
 ## Valida un calibration.yaml con el cargador del game_manager. CAL=<ruta relativa al repo>
-CAL ?= veoveo/config/calibration.yaml
+CAL ?= veoveo/config/calibration.local.yaml
 validar-calibracion:
 	$(RUN) '$(ROS_ENV) && colcon build && source install/setup.bash \
 	  && ros2 run veoveo calibrar --validar src/veoveo/$(CAL)'

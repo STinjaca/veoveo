@@ -17,6 +17,7 @@ para cada objeto del catálogo, su zona, su pose y su punto. `calibrado: true`
 solo vale con la calibración completa y sin valores fuera de rango.
 """
 
+import os
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Callable, Iterable, List, Optional, Tuple
@@ -32,6 +33,35 @@ HEAD_PITCH = (-0.6720, 0.5149)
 PUNTO_MAX_M = 5.0
 
 ENCABEZADO = '# Generado por calibrar (veoveo).'
+
+
+ARCHIVO_EJEMPLO = 'calibration.yaml'        # en el repo: poses de ejemplo, calibrado: false
+ARCHIVO_LOCAL = 'calibration.local.yaml'    # la del salón: ignorada por git
+VAR_ENTORNO = 'VEOVEO_CALIBRATION'
+
+
+# [lp:resolver-calibracion]
+def resolver_calibracion(config_dir, explicita='', env=None) -> Tuple[Path, Optional[str]]:
+    """Ruta de la calibración a cargar y, si cae al ejemplo del repo, la alerta.
+
+    Orden: la ruta explícita (parámetro `calibration_file` del game_manager), la
+    variable `VEOVEO_CALIBRATION`, `calibration.local.yaml` junto a la configuración
+    (la que escribe `make calibrar`, ignorada por git) y, si no hay ninguna, el
+    `calibration.yaml` de ejemplo del repo. La calibración real del salón nunca va
+    al repo: es público.
+    """
+    env = os.environ if env is None else env
+    config_dir = Path(config_dir)
+    for ruta in (explicita, env.get(VAR_ENTORNO)):
+        if ruta and str(ruta).strip():
+            return Path(str(ruta).strip()), None
+    local = config_dir / ARCHIVO_LOCAL
+    if local.is_file():
+        return local, None
+    return config_dir / ARCHIVO_EJEMPLO, (
+        f'No hay calibración del salón ({ARCHIVO_LOCAL} ni {VAR_ENTORNO}): se usa el '
+        f'{ARCHIVO_EJEMPLO} de ejemplo del repo. Calibra con make calibrar.')
+# [/lp]
 
 
 # --------------------------------------------------------------------------
