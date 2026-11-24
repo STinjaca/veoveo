@@ -14,6 +14,14 @@ services:
     working_dir: /workspace/veoveo_ws
     volumes:
       - ..:/workspace/veoveo_ws/src/veoveo
+      # Interfaces de SinfonIA para el behavior_renderer: el paquete de mensajes del
+      # workspace compartido, solo lectura. Se compila en el volumen veoveo_build.
+      - type: bind
+        source: ../../naoqi_utilities_msgs
+        target: /workspace/veoveo_ws/src/naoqi_utilities_msgs
+        read_only: true
+        bind:
+          create_host_path: false
       - build:/workspace/veoveo_ws/build
       - install:/workspace/veoveo_ws/install
       - log:/workspace/veoveo_ws/log

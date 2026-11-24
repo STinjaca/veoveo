@@ -27,6 +27,7 @@ setup(
         'console_scripts': [
             'game_manager = veoveo.nodes.game_manager:main',
             'fake_renderer = veoveo.nodes.fake_renderer:main',
+            'behavior_renderer = veoveo.nodes.behavior_renderer:main',
             'vision_node = veoveo.nodes.vision_node:main',
             'event_logger = veoveo.nodes.event_logger:main',
         ],
