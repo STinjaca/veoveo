@@ -359,3 +359,27 @@ def test_wait_invalido_o_negativo(s):
     rend.recibir(plan('p', {'type': 'wait', 's': s}))
     rend.paso()
     assert reloj.now() == 0 and dones[0]['ok'] is (s == -1)
+
+
+# --------------------------------------------------------------- breathing
+
+def test_breathing_solo_en_stand():
+    rend, robot, *_, dones, _ = hacer()
+    rend.recibir(plan('p1', {'type': 'breathing', 'enabled': True}))        # postura desconocida
+    rend.recibir(plan('p2', {'type': 'go_to_posture', 'name': 'Stand'},
+                      {'type': 'breathing', 'enabled': True}))
+    rend.recibir(plan('p3', {'type': 'go_to_posture', 'name': 'Sit'},
+                      {'type': 'breathing', 'enabled': True},
+                      {'type': 'breathing', 'enabled': False}))
+    while rend.paso():
+        pass
+    assert robot.datos('respiracion') == [{'grupo': 'Body', 'activa': True},
+                                          {'grupo': 'Body', 'activa': False}]
+    assert all(d['ok'] for d in dones)
+
+
+def test_breathing_falla():
+    rend, robot, *_, dones, _ = hacer(fallan={'respiracion'})
+    rend.recibir(plan('p', {'type': 'breathing', 'enabled': False}))
+    rend.paso()
+    assert dones[0]['ok'] is False

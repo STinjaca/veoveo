@@ -30,3 +30,8 @@ point_at:
   velocidad: 0.3           # fracción de la velocidad máxima (0.05–0.8)
   sostener_s: 1.0          # cuánto se sostiene el gesto
   bajar_brazo: true        # al terminar, go_to_posture(Stand) forzado para bajar el brazo
+
+# breathing {enabled}: servicio /nao/toggle_breathing (naoqi_manipulation). Solo
+# se enciende con el robot en Stand.
+respiracion:
+  grupo: Body

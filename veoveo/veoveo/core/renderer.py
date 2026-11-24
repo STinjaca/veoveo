@@ -82,6 +82,10 @@ class Robot(ABC):
     def point_at(self, effector: str, x: float, y: float, z: float, frame: int,
                  velocidad: float) -> Resultado:
         """Servicio `point_at` de naoqi_perception (ALTracker.pointAt)."""
+
+    @abstractmethod
+    def respiracion(self, grupo: str, activa: bool) -> Resultado:
+        """Servicio `toggle_breathing` de naoqi_manipulation (ALMotion.setBreathEnabled)."""
 # [/lp]
 
 
@@ -200,6 +204,7 @@ class ConfigRenderer:
     margen_habla_s: float = 0.3
     postura_espera_s: float = 0.8      # Peña: espera después de go_to_posture
     leds_grupo: str = 'FaceLeds'
+    respiracion_grupo: str = 'Body'
     cabeza: ConfigCabeza = field(default_factory=ConfigCabeza)
     point_at: ConfigPointAt = field(default_factory=ConfigPointAt)
     extra: dict = field(default_factory=dict)
@@ -214,6 +219,7 @@ class ConfigRenderer:
             margen_habla_s=float(habla.get('margen_s', cls.margen_habla_s)),
             postura_espera_s=float(d.get('postura_espera_s', cls.postura_espera_s)),
             leds_grupo=str((d.get('ojos') or {}).get('grupo', cls.leds_grupo)),
+            respiracion_grupo=str((d.get('respiracion') or {}).get('grupo', 'Body')),
             cabeza=ConfigCabeza.desde_dict(d.get('cabeza')),
             point_at=ConfigPointAt.desde_dict(d.get('point_at')),
             extra=d,
@@ -549,6 +555,24 @@ class Renderer:
             return Resultado(False, 'wait inválido')
         self.reloj.sleep(max(0.0, s))
         return Resultado(True)
+    # [/lp]
+
+    # [lp:accion-breathing]
+    def _accion_breathing(self, action: dict) -> Resultado:
+        """Respiración del cuerpo (grupo `Body`), la "vida" del robot mientras espera.
+
+        Solo se enciende en Stand: sentado, naoqi_manipulation no la permite para
+        el cuerpo y respondería con error. Apagarla se pide siempre.
+        """
+        activa = bool(action.get('enabled', False))
+        if activa and not _misma_postura(self.current_posture, 'Stand'):
+            self.log('info', f'breathing ignorado: el robot no está en Stand '
+                             f'({self.current_posture})')
+            return Resultado(True)
+        r = self.robot.respiracion(self.cfg.respiracion_grupo, activa)
+        if not r.ok:
+            self.log('warning', f'toggle_breathing falló: {r.mensaje}')
+        return r
     # [/lp]
 
     def _accion_go_to_posture(self, action: dict) -> Resultado:
