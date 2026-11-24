@@ -1,0 +1,14 @@
+# behavior_renderer (fase 3): cómo ejecuta los planes en el robot.
+# No cambia entre sesiones; se ajusta una vez en Orion. Lo marcado "por verificar"
+# está en CLAUDE.md § Checklist para la primera sesión en el lab.
+
+# Cómo se sabe que el robot terminó una frase (`say` siempre va con asynchronous: false).
+#  - bloqueante: el servicio say de naoqi_speech vuelve al terminar de hablar.
+#  - duracion:   se espera la duración estimada (palabras / palabras_por_s + margen_s).
+# Por verificar en Orion (checklist, punto 1). El nodo acepta el parámetro fin_de_habla.
+fin_de_habla: bloqueante
+habla:
+  palabras_por_s: 2.5
+  margen_s: 0.3
+
+postura_espera_s: 0.8     # espera después de go_to_posture (Peña)

@@ -1,0 +1,512 @@
+"""behavior_renderer sin ROS: cola de planes, normalización y ejecución de acciones.
+
+Origen y créditos
+-----------------
+Adaptado del `behavior_renderer` de Juan Pablo Peña Jaime, proyecto
+"Implementación de un modelo afectivo para el robot NAO V6 en interacciones
+sociales" (Peña, 2026), https://github.com/juanppjaime/ArquitecturaEmocionalNAO,
+commit af42b33522d8eec01772cc737c2591c1560c061d, archivo
+`src/behavior_renderer/behavior_renderer/behavior_renderer_node.py` (autoría
+única de Peña según `git blame`). Publicado con fines académicos; se reutiliza
+citando el proyecto y conservando los créditos (ver CREDITS.md).
+
+De Peña se conservan la cola de acciones, la normalización del plan
+(`_preprocess_actions`: duplicados consecutivos, posturas que faltan antes de un
+gesto, cadenas de `go_to_posture` colapsadas, `explicit`), `_ensure_posture`,
+`_parse_color` y la forma de `say`, `set_leds`, `go_to_posture`, `point_at` y
+`play_animation`.
+
+Qué se cambió aquí
+------------------
+- La lógica se separó de ROS: este módulo habla con el robot por el puerto
+  `Robot`, que el nodo implementa con publishers y clientes de servicio de `/nao`
+  y los tests con fakes. El reloj se inyecta.
+- Los planes se ejecutan en orden, uno a la vez, y cada uno termina con
+  `plan_done {plan_id, ok, ms}`. Peña vaciaba la cola cuando llegaba un plan con
+  otro `plan_id`; aquí el `game_manager` espera el `plan_done` de cada plan.
+- `say` siempre va con `asynchronous: false`. Cuándo termina la frase lo decide
+  una estrategia `FinDeHabla` (bloqueante o por duración estimada), en lugar de
+  la espera fija de Peña según el largo del texto. Antes del primer `say` de cada
+  plan se avisa `habla_inicio` (para `ms_mute_a_voz`).
+- La normalización corre cuando el plan empieza, con la postura de ese momento,
+  no cuando llega.
+- Sin `move_to` (el robot no camina), sin los ojos morados ni
+  `/interaction/state` al terminar la cola.
+- Acciones nuevas: `look_at`, `wait`, `breathing` y `eyes_spin`; `point_at`
+  elige el brazo por el lado del objeto y `play_animation` resuelve nombres
+  lógicos con la configuración (ver cada acción).
+"""
+
+import json
+import queue
+import re
+import threading
+import time
+from abc import ABC, abstractmethod
+from dataclasses import dataclass, field
+from typing import Callable, Optional
+
+FINES_DE_HABLA = ('bloqueante', 'duracion')
+
+
+# ---------------------------------------------------------------- puertos
+
+@dataclass
+class Resultado:
+    ok: bool
+    mensaje: str = ''
+
+
+# [lp:puerto-robot]
+class Robot(ABC):
+    """Lo que el renderer necesita del robot. El nodo lo implementa con las
+    interfaces de SinfonIA bajo `/nao`; los tests, con fakes que registran."""
+
+    @abstractmethod
+    def say(self, texto: str, idioma: str, animado: bool, asincrono: bool) -> Resultado:
+        """Servicio `say` de naoqi_speech."""
+
+    @abstractmethod
+    def postura(self, nombre: str) -> Resultado:
+        """Servicio `go_to_posture` de naoqi_manipulation."""
+
+    @abstractmethod
+    def leds(self, nombre: str, r: int, g: int, b: int, duracion: float) -> None:
+        """Tópico `set_leds` de naoqi_miscellaneous (fadeRGB, no bloquea)."""
+# [/lp]
+
+
+class Reloj:
+    """Reloj real. Los tests usan uno falso que avanza con `sleep`."""
+
+    def now(self) -> float:
+        return time.monotonic()
+
+    def sleep(self, s: float) -> None:
+        if s > 0:
+            time.sleep(s)
+
+
+# ---------------------------------------------------------- fin de la frase
+
+def estimar_habla_s(texto: str, palabras_por_s: float, margen_s: float) -> float:
+    """Duración estimada de una frase: palabras a `palabras_por_s`, más un margen."""
+    return len(str(texto).split()) / palabras_por_s + margen_s
+
+
+# [lp:fin-de-habla]
+class FinDeHabla(ABC):
+    """Cómo sabe el renderer que el robot terminó de decir una frase.
+
+    No se sabe todavía si el servicio `say` de naoqi_speech bloquea hasta terminar
+    de hablar o solo encola (checklist del lab, punto 1). Las dos estrategias
+    mandan `asynchronous: false`; se elige con `fin_de_habla` en renderer.yaml o
+    con el parámetro del nodo.
+    """
+
+    nombre = ''
+
+    @abstractmethod
+    def decir(self, robot: Robot, reloj: Reloj, texto: str, idioma: str,
+              animado: bool) -> Resultado:
+        """Dice la frase y vuelve cuando el robot terminó de decirla."""
+
+
+class FinBloqueante(FinDeHabla):
+    """Confía en el servicio: vuelve cuando `say` responde."""
+
+    nombre = 'bloqueante'
+
+    def decir(self, robot, reloj, texto, idioma, animado):
+        return robot.say(texto, idioma, animado, False)
+
+
+class FinPorDuracion(FinDeHabla):
+    """Espera la duración estimada de la frase, contada desde que se pidió.
+
+    Si `say` resulta bloquear, solo espera lo que falte de la estimación, así que
+    la estrategia es segura en los dos casos: termina en el mayor entre la
+    estimación y lo que tardó el servicio. Su costo es que la estimación sobre.
+    """
+
+    nombre = 'duracion'
+
+    def __init__(self, palabras_por_s: float, margen_s: float):
+        self.palabras_por_s = palabras_por_s
+        self.margen_s = margen_s
+
+    def decir(self, robot, reloj, texto, idioma, animado):
+        t0 = reloj.now()
+        r = robot.say(texto, idioma, animado, False)
+        if r.ok:
+            estimado = estimar_habla_s(texto, self.palabras_por_s, self.margen_s)
+            reloj.sleep(estimado - (reloj.now() - t0))
+        return r
+# [/lp]
+
+
+# ------------------------------------------------------------ configuración
+
+@dataclass
+class ConfigRenderer:
+    """Contenido de `config/renderer.yaml`, con valores por defecto."""
+    fin_de_habla: str = 'bloqueante'
+    palabras_por_s: float = 2.5
+    margen_habla_s: float = 0.3
+    postura_espera_s: float = 0.8      # Peña: espera después de go_to_posture
+    leds_grupo: str = 'FaceLeds'
+    extra: dict = field(default_factory=dict)
+
+    @classmethod
+    def desde_dict(cls, d: Optional[dict]) -> 'ConfigRenderer':
+        d = d or {}
+        habla = d.get('habla') or {}
+        cfg = cls(
+            fin_de_habla=str(d.get('fin_de_habla', cls.fin_de_habla)),
+            palabras_por_s=float(habla.get('palabras_por_s', cls.palabras_por_s)),
+            margen_habla_s=float(habla.get('margen_s', cls.margen_habla_s)),
+            postura_espera_s=float(d.get('postura_espera_s', cls.postura_espera_s)),
+            leds_grupo=str((d.get('ojos') or {}).get('grupo', cls.leds_grupo)),
+            extra=d,
+        )
+        cfg.validar()
+        return cfg
+
+    def validar(self) -> None:
+        if self.fin_de_habla not in FINES_DE_HABLA:
+            raise ValueError(f'fin_de_habla debe ser {" | ".join(FINES_DE_HABLA)}, '
+                             f'no {self.fin_de_habla!r}')
+        if self.palabras_por_s <= 0:
+            raise ValueError('habla.palabras_por_s debe ser positivo')
+
+    def estrategia_fin(self) -> FinDeHabla:
+        if self.fin_de_habla == 'duracion':
+            return FinPorDuracion(self.palabras_por_s, self.margen_habla_s)
+        return FinBloqueante()
+
+
+def _log_nulo(nivel: str, texto: str) -> None:
+    pass
+
+
+# ----------------------------------------------------------------- renderer
+
+class Renderer:
+    """Ejecuta los planes del `game_manager` sobre el puerto `Robot`.
+
+    `recibir` encola un plan (lo llama el callback de `/veoveo/plan`); `paso`
+    ejecuta el siguiente plan completo (lo llama el hilo de trabajo del nodo, y
+    los tests directamente). Al terminar cada plan se llama `on_done` con
+    `{plan_id, ok, ms}`, y antes del primer `say` de cada plan, `on_progress` con
+    `{plan_id, evento: "habla_inicio"}`.
+    """
+
+    def __init__(self, robot: Robot, cfg: Optional[ConfigRenderer] = None, *,
+                 reloj: Optional[Reloj] = None,
+                 on_done: Callable[[dict], None] = lambda d: None,
+                 on_progress: Callable[[dict], None] = lambda d: None,
+                 log: Callable[[str, str], None] = _log_nulo,
+                 fin_de_habla: Optional[FinDeHabla] = None):
+        self.robot = robot
+        self.cfg = cfg or ConfigRenderer()
+        self.reloj = reloj or Reloj()
+        self.on_done = on_done
+        self.on_progress = on_progress
+        self.log = log
+        self.fin = fin_de_habla or self.cfg.estrategia_fin()
+        self.cola: 'queue.Queue' = queue.Queue()
+        self.current_posture: Optional[str] = None
+        self._lock = threading.Lock()
+
+    # ------------------------------------------------------------ entrada
+
+    def recibir(self, data) -> bool:
+        """Valida y encola un plan (str JSON o dict). False si se descarta."""
+        try:
+            plan = json.loads(data.strip()) if isinstance(data, str) else data
+        except ValueError as e:
+            self.log('error', f'Plan no es JSON válido: {e}')
+            return False
+        if not isinstance(plan, dict):
+            self.log('error', 'Plan no es un objeto JSON')
+            return False
+        actions = plan.get('actions')
+        if not isinstance(actions, list):
+            # Peña: un plan {"say": "..."} sin acciones se acepta como una frase.
+            if isinstance(plan.get('say'), str):
+                actions = [{'type': 'say', 'text': plan['say']}]
+            else:
+                self.log('warning', 'Plan sin "actions"; ignorado.')
+                return False
+        pid = (plan.get('meta') or {}).get('plan_id')
+        self.cola.put((pid, actions))
+        return True
+
+    def paso(self, timeout: Optional[float] = None) -> bool:
+        """Ejecuta el siguiente plan de la cola. False si no había ninguno."""
+        try:
+            pid, actions = self.cola.get(timeout=timeout) if timeout else self.cola.get_nowait()
+        except queue.Empty:
+            return False
+        try:
+            self.ejecutar(pid, actions)
+        finally:
+            self.cola.task_done()
+        return True
+
+    # [lp:ejecutar-plan]
+    def ejecutar(self, plan_id, actions: list) -> dict:
+        """Ejecuta un plan completo y avisa su fin. Una acción que falla no
+        detiene el plan (una luz que no prende no debe callar al robot), pero el
+        plan termina con `ok: false`."""
+        t0 = self.reloj.now()
+        ok = True
+        hablo = False
+        for act in self.normalizar(actions):
+            if act.get('type') == 'say' and not hablo:
+                hablo = True
+                if plan_id is not None:
+                    self.on_progress({'plan_id': plan_id, 'evento': 'habla_inicio'})
+            try:
+                r = self.ejecutar_accion(act)
+            except Exception as e:  # noqa: BLE001 — como Peña: se registra y se sigue
+                self.log('error', f'Error ejecutando acción {act}: {e}')
+                r = Resultado(False, str(e))
+            ok = ok and r.ok
+        done = {'plan_id': plan_id, 'ok': ok, 'ms': round((self.reloj.now() - t0) * 1000)}
+        if plan_id is not None:
+            self.on_done(done)
+        return done
+    # [/lp]
+
+    # ------------------------------------------------- normalización (Peña)
+
+    def _postura_requerida(self, act: dict) -> Optional[str]:
+        if (act.get('type') or '').lower() == 'play_animation':
+            return self._infer_posture_from_anim(self._behavior(act) or '')
+        return None
+
+    # [lp:normalizar]
+    def normalizar(self, actions: list) -> list:
+        """`_preprocess_actions` de Peña, con la postura del momento en que empieza el plan.
+
+        - Elimina duplicados exactos consecutivos.
+        - Inserta el `go_to_posture` que falta antes de un gesto.
+        - Colapsa cadenas de `go_to_posture` dejando solo la necesaria.
+        - Respeta `explicit: true` (no se colapsa ni se descarta).
+        """
+        raw = []
+        for a in actions:
+            if isinstance(a, dict) and 'type' in a:
+                raw.append(a)
+            else:
+                self.log('warning', f'Acción inválida: {a}')
+
+        dedup, prev = [], None
+        for a in raw:
+            if a != prev:
+                dedup.append(a)
+            prev = a
+
+        expanded = []
+        posture_shadow = self.current_posture
+        for a in dedup:
+            t = (a.get('type') or '').lower()
+            if t == 'go_to_posture':
+                name = (a.get('name') or '').strip()
+                if not name:
+                    continue
+                if a.get('explicit', False):
+                    expanded.append({'type': 'go_to_posture', 'name': name, 'explicit': True})
+                    posture_shadow = name
+                    continue
+                if posture_shadow and _misma_postura(name, posture_shadow):
+                    continue
+                expanded.append({'type': 'go_to_posture', 'name': name})
+                posture_shadow = name
+                continue
+            req = self._postura_requerida(a)
+            if req and not _misma_postura(req, posture_shadow):
+                expanded.append({'type': 'go_to_posture', 'name': req})
+                posture_shadow = req
+            expanded.append(a)
+
+        compact, last_gtp = [], None
+        for a in expanded:
+            t = (a.get('type') or '').lower()
+            if t == 'go_to_posture' and not a.get('explicit', False):
+                last_gtp = a
+                continue
+            if t == 'go_to_posture':
+                if not compact or compact[-1] != a:
+                    compact.append(a)
+                last_gtp = None
+                continue
+            if last_gtp is not None:
+                req = self._postura_requerida(a)
+                if req is None or _misma_postura(req, last_gtp.get('name')):
+                    if not compact or compact[-1] != last_gtp:
+                        compact.append(last_gtp)
+                last_gtp = None
+            compact.append(a)
+        if last_gtp is not None and not _misma_postura(last_gtp.get('name'), self.current_posture):
+            compact.append(last_gtp)
+
+        final, prev = [], None
+        for a in compact:
+            if a != prev:
+                final.append(a)
+            prev = a
+        return final
+    # [/lp]
+
+    # ------------------------------------------------------------ acciones
+
+    def ejecutar_accion(self, action: dict) -> Resultado:
+        at = (action.get('type') or '').lower()
+        if at in ('leds', 'eyes', 'set_eyes_color'):
+            at = 'set_leds'
+        metodo = getattr(self, f'_accion_{at}', None)
+        if metodo is None:
+            if at == 'move_to':
+                self.log('warning', 'move_to ignorado: el robot no camina')
+            else:
+                self.log('warning', f'Acción desconocida o no soportada: {at}')
+            return Resultado(False, f'acción no soportada: {at}')
+        return metodo(action)
+
+    # [lp:ensure-posture]
+    def _ensure_posture(self, needed: str, *, force: bool = False) -> Resultado:
+        """Peña: pide la postura solo si hace falta (o si `force`) y espera a que se acomode.
+        Aquí la postura se anota solo si el servicio respondió bien."""
+        if not needed:
+            return Resultado(True)
+        if not force and _misma_postura(self.current_posture, needed):
+            return Resultado(True)
+        r = self.robot.postura(needed)
+        if r.ok:
+            self.current_posture = needed
+        else:
+            self.log('warning', f'go_to_posture {needed!r} falló: {r.mensaje}')
+        self.reloj.sleep(self.cfg.postura_espera_s)
+        return r
+    # [/lp]
+
+    # [lp:accion-say]
+    def _accion_say(self, action: dict) -> Resultado:
+        text = str(action.get('text', ''))
+        lang = str(action.get('language', '') or '').lower()
+        idioma = 'Spanish' if lang in ('es', 'es-es', 'es_es', 'español', 'spanish', 'spa') else ''
+        # `async` del plan se ignora: siempre false; el fin lo decide la estrategia.
+        r = self.fin.decir(self.robot, self.reloj, text, idioma,
+                           bool(action.get('animated', False)))
+        if not r.ok:
+            self.log('warning', f'say falló: {r.mensaje}')
+        return r
+    # [/lp]
+
+    def _accion_set_leds(self, action: dict) -> Resultado:
+        name = str(action.get('name', '') or self.cfg.leds_grupo)
+        r, g, b = _parse_color(action.get('color'))
+        for k in ('red', 'green', 'blue'):
+            if k in action:
+                if k == 'red':
+                    r = int(action['red'])
+                if k == 'green':
+                    g = int(action['green'])
+                if k == 'blue':
+                    b = int(action['blue'])
+        try:
+            duration = float(action.get('duration', 0.5))
+        except (TypeError, ValueError):
+            duration = 0.5
+        self._leds(name, r, g, b, duration)
+        return Resultado(True)
+
+    def _leds(self, name: str, r, g, b, duration: float) -> None:
+        self.robot.leds(name, _canal(r), _canal(g), _canal(b), max(0.05, min(2.0, duration)))
+
+    def _accion_go_to_posture(self, action: dict) -> Resultado:
+        name = str(action.get('name', '')).strip()
+        if not name:
+            self.log('warning', 'go_to_posture sin "name"; ignoro')
+            return Resultado(False, 'go_to_posture sin name')
+        return self._ensure_posture(name, force=bool(action.get('explicit', False)))
+
+    # ---------------------------------------------------------- utilidades
+
+    def _behavior(self, action: dict) -> Optional[str]:
+        return str(action.get('animation_name', '') or '').strip() or None
+
+    @staticmethod
+    def _infer_posture_from_anim(anim_name: str) -> Optional[str]:
+        """Peña: la postura que pide un gesto, por su ruta (Stand/…, Sit/…)."""
+        if not anim_name:
+            return None
+        for p in ('Stand', 'Sit', 'Rest'):
+            if anim_name.startswith(f'{p}/'):
+                return p
+        m = re.search(r'(^|/)(stand|sit|rest)(/|$)', anim_name, re.IGNORECASE)
+        if not m:
+            return None
+        return m.group(2).capitalize()
+
+
+def _misma_postura(a: Optional[str], b: Optional[str]) -> bool:
+    """naoqi_manipulation compara las posturas en minúsculas."""
+    return bool(a) and bool(b) and a.lower() == b.lower()
+
+
+def _canal(v) -> int:
+    return max(0, min(255, int(v)))
+
+
+# [lp:parse-color]
+COLORES = {
+    'white': (255, 255, 255), 'black': (0, 0, 0),
+    'red': (255, 0, 0), 'green': (0, 255, 0), 'blue': (0, 0, 255),
+    'yellow': (255, 255, 0), 'cyan': (0, 255, 255), 'magenta': (255, 0, 255),
+    'orange': (255, 165, 0), 'purple': (128, 0, 128), 'pink': (255, 192, 203),
+    'violet': (148, 0, 211), 'brown': (165, 42, 42),
+    'blanco': (255, 255, 255), 'negro': (0, 0, 0),
+    'rojo': (255, 0, 0), 'verde': (0, 255, 0), 'azul': (0, 0, 255),
+    'amarillo': (255, 255, 0), 'cian': (0, 255, 255),
+    'naranja': (255, 165, 0), 'morado': (128, 0, 128), 'rosado': (255, 192, 203),
+    'violeta': (148, 0, 211), 'marron': (165, 42, 42), 'marrón': (165, 42, 42),
+}
+
+
+def _parse_color(val) -> tuple:
+    """Peña: nombre (inglés o español), #rrggbb, [r, g, b] o {r, g, b}, en 0–1 o 0–255."""
+    blanco = (255, 255, 255)
+    if val is None:
+        return blanco
+    if isinstance(val, str):
+        s = val.strip().lower()
+        if s.startswith('#') and len(s) == 7:
+            try:
+                return (int(s[1:3], 16), int(s[3:5], 16), int(s[5:7], 16))
+            except ValueError:
+                return blanco
+        return COLORES.get(s, blanco)
+    if isinstance(val, (list, tuple)) and len(val) == 3:
+        vals = val
+    elif isinstance(val, dict):
+        vals = (val.get('r', val.get('red', 255)), val.get('g', val.get('green', 255)),
+                val.get('b', val.get('blue', 255)))
+    else:
+        return blanco
+    try:
+        r, g, b = (float(x) for x in vals)
+    except (TypeError, ValueError):
+        return blanco
+    if 0.0 <= r <= 1.0 and 0.0 <= g <= 1.0 and 0.0 <= b <= 1.0:
+        r, g, b = r * 255.0, g * 255.0, b * 255.0
+    return (int(r), int(g), int(b))
+# [/lp]
+
+
+def cargar_config(path) -> ConfigRenderer:
+    import yaml
+    with open(path, encoding='utf-8') as f:
+        return ConfigRenderer.desde_dict(yaml.safe_load(f) or {})

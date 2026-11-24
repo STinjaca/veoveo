@@ -1,0 +1,262 @@
+"""Núcleo del behavior_renderer (core/renderer.py) contra un robot falso.
+
+`RobotFalso` registra cada llamada con el instante del reloj falso, y su `say`
+puede bloquear (avanza el reloj lo que dura la frase) o solo encolar (vuelve de
+inmediato). Así se prueban las dos estrategias de fin de frase sin dormir.
+"""
+
+import json
+
+import pytest
+
+from veoveo.core.renderer import (ConfigRenderer, FinBloqueante, FinPorDuracion, Renderer,
+                                  Resultado, Robot, _parse_color, estimar_habla_s)
+
+
+class RelojFalso:
+    def __init__(self):
+        self.t = 0.0
+
+    def now(self):
+        return self.t
+
+    def sleep(self, s):
+        if s > 0:
+            self.t += s
+
+
+class RobotFalso(Robot):
+    """Registra (t, acción, datos). `say_bloquea`: el servicio vuelve al terminar la frase."""
+
+    def __init__(self, reloj, say_bloquea=True, palabras_por_s=3.0, fallan=()):
+        self.reloj = reloj
+        self.say_bloquea = say_bloquea
+        self.pps = palabras_por_s
+        self.fallan = set(fallan)
+        self.llamadas = []
+        self.habla = []          # (inicio, fin, texto): cuándo suena cada frase
+
+    def _reg(self, accion, **datos):
+        self.llamadas.append((self.reloj.now(), accion, datos))
+        if accion in self.fallan:
+            return Resultado(False, 'falla inyectada')
+        return Resultado(True)
+
+    def nombres(self):
+        return [n for _, n, _ in self.llamadas]
+
+    def datos(self, nombre):
+        return [d for _, n, d in self.llamadas if n == nombre]
+
+    def say(self, texto, idioma, animado, asincrono):
+        r = self._reg('say', texto=texto, idioma=idioma, animado=animado, asincrono=asincrono)
+        inicio = max([self.reloj.now()] + [f for _, f, _ in self.habla])  # el TTS encola
+        dur = len(texto.split()) / self.pps
+        self.habla.append((inicio, inicio + dur, texto))
+        if self.say_bloquea:
+            self.reloj.sleep(inicio + dur - self.reloj.now())
+        return r
+
+    def postura(self, nombre):
+        return self._reg('postura', nombre=nombre)
+
+    def leds(self, nombre, r, g, b, duracion):
+        self._reg('leds', nombre=nombre, rgb=(r, g, b), duracion=duracion)
+
+    # Acciones de las fases siguientes del renderer: los tests de cada una las usan.
+    def cabeza(self, yaw, pitch, velocidad, t):
+        self._reg('cabeza', yaw=yaw, pitch=pitch, velocidad=velocidad, t=t)
+
+    def point_at(self, effector, x, y, z, frame, velocidad):
+        return self._reg('point_at', effector=effector, x=x, y=y, z=z, frame=frame,
+                         velocidad=velocidad)
+
+    def respiracion(self, grupo, activa):
+        return self._reg('respiracion', grupo=grupo, activa=activa)
+
+    def animacion(self, nombre):
+        return self._reg('animacion', nombre=nombre)
+
+
+def hacer(cfg=None, **kw):
+    reloj = RelojFalso()
+    robot = RobotFalso(reloj, **kw)
+    dones, progresos = [], []
+    rend = Renderer(robot, ConfigRenderer.desde_dict(cfg or {}), reloj=reloj,
+                    on_done=dones.append, on_progress=progresos.append)
+    return rend, robot, reloj, dones, progresos
+
+
+def plan(pid, *actions):
+    return json.dumps({'meta': {'plan_id': pid}, 'actions': list(actions)})
+
+
+def say(text):
+    return {'type': 'say', 'text': text, 'language': 'es', 'animated': False, 'async': False}
+
+
+# --------------------------------------------------------------- cola y fin
+
+def test_plan_done_al_vaciar_cada_plan_en_orden():
+    rend, robot, reloj, dones, _ = hacer()
+    assert rend.recibir(plan('p1', say('uno dos tres')))
+    assert rend.recibir(plan('p2', say('cuatro')))
+    assert rend.paso() and rend.paso() and not rend.paso()
+    assert [d['plan_id'] for d in dones] == ['p1', 'p2']
+    assert all(d['ok'] for d in dones)
+    assert dones[0]['ms'] == 1000            # 3 palabras a 3 palabras/s
+
+
+def test_un_plan_nuevo_no_vacia_la_cola():
+    """Distinto de Peña: el game_manager espera el plan_done de cada plan."""
+    rend, robot, *_ , dones, _ = hacer()
+    rend.recibir(plan('a', say('hola')))
+    rend.recibir(plan('b', say('chao')))
+    while rend.paso():
+        pass
+    assert [d['plan_id'] for d in dones] == ['a', 'b']
+    assert [d['texto'] for d in robot.datos('say')] == ['hola', 'chao']
+
+
+def test_plan_invalido_se_descarta():
+    rend, *_ = hacer()
+    assert not rend.recibir('{no es json')
+    assert not rend.recibir('[1, 2]')
+    assert not rend.recibir(json.dumps({'meta': {'plan_id': 'x'}}))
+    assert not rend.paso()
+
+
+def test_plan_con_say_suelto_como_en_pena():
+    rend, robot, *_ = hacer()
+    assert rend.recibir(json.dumps({'say': 'hola clase'}))
+    rend.paso()
+    assert robot.datos('say')[0]['texto'] == 'hola clase'
+
+
+def test_accion_que_falla_no_detiene_el_plan_pero_da_ok_false():
+    rend, robot, *_, dones, _ = hacer(fallan={'say'})
+    rend.recibir(plan('p', say('uno'), {'type': 'set_leds', 'color': 'verde'}))
+    rend.paso()
+    assert robot.nombres() == ['say', 'leds']
+    assert dones[0]['plan_id'] == 'p' and dones[0]['ok'] is False
+
+
+def test_accion_desconocida_y_move_to_dan_ok_false():
+    rend, robot, *_, dones, _ = hacer()
+    rend.recibir(plan('p', {'type': 'move_to', 'x': 1}, {'type': 'bailar'}))
+    rend.paso()
+    assert robot.llamadas == [] and dones[0]['ok'] is False
+
+
+# ---------------------------------------------------------------------- say
+
+def test_say_siempre_sincrono_y_en_espanol():
+    rend, robot, *_ = hacer()
+    rend.recibir(plan('p', {'type': 'say', 'text': 'hola', 'language': 'es', 'async': True}))
+    rend.paso()
+    d = robot.datos('say')[0]
+    assert d['asincrono'] is False and d['idioma'] == 'Spanish'
+
+
+def test_habla_inicio_antes_del_primer_say_una_vez_por_plan():
+    rend, robot, reloj, dones, progresos = hacer()
+    rend.recibir(plan('p', {'type': 'set_leds', 'color': 'blanco'}, say('uno'), say('dos')))
+    rend.recibir(plan('q', {'type': 'set_leds', 'color': 'azul'}))      # sin say: sin aviso
+    rend.paso()
+    rend.paso()
+    assert progresos == [{'plan_id': 'p', 'evento': 'habla_inicio'}]
+
+
+def test_estimar_habla():
+    assert estimar_habla_s('a b c d e', 2.5, 0.3) == pytest.approx(2.3)
+
+
+# [lp:test-fin-de-habla]
+@pytest.mark.parametrize('estrategia,say_bloquea,pisa', [
+    ('bloqueante', True, False),
+    ('duracion', False, False),
+    ('duracion', True, False),     # si say bloquea, la duración no suma espera de más
+    ('bloqueante', False, True),   # say que solo encola: el plan acaba antes de que calle
+])
+def test_fin_de_habla(estrategia, say_bloquea, pisa):
+    cfg = {'fin_de_habla': estrategia, 'habla': {'palabras_por_s': 2.5, 'margen_s': 0.3}}
+    rend, robot, reloj, dones, _ = hacer(cfg, say_bloquea=say_bloquea, palabras_por_s=3.0)
+    rend.recibir(plan('p', say('veo veo una cosita'), {'type': 'set_leds', 'color': 'verde'}))
+    rend.paso()
+    fin_frase = robot.habla[0][1]
+    t_leds = robot.llamadas[1][0]
+    assert (t_leds < fin_frase) is pisa
+    assert (reloj.now() < fin_frase) is pisa
+    if estrategia == 'duracion':
+        # Espera lo que sea mayor: la estimación (1,9 s) o lo que tardó el servicio.
+        assert reloj.now() == pytest.approx(max(estimar_habla_s('a b c d', 2.5, 0.3), fin_frase))
+# [/lp]
+
+
+def test_estrategia_por_configuracion():
+    assert isinstance(ConfigRenderer.desde_dict({}).estrategia_fin(), FinBloqueante)
+    assert isinstance(ConfigRenderer.desde_dict({'fin_de_habla': 'duracion'}).estrategia_fin(),
+                      FinPorDuracion)
+    with pytest.raises(ValueError):
+        ConfigRenderer.desde_dict({'fin_de_habla': 'magia'})
+
+
+# ---------------------------------------------------------------- set_leds
+
+def test_set_leds_colores_de_pena():
+    rend, robot, *_ = hacer()
+    rend.recibir(plan('p', {'type': 'set_leds', 'color': 'verde'},
+                      {'type': 'eyes', 'color': '#0000ff', 'duration': 9},
+                      {'type': 'set_leds', 'color': [1.0, 0.5, 0.0], 'name': 'ChestLeds'}))
+    rend.paso()
+    d = robot.datos('leds')
+    assert d[0] == {'nombre': 'FaceLeds', 'rgb': (0, 255, 0), 'duracion': 0.5}
+    assert d[1]['rgb'] == (0, 0, 255) and d[1]['duracion'] == 2.0
+    assert d[2]['nombre'] == 'ChestLeds' and d[2]['rgb'] == (255, 127, 0)
+
+
+def test_parse_color():
+    assert _parse_color('Azul') == (0, 0, 255)
+    assert _parse_color('desconocido') == (255, 255, 255)
+    assert _parse_color({'r': 10, 'g': 20, 'b': 30}) == (10, 20, 30)
+    assert _parse_color(None) == (255, 255, 255)
+
+
+# ----------------------------------------------------- posturas (de Peña)
+
+def test_ensure_posture_no_repite_la_postura_actual():
+    rend, robot, *_, dones, _ = hacer()
+    rend.recibir(plan('p1', {'type': 'go_to_posture', 'name': 'Stand'}))
+    rend.recibir(plan('p2', {'type': 'go_to_posture', 'name': 'Stand'}))
+    rend.recibir(plan('p3', {'type': 'go_to_posture', 'name': 'Stand', 'explicit': True}))
+    while rend.paso():
+        pass
+    assert robot.datos('postura') == [{'nombre': 'Stand'}, {'nombre': 'Stand'}]
+    assert rend.current_posture == 'Stand'
+
+
+def test_postura_fallida_no_se_anota():
+    rend, robot, *_, dones, _ = hacer(fallan={'postura'})
+    rend.recibir(plan('p', {'type': 'go_to_posture', 'name': 'Sit'}))
+    rend.paso()
+    assert rend.current_posture is None and dones[0]['ok'] is False
+
+
+def test_normalizar_colapsa_posturas_y_duplicados():
+    rend, *_ = hacer()
+    rend.current_posture = 'Stand'
+    acts = [{'type': 'go_to_posture', 'name': 'Sit'}, {'type': 'go_to_posture', 'name': 'Stand'},
+            say('hola'), say('hola'), {'type': 'go_to_posture', 'name': 'Sit'}]
+    # Como en Peña, la última postura antes de una acción queda (aquí Stand, que
+    # _ensure_posture no repite) y la del final solo si cambia la postura actual.
+    assert rend.normalizar(acts) == [{'type': 'go_to_posture', 'name': 'Stand'}, say('hola'),
+                                     {'type': 'go_to_posture', 'name': 'Sit'}]
+
+
+def test_normalizar_inserta_postura_antes_de_un_gesto():
+    rend, *_ = hacer()
+    rend.current_posture = 'Sit'
+    acts = [{'type': 'play_animation', 'animation_name': 'Stand/Gestures/Hey_1'}]
+    assert rend.normalizar(acts) == [{'type': 'go_to_posture', 'name': 'Stand'}, acts[0]]
+    rend.current_posture = 'Stand'
+    assert rend.normalizar(acts) == acts
