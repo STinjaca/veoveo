@@ -71,21 +71,39 @@ def sanear(texto: str, env=None) -> str:
     return texto if len(texto) <= MAX_ERROR else texto[:MAX_ERROR] + '…'
 
 
+def variables_vertex_ajenas(env=None) -> list:
+    """Variables `VERTEX_*` con valor. El SDK no las lee: suelen venir de un `.env`
+    viejo o de otro proyecto. Solo los nombres, nunca los valores."""
+    env = os.environ if env is None else env
+    return sorted(k for k, v in env.items() if k.startswith('VERTEX_') and (v or '').strip())
+
+
+def _pista_vertex(env) -> str:
+    ajenas = variables_vertex_ajenas(env)
+    if not ajenas:
+        return ''
+    return (f' Hay {", ".join(ajenas)} en el entorno, pero google-genai no las lee: usa '
+            'GOOGLE_GENAI_USE_ENTERPRISE=true, GOOGLE_CLOUD_PROJECT y GOOGLE_CLOUD_LOCATION '
+            '(ver .env.example y docs/gcp.md).')
+
+
 # [lp:backend]
 def backend_desde_entorno(env=None) -> str:
     """'vertex' o 'aistudio', con la misma regla del SDK. Falla con el nombre de la
-    variable que falta (nunca con su valor)."""
+    variable que falta (nunca con su valor) y avisa si hay `VERTEX_*`, que el SDK no lee."""
     env = os.environ if env is None else env
     vertex = next((env[v] for v in VARS_VERTEX if env.get(v) is not None), None)
     if _verdadero(vertex):
         faltan = [v for v in ('GOOGLE_CLOUD_PROJECT', 'GOOGLE_CLOUD_LOCATION')
                   if not (env.get(v) or '').strip()]
         if faltan:
-            raise GenaiError(f'Vertex AI: faltan {", ".join(faltan)} en el entorno (.env)')
+            raise GenaiError(f'Vertex AI: faltan {", ".join(faltan)} en el entorno (.env).'
+                             + _pista_vertex(env))
         return VERTEX
     if not any((env.get(v) or '').strip() for v in VARS_KEY):
         raise GenaiError('AI Studio: falta GOOGLE_API_KEY en el entorno (.env). Para Vertex '
-                         'AI usa GOOGLE_GENAI_USE_ENTERPRISE=true (ver docs/gcp.md).')
+                         'AI usa GOOGLE_GENAI_USE_ENTERPRISE=true (ver docs/gcp.md).'
+                         + _pista_vertex(env))
     return AISTUDIO
 # [/lp]
 

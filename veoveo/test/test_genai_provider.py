@@ -91,6 +91,41 @@ def test_sin_credenciales_falla_nombrando_la_variable():
         backend_desde_entorno({'GOOGLE_GENAI_USE_ENTERPRISE': 'true', 'GOOGLE_API_KEY': KEY})
 
 
+def test_vertex_con_nombres_viejos_falla_diciendo_cuales_poner():
+    secreto = 'proyecto-secreto-123'
+    env = {'GOOGLE_GENAI_USE_ENTERPRISE': 'true', 'VERTEX_PROJECT': secreto,
+           'VERTEX_LOCATION': 'us-central1'}
+    with pytest.raises(GenaiError) as e:
+        backend_desde_entorno(env)
+    msg = str(e.value)
+    assert 'VERTEX_LOCATION, VERTEX_PROJECT' in msg and 'GOOGLE_CLOUD_PROJECT' in msg
+    assert secreto not in msg and 'us-central1' not in msg     # nunca los valores
+
+
+def test_solo_nombres_viejos_sin_enterprise_tambien_avisa():
+    with pytest.raises(GenaiError, match='VERTEX_PROJECT.*GOOGLE_GENAI_USE_ENTERPRISE=true'):
+        backend_desde_entorno({'VERTEX_PROJECT': 'x'})
+
+
+def test_vertex_viejas_vacias_o_con_google_bien_puestas_no_molestan():
+    env = {'GOOGLE_GENAI_USE_ENTERPRISE': 'true', 'GOOGLE_CLOUD_PROJECT': 'p',
+           'GOOGLE_CLOUD_LOCATION': 'global', 'VERTEX_PROJECT': 'p'}
+    assert backend_desde_entorno(env) == VERTEX
+    with pytest.raises(GenaiError) as e:
+        backend_desde_entorno({'VERTEX_PROJECT': ''})
+    assert 'VERTEX_' not in str(e.value)
+
+
+def test_env_example_usa_los_nombres_del_sdk():
+    from pathlib import Path
+    ejemplo = (Path(__file__).resolve().parents[2] / '.env.example').read_text()
+    claves = {ln.split('=')[0] for ln in ejemplo.splitlines()
+              if '=' in ln and not ln.startswith('#')}
+    assert {'GOOGLE_API_KEY', 'GOOGLE_GENAI_USE_ENTERPRISE', 'GOOGLE_CLOUD_PROJECT',
+            'GOOGLE_CLOUD_LOCATION', 'GOOGLE_APPLICATION_CREDENTIALS'} <= claves
+    assert not [c for c in claves if c.startswith('VERTEX_')]
+
+
 def test_sanear_quita_la_key_y_recorta():
     assert KEY not in sanear(f'url?key={KEY} falló', ENV)
     assert '***' in sanear(f'key={KEY}', ENV)
