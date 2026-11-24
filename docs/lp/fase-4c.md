@@ -160,7 +160,7 @@ La prueba pasa con distintas semillas, y falla si se altera el JSONL en una pist
 
 **Falta:**
 
-- Renderer real con `plan_progress` (fase 3).
+- Medir `plan_progress` con el `behavior_renderer` en Orion (`docs/lp/fase-3.md` § Estado).
 
 **Riesgos abiertos:**
 

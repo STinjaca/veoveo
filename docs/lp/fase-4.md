@@ -160,7 +160,6 @@ La verificación revisa los campos comunes y el `ts` de cada evento, el modo y e
 
 **Falta en otras fases:**
 
-- Fase 3: `look_at`, `wait`, `plan_done` y las acciones de expresividad en el renderer real.
 - Fase 5: `mic_client`, con los requisitos de `docs/lp/fase-4b.md` § Requisitos para el `mic_client`.
 - Fase 6: consola, que inicia la sesión con `{cmd: start}`.
 
