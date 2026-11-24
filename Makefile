@@ -4,7 +4,11 @@ LP_TEX_PKGS = framed fancyvrb polyglossia fontspec unicode-math xcolor geometry 
 # Entorno ROS 2 aislado: proyecto compose `veoveo`, volúmenes veoveo_*, dominio DDS propio.
 ENV_FILE := $(wildcard .env)
 COMPOSE = docker compose -f docker/compose.yaml -p veoveo $(if $(ENV_FILE),--env-file .env)
-ROS_ENV = source /opt/ros/jazzy/setup.bash && if [ -f install/setup.bash ]; then source install/setup.bash; fi
+# SinfonIA (make sinfonia-build) va como underlay, en sus propios volúmenes; si no está compilado, se omite.
+SINFONIA_WS = /workspace/sinfonia_ws
+ROS_ENV = source /opt/ros/jazzy/setup.bash \
+  && if [ -f $(SINFONIA_WS)/install/setup.bash ]; then source $(SINFONIA_WS)/install/setup.bash; fi \
+  && if [ -f install/setup.bash ]; then source install/setup.bash; fi
 RUN = $(COMPOSE) run --rm ros bash -lc
 BRIDGE_PORT ?= 9090
 CONSOLA_PORT ?= 8000
@@ -12,11 +16,15 @@ CIERRE6_PORT ?= 9097
 CIERRE5_PORT ?= 9098
 MIC_PY = host/mic_client/.venv/bin/python
 MIC_ARGS ?=
+# Bringup de SinfonIA. DIAG=on enciende converters.diag.enabled (/diagnostics con la temperatura).
+DIAG ?= off
+BRINGUP_ARGS ?=
+SINFONIA_JOBS ?= 2
 
 GENAI_REQ = veoveo/requirements-genai.txt
 GENAI_VERSION = $(shell sed -n 's/^google-genai==//p' $(GENAI_REQ))
 
-.PHONY: genai-deps probar-gemini test-gemini test test-consola test-mic mic-deps mic-cert mic medir-stt cierre-fase5 cierre-fase5-ceros ros-build ros-test ros-shell ros-clean ros-bridge juego-consola consola consola-deps cierre-fase4 cierre-fase6 cierre-fase7a lp lp-check lp-deps
+.PHONY: genai-deps probar-gemini test-gemini test test-consola test-mic mic-deps mic-cert mic medir-stt cierre-fase5 cierre-fase5-ceros ros-build ros-test ros-shell ros-clean ros-bridge juego-consola consola consola-deps cierre-fase4 cierre-fase6 cierre-fase7a sinfonia-build bringup bringup-check calibrar calibrar-mock validar-calibracion cierre-calibracion lp lp-check lp-deps
 
 # Falla con un mensaje claro si el puerto $(1) del Mac ya está en uso.
 define puerto_libre
@@ -101,6 +109,54 @@ ros-shell:
 ## Borra solo los recursos del proyecto veoveo (contenedores, red y volúmenes veoveo_*)
 ros-clean:
 	$(COMPOSE) down --volumes --remove-orphans
+
+## Compila SinfonIA (fuentes del workspace compartido, montadas solo lectura) en los volúmenes
+## veoveo_sinfonia_*. Incremental; la primera vez tarda (~15 min: libqi y naoqi_driver en C++ bajo
+## Rosetta). SINFONIA_JOBS limita la compilación en paralelo: con más, cc1plus se queda sin memoria.
+sinfonia-build:
+	$(RUN) 'source /opt/ros/jazzy/setup.bash && cd $(SINFONIA_WS) \
+	  && MAKEFLAGS=-j$(SINFONIA_JOBS) colcon build --parallel-workers 1 --event-handlers console_cohesion- status- \
+	       --base-paths /workspace/sinfonia_src/naoqi_* /workspace/sinfonia_src/audio_common \
+	       --packages-up-to naoqi_bringup2_sinfonIA'
+
+## Bringup de SinfonIA contra Orion dentro del proyecto veoveo (dominio 17, red veoveo_default).
+## NAO_IP sale de .env. DIAG=on enciende /diagnostics sin editar SinfonIA. Ctrl-C lo apaga.
+bringup:
+	$(COMPOSE) run --rm --name veoveo-bringup ros bash -lc '$(ROS_ENV) \
+	  && if [ -z "$$NAO_IP" ]; then echo "Falta NAO_IP en .env (ver .env.example)."; exit 1; fi \
+	  && if ! ros2 pkg prefix naoqi_bringup2_sinfonIA >/dev/null 2>&1; then echo "SinfonIA no está compilado: corre make sinfonia-build."; exit 1; fi \
+	  && python3 src/veoveo/scripts/params_driver.py --diag $(DIAG) --out /tmp/naoqi_driver_veoveo.yaml \
+	       --base "$$(ros2 pkg prefix naoqi_bringup2_sinfonIA)/share/naoqi_bringup2_sinfonIA/config/naoqi_driver_nao.yaml" \
+	  && ros2 launch naoqi_bringup2_sinfonIA naoqi_full_bringup.launch.py \
+	       nao_ip:=$$NAO_IP driver_params_file:=/tmp/naoqi_driver_veoveo.yaml $(BRINGUP_ARGS)'
+
+## Desde OTRO contenedor del proyecto, como los nodos de veoveo: dominio, tópicos /nao/..., un
+## mensaje de /nao/joint_states y, con DIAG=on en el bringup, la temperatura de /diagnostics.
+bringup-check:
+	$(RUN) '$(ROS_ENV) && python3 src/veoveo/scripts/verificar_bringup.py $(ARGS)'
+
+## Calibración en el montaje (con make bringup arriba): escribe veoveo/config/calibration.yaml
+## (respaldo en .bak). ARGS="--continuar", ARGS="--solo taza,clase" o ARGS="--soltar-cabeza".
+calibrar:
+	$(COMPOSE) run --rm ros bash -lc '$(ROS_ENV) && colcon build && source install/setup.bash \
+	  && ros2 run veoveo calibrar --salida src/veoveo/veoveo/config/calibration.yaml $(ARGS)'
+
+## La misma calibración sin robot, con una cabeza falsa (fake_joint_states), en logs/calibracion_mock.yaml.
+## La cabeza se mueve con a/d/w/s o con `ros2 param set /fake_joint_states head_yaw 0.4`.
+calibrar-mock:
+	$(COMPOSE) run --rm ros bash -lc '$(ROS_ENV) && colcon build && source install/setup.bash \
+	  && mkdir -p src/veoveo/logs && (ros2 run veoveo fake_joint_states >/dev/null 2>&1 &) \
+	  && ros2 run veoveo calibrar --salida src/veoveo/logs/calibracion_mock.yaml $(ARGS)'
+
+## Valida un calibration.yaml con el cargador del game_manager. CAL=<ruta relativa al repo>
+CAL ?= veoveo/config/calibration.yaml
+validar-calibracion:
+	$(RUN) '$(ROS_ENV) && colcon build && source install/setup.bash \
+	  && ros2 run veoveo calibrar --validar src/veoveo/$(CAL)'
+
+## Prueba de la calibración sin robot: un operador simulado contra fake_joint_states (logs/)
+cierre-calibracion:
+	$(RUN) '$(ROS_ENV) && colcon build && source install/setup.bash && cd src/veoveo && python3 scripts/cierre_calibracion.py'
 
 ## Prueba de cierre de la fase 4: una sesión llm y una guion completas sin robot (deja los JSONL en logs/)
 cierre-fase4:
