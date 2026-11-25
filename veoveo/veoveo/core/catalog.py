@@ -48,6 +48,7 @@ class CatalogError(ValueError):
 class Catalog:
     objects: list
     rendirse: list = field(default_factory=list)
+    colores_compartidos: bool = True   # False solo en catálogos de prueba (regla 4 apagada)
 
     # [lp:validacion]
     def __post_init__(self):
@@ -89,7 +90,7 @@ class Catalog:
         # 4. Cada color lo comparten 2 o 3 objetos de juego: el color solo no basta para
         #    adivinar (la reserva y la práctica no cuentan).
         for color, ids in colores.items():
-            if not 2 <= len(ids) <= 3:
+            if self.colores_compartidos and not 2 <= len(ids) <= 3:
                 raise CatalogError(
                     f'el color {color!r} lo tienen {len(ids)} objetos de juego ({", ".join(ids)});'
                     ' cada color debe repetirse en 2 o 3')
@@ -132,7 +133,9 @@ class Catalog:
 def catalog_from_dict(data: dict) -> Catalog:
     objects = [CatalogObject(**o) for o in data.get('objects', [])]
     rendirse = (data.get('comandos') or {}).get('rendirse', [])
-    return Catalog(objects=objects, rendirse=list(rendirse))
+    reglas = data.get('reglas') or {}
+    return Catalog(objects=objects, rendirse=list(rendirse),
+                   colores_compartidos=bool(reglas.get('colores_compartidos', True)))
 
 
 def load_catalog(path) -> Catalog:
