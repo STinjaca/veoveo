@@ -56,6 +56,7 @@ Los tópicos llevan JSON dentro de `std_msgs/String`, igual que en Peña. La ún
 | `/veoveo/control` | tópico | consola → gm | `{cmd, args}`: pause, resume, repeat, skip, end, fix_transcript, fix_verdict, veto_clue, no_record |
 | `/veoveo/state` | tópico, QoS transient local | gm → consola | Estado, ronda, modo, k, intentos y puesto actual |
 | `/veoveo/events` | tópico | todos → logger | Un evento por mensaje |
+| `/veoveo/registro` | tópico, QoS transient local | logger → gm | `{ok, error, perdidos}` al arrancar y cuando cambia; el gm lo pone en `/veoveo/state` (`registro`) y alerta al operador |
 
 ### Estados de la ronda (game_manager)
 

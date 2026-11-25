@@ -96,6 +96,7 @@ test('la vista del tallerista no tiene el objeto ni las pistas', () => {
   assert.deepEqual(v, {
     estado: 'Espera intento', ronda: 'Ronda 1', modo: 'LLM', pista: '1 de 3',
     puesto: '3', intentos: '1 en esta pista · 2 fallos', tiempo: '2:05', pausado: false,
+    registro: null,
   });
   assert.ok(!JSON.stringify(v).includes('cuchara'));
   assert.equal(L.vistaTallerista(estado({ practica: true, ronda: 0 })).ronda, 'Práctica');
@@ -168,4 +169,16 @@ test('la pista 1 se puede vetar durante el coro, antes de decirla', () => {
   const vetada = estado({ estado: 'coro', k: 0, pistas: [
     { k: 1, tipo: 'color', texto: 'roja', fuente: 'ficha', dicha: false }] });
   assert.equal(L.habilitados(vetada, CONECTADO).veto_clue, false);
+});
+
+test('si el logger no escribe, las dos vistas muestran el aviso con los eventos perdidos', () => {
+  const st = { estado: 'espera_intento', ronda: 2, registro: { ok: false, error: 'disco lleno', perdidos: 3 } };
+  const aviso = L.avisoRegistro(st);
+  assert.match(aviso, /NO se está guardando \(disco lleno\)/);
+  assert.match(aviso, /Eventos perdidos: 3/);
+  assert.equal(L.vistaTallerista(st).registro, aviso);
+  assert.equal(L.vistaOperador(st).registro, aviso);
+  assert.equal(L.avisoRegistro({ registro: { ok: true, perdidos: 3 } }), null);
+  assert.equal(L.avisoRegistro({ registro: null }), null);
+  assert.equal(L.vistaTallerista(null).registro, null);
 });

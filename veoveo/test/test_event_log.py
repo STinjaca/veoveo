@@ -132,3 +132,42 @@ def test_sesion_con_ruta_no_escapa_del_directorio(log):
     log.write(evento('control', sesion='../../fuera'))
     assert (log.dir / 'fuera.jsonl').is_file()
     assert not (log.dir.parent.parent / 'fuera.jsonl').exists()
+
+
+# --- Estado del registro: si el logger no puede escribir, se avisa ----------------
+
+from veoveo.core.event_log import EstadoRegistro, alerta_registro  # noqa: E402
+
+
+def test_estado_registro_publica_solo_los_cambios():
+    e = EstadoRegistro()
+    assert e.como_dict() == {'ok': True, 'error': None, 'perdidos': 0}
+    assert e.exito() is None                                  # sigue bien: nada que publicar
+    caido = e.fallo(OSError(28, 'No space left on device'))
+    assert caido['ok'] is False and 'No space left' in caido['error'] and caido['perdidos'] == 1
+    assert e.fallo(OSError('otra vez')) is None               # sigue caído: solo cuenta
+    assert e.perdidos == 2
+    assert e.exito() == {'ok': True, 'error': 'otra vez', 'perdidos': 2}
+
+
+def test_estado_registro_falla_al_abrir_sin_contar_evento():
+    e = EstadoRegistro()
+    assert e.fallo(PermissionError('logs/'), perdido=False)['perdidos'] == 0
+
+
+def test_alerta_registro_al_caer_y_al_volver():
+    ok = {'ok': True, 'error': None, 'perdidos': 0}
+    caido = {'ok': False, 'error': 'disco lleno', 'perdidos': 1}
+    assert 'no se está escribiendo (disco lleno)' in alerta_registro(None, caido)
+    assert 'no se está escribiendo' in alerta_registro(ok, caido)
+    assert alerta_registro(caido, dict(caido, perdidos=5)) is None     # una sola alerta
+    assert 'se perdieron 5 eventos' in alerta_registro(caido, {'ok': True, 'perdidos': 5})
+    assert alerta_registro(None, ok) is None and alerta_registro(ok, ok) is None
+    assert alerta_registro(ok, None) is None
+
+
+def test_un_logs_dir_que_no_se_puede_crear_falla_con_oserror(tmp_path):
+    archivo = tmp_path / 'no_es_directorio'
+    archivo.write_text('x')
+    with pytest.raises(OSError):
+        EventLog(archivo / 'logs')

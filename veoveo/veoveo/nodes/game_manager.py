@@ -34,6 +34,7 @@ from veoveo.core.catalog import load_catalog
 from veoveo.core.clue_llm import GeneradorPista2
 from veoveo.core.frases import load_frases, load_muletillas
 from veoveo.core.reacciones import FiltroReacciones, Reacciones, load_prohibidas
+from veoveo.core.event_log import alerta_registro
 from veoveo.core.fsm import (AbrirTurno, Alerta, Barrer, CerrarTurno, Evento, FsmConfig,
                              GenerarPista2, Juzgar, MedirTemperatura, PedirPistas, Plan,
                              SessionFSM)
@@ -137,6 +138,9 @@ class GameManager(Node):
         self.create_subscription(String, '/veoveo/mic_event', self._on_mic_event, 10)
         self.create_subscription(String, '/veoveo/control', self._on_control, 10)
         self.create_subscription(String, '/veoveo/plan_progress', self._on_plan_progress, 10)
+        # Estado del event_logger: si no escribe, alerta y queda en /veoveo/state.
+        self._registro = None
+        self.create_subscription(String, '/veoveo/registro', self._on_registro, QOS_STATE)
         self.latencia = MedidorLatencia(time.monotonic)
         self.temperatura = self._fuente_temperatura(session.get('robot') or {})
         self.cli_detect = self.create_client(Detect, '/veoveo/detect')
@@ -294,11 +298,27 @@ class GameManager(Node):
         self._publicar_estado()
     # [/lp]
 
+    # [lp:registro-alerta]
+    def _on_registro(self, msg: String):
+        try:
+            nuevo = json.loads(msg.data)
+        except ValueError:
+            return
+        antes = self._registro
+        self._registro = nuevo
+        mensaje = alerta_registro(antes, nuevo)
+        if mensaje:
+            self._run([Alerta(mensaje)])
+        else:
+            self._publicar_estado(forzar=True)
+    # [/lp]
+
     def _publicar_evento(self, datos: dict):
         self.pub_events.publish(dumps({'ts': iso_now(), **datos}))
 
     def _publicar_estado(self, forzar: bool = False):
         snap = self.fsm.snapshot()
+        snap['registro'] = self._registro
         clave = {k: v for k, v in snap.items() if k != 'tiempo_restante_s'}
         ahora = time.monotonic()
         if forzar or clave != self._estado_publicado or ahora - self._ultimo_state_t >= 1.0:
