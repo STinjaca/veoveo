@@ -318,3 +318,72 @@ def test_mock_preflight_omitido(catalog, banco):
 def test_juez_con_catalogo_real(catalogo_real, banco, text, target, resultado, objeto):
     v = judge_con(catalogo_real, MockJudgeLLM(catalogo_real, banco)).judge(text, target).veredicto
     assert (v.resultado, v.objeto) == (resultado, objeto)
+
+
+# --- Tramo afirmado: "no es X, es Y" en el respaldo local -------------------------
+
+from pathlib import Path  # noqa: E402
+
+import yaml  # noqa: E402
+
+from veoveo.core.judge import tramo_afirmado  # noqa: E402
+
+CASOS_NEGACION = yaml.safe_load((Path(__file__).resolve().parents[2] / 'scripts' / 'datos'
+                                 / 'juez_negaciones.yaml').read_text(encoding='utf-8'))
+
+
+@pytest.mark.parametrize('texto, tramo', [
+    ('no es la taza, es el balón', 'el balon'),
+    ('no es la manzana sino la taza', 'la taza'),
+    ('la pelota no, la taza', 'la taza'),
+    ('no, no, es el reloj', 'es el reloj'),
+    ('no es la taza, es la pelota… no, la taza', 'la taza'),
+    ('no es la taza', None),
+    ('ni la taza ni la olla', None),
+    ('no sé si es la taza o la jarra', None),
+    ('no, ', None),
+])
+def test_tramo_afirmado(texto, tramo):
+    assert tramo_afirmado(texto) == tramo
+
+
+def test_el_conjunto_de_negaciones_tiene_21_casos_con_esperado_y_local():
+    casos = CASOS_NEGACION['casos']
+    assert CASOS_NEGACION['objetivo'] == 'taza' and len(casos) == 21
+    assert all({'texto', 'esperado', 'local'} <= set(c) for c in casos)
+
+
+@pytest.mark.parametrize('caso', CASOS_NEGACION['casos'], ids=lambda c: c['texto'])
+def test_con_el_llm_caido_decide_el_tramo_afirmado_para_revision(catalogo_real, caso):
+    """Sin LLM, cada caso del conjunto da lo que dice su campo `local`."""
+    j = Judge(catalogo_real, SpyLLM(exc=ConnectionError('sin red')), umbral_similitud=0.8,
+              llm_timeout_s=1.0)
+    v = j.judge(caso['texto'], CASOS_NEGACION['objetivo']).veredicto
+    assert (v.objeto, v.via, v.revision, v.degradado) == (caso['local'], 'local', True, True)
+    esperado = 'fallo' if caso['local'] != CASOS_NEGACION['objetivo'] else 'acierto'
+    assert v.resultado == esperado
+
+
+def test_las_negaciones_siguen_yendo_al_llm_aunque_haya_tramo(catalogo_real):
+    spy = SpyLLM(resp('pelota'))
+    j = Judge(catalogo_real, spy, umbral_similitud=0.8, llm_timeout_s=1.0)
+    v = j.judge('no es la taza, es el balón', 'taza').veredicto
+    assert len(spy.calls) == 1 and (v.via, v.objeto, v.resultado) == ('llm', 'pelota', 'fallo')
+
+
+def test_puesto_sin_registro_con_tramo_afirmado_decide_local_para_revision(catalogo_real):
+    spy = SpyLLM(resp('taza'))
+    j = Judge(catalogo_real, spy, umbral_similitud=0.8, llm_timeout_s=1.0)
+    v = j.judge('no es la pelota, es la taza', 'taza', solo_local=True).veredicto
+    assert (v.resultado, v.objeto, v.via, v.revision) == ('acierto', 'taza', 'local', True)
+    assert spy.calls == []
+
+
+def test_el_prompt_del_juez_v4_trae_la_regla_de_descartar_y_afirmar():
+    p = yaml.safe_load((Path(__file__).resolve().parents[1] / 'config' / 'prompts'
+                        / 'juez.yaml').read_text(encoding='utf-8'))
+    assert p['version'] == 'juez-v4'
+    texto = p['plantilla']
+    for frase in ('no es X, es Y', 'sino Y', 'cuenta solo el que afirma',
+                  'Un objeto negado no cuenta como nombrado', 'ni siquiera del que dijo'):
+        assert frase in texto, frase

@@ -16,6 +16,7 @@ Los puestos sin registro (`solo_local`) nunca llegan al LLM: si la comparación
 local no decide (o hay una negación), el intento cuenta como fallido y para revisión.
 """
 
+import re
 import time
 from concurrent.futures import ThreadPoolExecutor
 from concurrent.futures import TimeoutError as FutureTimeout
@@ -25,7 +26,7 @@ from typing import Optional
 from veoveo.core.catalog import Catalog
 from veoveo.core.determinista import JuezDeterminista
 from veoveo.core.judge_llm import BloqueoSeguridad, JudgeLLM, LLMRespuestaInvalida
-from veoveo.core.text import DEFAULT_MULETILLAS
+from veoveo.core.text import DEFAULT_MULETILLAS, strip_accents
 
 ACIERTO = 'acierto'
 FALLO = 'fallo'
@@ -46,6 +47,26 @@ NEGACIONES = frozenset({'no', 'ni', 'tampoco'})
 
 def tiene_negacion(norm: str) -> bool:
     return not NEGACIONES.isdisjoint(norm.split())
+
+
+# [lp:tramo-afirmado]
+# Dónde empieza lo que el estudiante afirma después de descartar algo: "…sino Y",
+# "no, Y" / "X no, Y" y "…, es Y". Se busca en el texto crudo (sin tildes, en
+# minúsculas) porque la normalización quita las comas y el "es".
+_SEPARADOR_AFIRMACION = re.compile(r'\bsino\b|\bno\s*,|,\s*(?:es|era)\b')
+
+
+def tramo_afirmado(texto: str) -> Optional[str]:
+    """Lo que viene después del último separador de afirmación, o None si no hay. Solo
+    lo usa el respaldo local (LLM caído o bloqueado, o puesto sin registro): las
+    negaciones las decide el LLM."""
+    t = strip_accents((texto or '').lower())
+    seps = list(_SEPARADOR_AFIRMACION.finditer(t))
+    if not seps:
+        return None
+    tramo = t[seps[-1].end():].strip(' ,.;:…¿?¡!')
+    return tramo or None
+# [/lp]
 
 
 # [lp:verdict]
@@ -109,9 +130,14 @@ class Judge:
                         norm, ms(), det.score, via=VIA_LOCAL)
             return Juicio(v, None, None)
         if solo_local:
-            # Puesto sin registro: su texto nunca sale a la nube. Con una negación, la
-            # comparación local tampoco decide.
-            v = Verdict(FALLO, det.metodo or DETERMINISTA, None, norm, ms(), det.score,
+            # Puesto sin registro: su texto nunca sale a la nube. Con una negación decide
+            # el tramo afirmado ("no es X, es Y"), siempre para revisión; si no lo hay,
+            # la comparación local no decide y el intento es fallo.
+            afirmado = self._decidir_afirmado(text) if negacion else None
+            objeto = afirmado.objeto if afirmado else None
+            resultado = self._por_objeto(objeto, target_id) if objeto else FALLO
+            metodo = (afirmado.metodo if afirmado else det.metodo) or DETERMINISTA
+            v = Verdict(resultado, metodo, objeto, norm, ms(), det.score,
                         revision=True, via=VIA_LOCAL)
             return Juicio(v, None, None)
         # [/lp]
@@ -142,11 +168,13 @@ class Judge:
         if error is not None:
             # Respaldo: decide la comparación local y el veredicto queda para revisión.
             # Un bloqueo de seguridad no es una falla de red: no queda degradado, y la
-            # reacción sale del banco con motivo tono. Con una negación, la comparación
-            # local no sabe qué objeto se afirma: fallo, nunca acierto.
-            objeto = None if negacion else det.objeto
+            # reacción sale del banco con motivo tono. Con una negación, decide solo el
+            # tramo afirmado ("no es X, es Y" → Y); sin él, fallo, nunca acierto.
+            afirmado = self._decidir_afirmado(text) if negacion else None
+            objeto = (afirmado.objeto if afirmado else None) if negacion else det.objeto
+            metodo = afirmado.metodo if afirmado else det.metodo
             resultado = self._por_objeto(objeto, target_id) if objeto else FALLO
-            v = Verdict(resultado, det.metodo or DETERMINISTA, objeto, norm, ms(),
+            v = Verdict(resultado, metodo or DETERMINISTA, objeto, norm, ms(),
                         det.score, error, degradado=not bloqueo, revision=True, via=VIA_LOCAL)
             return Juicio(v, None, info, tono=bloqueo)
         # [/lp]
@@ -156,6 +184,16 @@ class Judge:
         objeto = None if resp.ambiguo else resp.objeto
         return Juicio(Verdict(resultado, LLM, objeto, norm, ms(), via=VIA_LLM), resp.reaccion,
                       info)
+
+    def _decidir_afirmado(self, text: str):
+        """Comparación local del tramo afirmado: decide solo con un candidato y sin otra
+        negación dentro del tramo. None si no hay tramo o no decide."""
+        tramo = tramo_afirmado(text)
+        if not tramo:
+            return None
+        norm = self.det.norm(tramo)
+        d = self.det.decidir(norm)
+        return d if len(d.candidatos) == 1 and not tiene_negacion(norm) else None
 
     def close(self):
         self._pool.shutdown(wait=False, cancel_futures=True)
