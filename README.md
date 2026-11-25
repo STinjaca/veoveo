@@ -54,6 +54,7 @@ make cierre-fase6  # la consola en Chrome sin ventana contra el juego (necesita 
 make cierre-fase5  # la app del micrófono en Chrome (HTTPS) contra el juego (necesita make mic-deps)
 make cierre-fase5-ceros  # el respaldo con micrófono físico (modo ceros)
 make probar-gemini # una llamada real por interfaz a Gemini: latencia, 429/503/504 y calidad (necesita .env)
+make preflight     # antes de una sesión real: provider, calibración, variables de Gemini, logs/ y mic_client
 make test-gemini   # pruebas reales contra Gemini (make test no las corre)
 ```
 

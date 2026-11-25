@@ -261,6 +261,8 @@ Cada fase termina con una prueba. Las marcadas con 🤖 necesitan a Orion.
 
 ## Checklist para la primera sesión en el lab
 
+Antes de cada sesión real con estudiantes: `make preflight` (provider distinto de `mock`, `calibrado: true` en la calibración del salón, variables de Gemini coherentes con el backend, `logs/` escribible y `mic_client` accesible; sale con 1 y lista lo que falta, sin imprimir valores del `.env`).
+
 Antes de todo: `make sinfonia-build` (una vez), `NAO_IP` en `.env`, `make bringup` en una terminal y `make bringup-check` en otra (guía en `docs/bringup.md`). Los números de esta lista se citan en el código y en `config/renderer.yaml`: no renumerar.
 
 1. ¿`say` de `naoqi_speech` bloquea hasta terminar de hablar o solo encola? Esto define `plan_done`: fijar `fin_de_habla` en `config/renderer.yaml` (`bloqueante` o `duracion`; con `duracion`, medir `habla.palabras_por_s`).
