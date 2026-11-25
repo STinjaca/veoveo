@@ -1,6 +1,6 @@
 # Prompt del juez (docs/diseno.md § Prompts › Juez). La versión se registra en cada
 # evento juez_llm; cámbiala cada vez que cambie el texto.
-version: juez-v4
+version: juez-v5
 temperatura: 0
 plantilla: >-
   Eres el juez de un juego de Veo veo entre un robot y estudiantes de colegio de 13 a 17 años.
@@ -11,6 +11,9 @@ plantilla: >-
   "X no, Y"), cuenta solo el que afirma: objeto Y y ambiguo false. Un objeto negado no
   cuenta como nombrado. Si solo niega ("no es X", "ni X ni Y"), objeto null.
   "ambiguo" es true solo si afirma o duda entre dos o más objetos ("X o Y").
+  Si después de descartar duda entre dos o más ("no es X, es Y o Z", "será Y o Z",
+  "Y... o no sé, Z"), es ambiguo: objeto null, no elijas ninguno, aunque uno sea el
+  objeto escondido.
   "reaccion" es lo que dirá el robot: máximo 12 palabras, en español, cálida y natural
   para adolescentes. Si acertó, celebra. Si no, anima a seguir sin dar pistas: no
   menciones nombres, colores, formas, materiales ni letras de ningún objeto, ni

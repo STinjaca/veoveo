@@ -347,19 +347,22 @@ def test_tramo_afirmado(texto, tramo):
     assert tramo_afirmado(texto) == tramo
 
 
-def test_el_conjunto_de_negaciones_tiene_21_casos_con_esperado_y_local():
+def test_el_conjunto_de_negaciones_tiene_31_casos_con_esperado_y_local():
     casos = CASOS_NEGACION['casos']
-    assert CASOS_NEGACION['objetivo'] == 'taza' and len(casos) == 21
+    assert CASOS_NEGACION['objetivo'] == 'taza' and len(casos) == 31
     assert all({'texto', 'esperado', 'local'} <= set(c) for c in casos)
 
 
 @pytest.mark.parametrize('caso', CASOS_NEGACION['casos'], ids=lambda c: c['texto'])
 def test_con_el_llm_caido_decide_el_tramo_afirmado_para_revision(catalogo_real, caso):
-    """Sin LLM, cada caso del conjunto da lo que dice su campo `local`."""
-    j = Judge(catalogo_real, SpyLLM(exc=ConnectionError('sin red')), umbral_similitud=0.8,
-              llm_timeout_s=1.0)
+    """Sin LLM, cada caso del conjunto da lo que dice su campo `local`. Los que tienen un
+    solo candidato y ninguna negación los decide la comparación local sin llamar al LLM;
+    los demás caen al respaldo, degradado y para revisión."""
+    spy = SpyLLM(exc=ConnectionError('sin red'))
+    j = Judge(catalogo_real, spy, umbral_similitud=0.8, llm_timeout_s=1.0)
     v = j.judge(caso['texto'], CASOS_NEGACION['objetivo']).veredicto
-    assert (v.objeto, v.via, v.revision, v.degradado) == (caso['local'], 'local', True, True)
+    al_llm = bool(spy.calls)
+    assert (v.objeto, v.via, v.revision, v.degradado) == (caso['local'], 'local', al_llm, al_llm)
     esperado = 'fallo' if caso['local'] != CASOS_NEGACION['objetivo'] else 'acierto'
     assert v.resultado == esperado
 
@@ -382,8 +385,9 @@ def test_puesto_sin_registro_con_tramo_afirmado_decide_local_para_revision(catal
 def test_el_prompt_del_juez_v4_trae_la_regla_de_descartar_y_afirmar():
     p = yaml.safe_load((Path(__file__).resolve().parents[1] / 'config' / 'prompts'
                         / 'juez.yaml').read_text(encoding='utf-8'))
-    assert p['version'] == 'juez-v4'
+    assert p['version'] == 'juez-v5'
     texto = p['plantilla']
     for frase in ('no es X, es Y', 'sino Y', 'cuenta solo el que afirma',
-                  'Un objeto negado no cuenta como nombrado', 'ni siquiera del que dijo'):
+                  'Un objeto negado no cuenta como nombrado', 'ni siquiera del que dijo',
+                  'Si después de descartar duda entre dos o más', 'no elijas ninguno'):
         assert frase in texto, frase
