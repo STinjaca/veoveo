@@ -78,10 +78,10 @@ def test_fsm_dice_la_muletilla_y_la_registra(catalogo_real):
     m.mute(m.turn_id)
     eff = m.muletilla(m.turn_id, 2010)
     ev, = events(eff, 'muletilla')
-    assert (ev['turn_id'], ev['ms'], ev['texto']) == (m.turn_id, 2010, 'Mmm, déjame pensar.')
+    assert (ev['turn_id'], ev['ms'], ev['texto']) == (m.turn_id, 2010, 'Déjame pensar un momento.')
     assert ev['indice'] == 0 and 'semilla' in ev
     p, = of(eff, Plan)
-    assert p.tipo == 'muletilla' and p.datos == {'texto': 'Mmm, déjame pensar.'}
+    assert p.tipo == 'muletilla' and p.datos == {'texto': 'Déjame pensar un momento.'}
     assert m.estado == F.ESPERA_INTENTO                   # no avanza la ronda
 
 
