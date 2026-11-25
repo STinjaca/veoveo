@@ -78,7 +78,8 @@ Con el bringup arriba:
 ```bash
 make calibrar                           # todo, desde cero
 make calibrar ARGS=--continuar          # retoma un archivo a medias
-make calibrar ARGS="--solo taza,clase"  # repite pasos sueltos
+make calibrar ARGS="--solo taza,clase"  # repite pasos sueltos (o los crea, si el archivo no existe)
+make calibrar ARGS="--objetos taza,pelota,manzana"  # solo los objetos que hay hoy
 make calibrar ARGS=--soltar-cabeza      # quita la rigidez de la cabeza para moverla a mano
 make validar-calibracion                # valida con el cargador del game_manager
 ```
@@ -87,9 +88,11 @@ Orden: por cada zona del barrido (izquierda, centro, derecha), su pose y luego l
 
 En cada pose, el operador centra la cabeza y pulsa Enter. La cabeza se mueve a mano (con `--soltar-cabeza`) o con `a`/`d` (girar) y `w`/`s` (subir o bajar), 0,05 rad por empujón (`--paso`), que van por `/nao/joint_trajectory`. `o` omite el paso y `q` sale guardando lo hecho. Al guardar, se toma la primera lectura de `/nao/joint_states` que llega **después** del Enter. En cada objeto se escribe además su punto, medido con cinta: `x y z` en metros, marco del torso (x adelante, y a la izquierda del robot, z arriba).
 
-El archivo se guarda después de cada paso. `calibrado` queda en `false` hasta que la calibración está completa: las tres zonas, la clase y, para cada objeto del catálogo, zona, pose y punto, con los ángulos dentro de los límites de la cabeza y los puntos a menos de 5 m. Al final, `calibrar` valida el archivo con `cargar_calibracion`, la función con la que lo carga el `game_manager`, y sale con 0 solo si queda listo para una sesión. `--continuar` y `--solo` solo aceptan archivos escritos por `calibrar`: nunca terminan de "calibrar" los valores de ejemplo.
+**Objetos de hoy.** Si hoy no están los 12 objetos, lístalos en `objetos` de `veoveo/config/session.yaml` (o pásalos con `--objetos`). `calibrar` recorre solo esos, y la calibración se da por completa con ellos. `make preflight` dice qué falta por calibrar de los de hoy y qué objetos no se usan hoy. Con la lista vacía cuentan todos. Por ahora la elección del objeto no se limita a esa lista: la visión solo elige lo que ve, pero el respaldo por calibración no sabe qué falta.
+
+El archivo se guarda después de cada paso. `calibrado` queda en `false` hasta que la calibración está completa: las tres zonas, la clase y, para cada objeto de hoy (o de todo el catálogo), zona, pose y punto, con los ángulos dentro de los límites de la cabeza y los puntos a menos de 5 m. Al final, `calibrar` valida el archivo con `cargar_calibracion`, la función con la que lo carga el `game_manager`, y sale con 0 solo si queda listo para una sesión. `--continuar` y `--solo` solo aceptan archivos escritos por `calibrar`: nunca terminan de "calibrar" los valores de ejemplo. Si el archivo no existe, `--solo` lo crea vacío y calibra solo esos pasos.
 
 Sin robot:
 
 - `make calibrar-mock`: lo mismo con `fake_joint_states`, escribiendo en `logs/calibracion_mock.yaml`. La cabeza falsa obedece a `a`/`d`/`w`/`s` y a `ros2 param set /fake_joint_states head_yaw 0.4`.
-- `make cierre-calibracion`: un operador simulado hace una calibración completa, repite la clase con `--solo`, sale a mitad, la termina con `--continuar` y comprueba cada pose y cada punto contra la cabeza falsa. Escribe en `logs/`.
+- `make cierre-calibracion`: un operador simulado hace una calibración completa, repite la clase con `--solo`, sale a mitad, la termina con `--continuar`, calibra dos objetos de hoy con `--objetos` y `--solo` sin archivo previo, y comprueba cada pose y cada punto contra la cabeza falsa. Escribe en `logs/`.

@@ -130,7 +130,7 @@ La calibración del salón no va al repo, que es público: `make calibrar` la es
 
 <<<veoveo/veoveo/core/calibracion.py#resolver-calibracion>>>
 
-La calibración se carga con la misma función que usa el script `calibrar` para validar lo que escribe en el laboratorio. Nunca detiene el juego: lo que falte deja los planes sin `look_at` ni `point_at` (RNF3), y los problemas salen como alertas. Está completa con las tres zonas de `fsm.ZONAS`, la pose de la clase y, para cada objeto del catálogo, su zona, su pose y su punto; los ángulos se revisan contra los límites articulares de la cabeza del NAO V6:
+La calibración se carga con la misma función que usa el script `calibrar` para validar lo que escribe en el laboratorio. Nunca detiene el juego: lo que falte deja los planes sin `look_at` ni `point_at` (RNF3), y los problemas salen como alertas. Está completa con las tres zonas de `fsm.ZONAS`, la pose de la clase y, para cada objeto de hoy (`objetos` de `session.yaml`; vacío = todo el catálogo), su zona, su pose y su punto; los ángulos se revisan contra los límites articulares de la cabeza del NAO V6:
 
 <<<veoveo/veoveo/core/calibracion.py#cargar-calibracion>>>
 
