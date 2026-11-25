@@ -24,7 +24,7 @@ SINFONIA_JOBS ?= 2
 GENAI_REQ = veoveo/requirements-genai.txt
 GENAI_VERSION = $(shell sed -n 's/^google-genai==//p' $(GENAI_REQ))
 
-.PHONY: genai-deps probar-gemini test-gemini test test-consola test-mic mic-deps mic-cert mic medir-stt cierre-fase5 cierre-fase5-ceros ros-build ros-test ros-shell ros-clean ros-bridge juego-consola consola consola-deps cierre-fase3 cierre-fase4 cierre-fase6 cierre-fase7a sinfonia-build bringup bringup-check calibrar calibrar-mock validar-calibracion cierre-calibracion lp lp-check lp-deps
+.PHONY: genai-deps probar-gemini test-gemini test test-consola test-mic mic-deps mic-cert mic medir-stt cierre-fase5 cierre-fase5-ceros ros-build ros-test ros-shell ros-clean ros-bridge juego-consola consola consola-deps cierre-fase3 cierre-fase4 cierre-fase6 cierre-fase7a sinfonia-build bringup bringup-check calibrar calibrar-mock validar-calibracion cierre-calibracion preflight lp lp-check lp-deps
 
 # Falla con un mensaje claro si el puerto $(1) del Mac ya está en uso.
 define puerto_libre
@@ -138,6 +138,12 @@ bringup:
 ## mensaje de /nao/joint_states y, con DIAG=on en el bringup, la temperatura de /diagnostics.
 bringup-check:
 	$(RUN) '$(ROS_ENV) && python3 src/veoveo/scripts/verificar_bringup.py $(ARGS)'
+
+## Antes de una sesión real: provider no mock, calibración del salón, variables de Gemini, logs/
+## escribible y mic_client accesible. Sale con 1 y lista lo que falta. MIC_URL=https://<ip>:8443
+MIC_URL ?= https://localhost:8443
+preflight:
+	python3 scripts/preflight.py --mic-url $(MIC_URL)
 
 ## Calibración en el montaje (con make bringup arriba): escribe veoveo/config/calibration.local.yaml
 ## (ignorado por git; el calibration.yaml del repo es solo el ejemplo)
