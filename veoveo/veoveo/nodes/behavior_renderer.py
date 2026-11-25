@@ -22,6 +22,7 @@ Interfaces de SinfonIA, bajo `robot_ns` (por defecto `/nao`):
 | play_animation | servicio `play_animation` | naoqi_utilities_msgs/srv/PlayAnimation |
 | breathing | servicio `toggle_breathing` | naoqi_utilities_msgs/srv/SetBreathing |
 | point_at | servicio `point_at` | naoqi_utilities_msgs/srv/PointAt |
+| point_at (mano) | servicio `set_open_close_hand` | naoqi_utilities_msgs/srv/SetOpenCloseHand |
 | set_leds, eyes_spin | tópico `set_leds` | naoqi_utilities_msgs/msg/LedParameters |
 | look_at | tópico `joint_trajectory` | trajectory_msgs/msg/JointTrajectory |
 
@@ -41,7 +42,8 @@ from ament_index_python.packages import get_package_share_directory
 from builtin_interfaces.msg import Duration
 from geometry_msgs.msg import Point
 from naoqi_utilities_msgs.msg import LedParameters
-from naoqi_utilities_msgs.srv import GoToPosture, PlayAnimation, PointAt, Say, SetBreathing
+from naoqi_utilities_msgs.srv import (GoToPosture, PlayAnimation, PointAt, Say, SetBreathing,
+                                      SetOpenCloseHand)
 from rclpy.callback_groups import ReentrantCallbackGroup
 from rclpy.executors import MultiThreadedExecutor
 from rclpy.node import Node
@@ -51,12 +53,14 @@ from trajectory_msgs.msg import JointTrajectory, JointTrajectoryPoint
 from veoveo.core.renderer import FINES_DE_HABLA, Renderer, Resultado, Robot, cargar_config
 
 TIPOS = SimpleNamespace(Say=Say, GoToPosture=GoToPosture, PlayAnimation=PlayAnimation,
-                        PointAt=PointAt, SetBreathing=SetBreathing, LedParameters=LedParameters,
+                        PointAt=PointAt, SetBreathing=SetBreathing, SetOpenCloseHand=SetOpenCloseHand,
+                        LedParameters=LedParameters,
                         JointTrajectory=JointTrajectory, JointTrajectoryPoint=JointTrajectoryPoint,
                         Point=Point, Duration=Duration)
 
 SERVICIOS = {'say': 'Say', 'go_to_posture': 'GoToPosture', 'play_animation': 'PlayAnimation',
-             'toggle_breathing': 'SetBreathing', 'point_at': 'PointAt'}
+             'toggle_breathing': 'SetBreathing', 'point_at': 'PointAt',
+             'set_open_close_hand': 'SetOpenCloseHand'}
 
 
 # [lp:robot-ros]
@@ -123,6 +127,11 @@ class RobotRos(Robot):
         req = self.t.SetBreathing.Request()
         req.joint_group, req.enabled = grupo, bool(activa)
         return self._llamar('toggle_breathing', req)
+
+    def mano(self, nombre, abierta):
+        req = self.t.SetOpenCloseHand.Request()
+        req.hand, req.state = nombre, bool(abierta)
+        return self._llamar('set_open_close_hand', req)
 
     def point_at(self, effector, x, y, z, frame, velocidad):
         req = self.t.PointAt.Request()

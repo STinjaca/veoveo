@@ -73,6 +73,9 @@ class RobotFalso(Robot):
         return self._reg('point_at', effector=effector, x=x, y=y, z=z, frame=frame,
                          velocidad=velocidad)
 
+    def mano(self, nombre, abierta):
+        return self._reg('mano', nombre=nombre, abierta=abierta)
+
     def respiracion(self, grupo, activa):
         return self._reg('respiracion', grupo=grupo, activa=activa)
 
@@ -327,9 +330,39 @@ def test_point_at_en_stand_sostiene_y_baja_el_brazo():
     rend, robot, reloj, dones, _ = hacer()
     rend.recibir(plan('p', {'type': 'point_at', 'x': 1.0, 'y': 0.5, 'z': 0.0}))
     rend.paso()
-    assert robot.nombres() == ['postura', 'point_at', 'postura']   # Stand, señala, baja
+    # Stand, señala, abre la mano, la cierra y baja
+    assert robot.nombres() == ['postura', 'point_at', 'mano', 'mano', 'postura']
     t_point = robot.llamadas[1][0]
-    assert robot.llamadas[2][0] - t_point == pytest.approx(1.0)
+    assert robot.llamadas[3][0] - t_point == pytest.approx(1.0)
+    assert robot.llamadas[4][0] - t_point == pytest.approx(1.0)
+    assert robot.datos('mano') == [{'nombre': 'LHand', 'abierta': True},
+                                   {'nombre': 'LHand', 'abierta': False}]
+    assert dones[0]['ok']
+
+
+def test_point_at_abre_la_mano_del_brazo_que_senala():
+    rend, robot, *_ = hacer()
+    rend.current_posture = 'Stand'
+    rend.recibir(plan('p', {'type': 'point_at', 'x': 1.0, 'y': -0.4, 'z': 0.0}))
+    rend.paso()
+    assert robot.datos('point_at')[0]['effector'] == 'RArm'
+    assert [d['nombre'] for d in robot.datos('mano')] == ['RHand', 'RHand']
+
+
+def test_point_at_sin_abrir_mano():
+    rend, robot, *_ = hacer({'point_at': {'abrir_mano': False}})
+    rend.current_posture = 'Stand'
+    rend.recibir(plan('p', {'type': 'point_at', 'x': 1.0, 'y': 0.5, 'z': 0.0}))
+    rend.paso()
+    assert robot.nombres() == ['point_at', 'postura']
+
+
+def test_point_at_sigue_si_la_mano_falla():
+    rend, robot, *_, dones, _ = hacer(fallan={'mano'})
+    rend.current_posture = 'Stand'
+    rend.recibir(plan('p', {'type': 'point_at', 'x': 1.0, 'y': 0.5, 'z': 0.0}))
+    rend.paso()
+    assert robot.nombres() == ['point_at', 'mano', 'mano', 'postura']
     assert dones[0]['ok']
 
 
@@ -338,7 +371,8 @@ def test_point_at_sin_bajar_brazo():
     rend.current_posture = 'Stand'
     rend.recibir(plan('p', {'type': 'point_at', 'x': 1.0, 'y': -0.5, 'z': 0.0, 'speed': 5}))
     rend.paso()
-    assert robot.nombres() == ['point_at'] and robot.datos('point_at')[0]['velocidad'] == 0.8
+    assert robot.nombres() == ['point_at', 'mano', 'mano']
+    assert robot.datos('point_at')[0]['velocidad'] == 0.8
 
 
 def test_point_at_falla():

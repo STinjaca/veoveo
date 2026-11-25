@@ -84,6 +84,10 @@ class Robot(ABC):
         """Servicio `point_at` de naoqi_perception (ALTracker.pointAt)."""
 
     @abstractmethod
+    def mano(self, nombre: str, abierta: bool) -> Resultado:
+        """Servicio `set_open_close_hand` de naoqi_manipulation (setAngles, no bloquea)."""
+
+    @abstractmethod
     def respiracion(self, grupo: str, activa: bool) -> Resultado:
         """Servicio `toggle_breathing` de naoqi_manipulation (ALMotion.setBreathEnabled)."""
 
@@ -247,13 +251,15 @@ class ConfigPointAt:
     velocidad: float = 0.3          # Peña
     sostener_s: float = 1.0         # Peña: espera después de señalar
     bajar_brazo: bool = True        # go_to_posture(Stand) forzado al terminar
+    abrir_mano: bool = True         # abre la mano del brazo que señala y la cierra al bajar
 
     @classmethod
     def desde_dict(cls, d: Optional[dict]) -> 'ConfigPointAt':
         d = d or {}
         return cls(velocidad=float(d.get('velocidad', cls.velocidad)),
                    sostener_s=float(d.get('sostener_s', cls.sostener_s)),
-                   bajar_brazo=bool(d.get('bajar_brazo', cls.bajar_brazo)))
+                   bajar_brazo=bool(d.get('bajar_brazo', cls.bajar_brazo)),
+                   abrir_mano=bool(d.get('abrir_mano', cls.abrir_mano)))
 
 
 SEGMENTOS_OJOS = [f'FaceLed{i}' for i in range(8)]
@@ -648,11 +654,22 @@ class Renderer:
         r2 = self.robot.point_at(effector, x, y, z, frame, speed)
         if not r2.ok:
             self.log('warning', f'point_at falló: {r2.mensaje}')
+        mano = MANO_DEL_BRAZO[effector] if self.cfg.point_at.abrir_mano else None
+        if mano:
+            self._mano(mano, True)
         self.reloj.sleep(self.cfg.point_at.sostener_s)
+        if mano:
+            self._mano(mano, False)
         r3 = self._ensure_posture('Stand', force=True) if self.cfg.point_at.bajar_brazo \
             else Resultado(True)
         return Resultado(r.ok and r2.ok and r3.ok, r2.mensaje)
     # [/lp]
+
+    def _mano(self, mano: str, abierta: bool) -> None:
+        """Abrir o cerrar la mano acompaña al gesto: si falla, se registra y el plan sigue."""
+        r = self.robot.mano(mano, abierta)
+        if not r.ok:
+            self.log('warning', f'{mano} {"abrir" if abierta else "cerrar"} falló: {r.mensaje}')
 
     # [lp:accion-wait]
     def _accion_wait(self, action: dict) -> Resultado:
@@ -754,6 +771,7 @@ def _misma_postura(a: Optional[str], b: Optional[str]) -> bool:
     return bool(a) and bool(b) and a.lower() == b.lower()
 
 
+MANO_DEL_BRAZO = {'LArm': 'LHand', 'RArm': 'RHand'}
 FRAMES = {'TORSO': 0, 'WORLD': 1, 'ROBOT': 2}     # constantes de PointAt.srv
 
 
