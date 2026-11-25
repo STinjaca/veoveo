@@ -26,7 +26,8 @@ modelos:
   stt: mlx-small            # mlx-small en el Mac, faster-base en Ubuntu; se revisa con voces reales
 # Objetos que están hoy en el salón (ids de catalog.yaml), incluida la reserva. Vacío =
 # todo el catálogo. La calibración se da por completa con estos; make preflight dice qué
-# falta por calibrar y qué no se usa hoy. Por ahora la elección no se limita a ellos.
+# falta por calibrar y qué no se usa hoy. La elección (visión, calibración y reserva) y la ronda
+# de práctica solo usan estos.
 objetos: []
 robot:
   temperatura_alerta_c: 68  # alerta si una articulación de las piernas llega aquí (WARN de naoqi_driver2)

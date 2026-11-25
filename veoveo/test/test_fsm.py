@@ -1101,3 +1101,54 @@ def test_puesto_sin_registro_nunca_pide_al_llm(catalogo_real):
     assert events(eff, 'juez_llm') == [] and 'llm' not in m.ronda.alertas
     reac = [e for e in events(eff, 'reaccion') if e['momento'] == 'fallo']
     assert reac and reac[0]['fuente'] == 'banco'
+
+
+# --- Objetos de hoy: la elección solo toma los que están en el salón ---------------
+
+def test_from_session_lee_los_objetos_de_hoy():
+    assert F.FsmConfig.from_session({'objetos': ['taza', 'gorra']}).objetos == ['taza', 'gorra']
+    assert F.FsmConfig.from_session({}).objetos == []
+
+
+def test_un_objeto_visible_que_no_esta_hoy_no_se_elige(catalogo_real):
+    for semilla in range(5):
+        m, _ = make(catalogo_real, objetos=['gorra', 'jarra'])
+        m.rng = random.Random(semilla)
+        m.start()
+        m.barrido_listo(ve('taza', 'gorra', 'pelota'))
+        assert m.ronda.objeto == 'gorra'
+
+
+def test_sin_objetos_de_hoy_visibles_usa_la_reserva_si_esta_hoy(catalogo_real):
+    m, _ = make(catalogo_real, objetos=['gorra', 'jarra'])
+    m.start()
+    eff = m.barrido_listo(ve('taza', 'pelota'))
+    el, = events(eff, 'eleccion')
+    assert (m.ronda.objeto, el['metodo']) == ('jarra', 'reserva') and of(eff, Alerta)
+
+
+def test_si_la_reserva_no_esta_hoy_elige_uno_de_hoy_sin_verlo_y_alerta(catalogo_real):
+    m, _ = make(catalogo_real, objetos=['gorra', 'dado'])
+    m.start()
+    eff = m.barrido_listo(ve('taza'))
+    el, = events(eff, 'eleccion')
+    assert m.ronda.objeto in ('gorra', 'dado') and el['metodo'] == 'sin_vision'
+    alerta, = of(eff, Alerta)
+    assert 'reserva no está' in alerta.mensaje
+
+
+def test_respaldo_por_calibracion_solo_con_objetos_de_hoy(catalogo_real):
+    m, _ = make_degradable(catalogo_real, objetos=['zapato', 'jarra'])
+    m.start()
+    eff = m.barrido_listo({'izquierda': [], 'centro': []}, fallidas={'derecha': 'timeout'})
+    el, = events(eff, 'eleccion')
+    assert (el['objeto'], el['metodo']) == ('zapato', 'calibracion')   # dado no está hoy
+
+
+def test_sin_el_objeto_de_practica_hoy_no_hay_ronda_de_practica(catalogo_real):
+    m, _ = make(catalogo_real, practica=True, objetos=['taza', 'jarra'])
+    assert m._plan_rondas() == [False, False]
+    m2, _ = make(catalogo_real, practica=True, objetos=['taza', 'jarra', 'olla'])
+    assert m2._plan_rondas() == [True, False, False]
+    m3, _ = make(catalogo_real, practica=True)                          # vacío = todos
+    assert m3._plan_rondas() == [True, False, False]
