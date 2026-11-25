@@ -67,7 +67,7 @@ def test_bloqueo_del_proveedor_sale_del_banco_con_motivo_tono(filtro, banco):
 
 def test_el_prompt_del_juez_prohibe_burlarse():
     juez = load_prompts(CONFIG)['juez']
-    assert juez.version == 'juez-v3'
+    assert juez.version == 'juez-v4'
     assert 'Nunca te burles ni comentes al estudiante.' in juez.plantilla
 
 

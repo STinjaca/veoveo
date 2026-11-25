@@ -196,7 +196,7 @@ def test_juez_pide_json_con_esquema_temperatura_cero_y_razonamiento(catalog, pro
     assert ll['esquema'] == esquema_juez(catalog.ids)
     assert ll['esquema']['properties']['objeto']['enum'][-1] is None
     assert '"el pocillo"' in ll['partes'][0] and 'taza: taza, pocillo' in ll['partes'][0]
-    assert juez.modelo == 'gemini-lite' and juez.version_prompt == 'juez-v3'
+    assert juez.modelo == 'gemini-lite' and juez.version_prompt == 'juez-v4'
 
 
 def test_juez_registra_modelo_version_ms_y_error(catalog, prompts):
@@ -206,7 +206,7 @@ def test_juez_registra_modelo_version_ms_y_error(catalog, prompts):
     judge.close()
     assert j.veredicto.degradado and j.veredicto.revision and j.veredicto.metodo == 'exacto'
     info = j.juez_llm
-    assert info['modelo'] == 'gemini-lite' and info['version_prompt'] == 'juez-v3'
+    assert info['modelo'] == 'gemini-lite' and info['version_prompt'] == 'juez-v4'
     assert '503' in info['error'] and info['ms'] is not None
 
 

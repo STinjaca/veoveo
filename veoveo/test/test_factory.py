@@ -16,7 +16,7 @@ def test_session_yaml_real_usa_mock():
     assert p.nombre == 'mock'
     assert isinstance(p.vision, MockVisionProvider)
     assert isinstance(p.judge_llm, MockJudgeLLM)
-    assert p.judge_llm.version_prompt == 'juez-v3'
+    assert p.judge_llm.version_prompt == 'juez-v4'
     assert p.vision.version_prompt == 'pista1-v1' and p.clue_llm.version_prompt == 'pista2-v1'
     assert isinstance(p.clue_llm, MockClueLLM)
 

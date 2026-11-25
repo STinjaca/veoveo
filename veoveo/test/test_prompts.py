@@ -8,7 +8,7 @@ CONFIG = os.path.join(os.path.dirname(__file__), '..', 'config')
 def test_los_cuatro_prompts_cargan_con_version_y_temperatura_cero():
     prompts = load_prompts(CONFIG)
     assert set(prompts) == set(PROMPTS)
-    assert {p.version for p in prompts.values()} == {'deteccion-v1', 'juez-v3', 'pista1-v1', 'pista2-v1'}
+    assert {p.version for p in prompts.values()} == {'deteccion-v1', 'juez-v4', 'pista1-v1', 'pista2-v1'}
     assert all(p.temperatura == 0 for p in prompts.values())
 
 

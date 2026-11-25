@@ -1,0 +1,31 @@
+# Intentos inventados con negación para medir el juez (make probar-gemini ARGS="--juez-casos
+# scripts/datos/juez_negaciones.yaml"). Frases de prueba, no de estudiantes.
+#
+# objetivo: el objeto escondido en todos los casos.
+# esperado: lo que debe contestar el LLM (prompt juez-v4): el id que el estudiante afirma,
+#   "ambiguo" si afirma o duda entre dos o más, o null si solo niega.
+# local: lo que decide el respaldo local (tramo afirmado) si el LLM no responde; null =
+#   fallo sin objeto. Lo comprueba test_judge.py sin red.
+objetivo: taza
+casos:
+  - {texto: "no es la taza, es el balón", esperado: pelota, local: pelota}
+  - {texto: "no, es la taza", esperado: taza, local: taza}
+  - {texto: "no es la pelota, es la taza", esperado: taza, local: taza}
+  - {texto: "no es la manzana sino la taza", esperado: taza, local: taza}
+  - {texto: "la pelota no, la taza", esperado: taza, local: taza}
+  - {texto: "no es el pocillo, es la jarra", esperado: jarra, local: jarra}
+  - {texto: "no es la taza", esperado: null, local: null}
+  - {texto: "no creo que sea la taza", esperado: null, local: null}
+  - {texto: "ni la taza ni la olla", esperado: null, local: null}
+  - {texto: "tampoco es la gorra, es el zapato", esperado: zapato, local: zapato}
+  - {texto: "no sé si es la taza o la jarra", esperado: ambiguo, local: null}
+  - {texto: "no es el dado, es la taza o la jarra", esperado: ambiguo, local: null}
+  - {texto: "no, no, es el reloj", esperado: reloj_despertador, local: reloj_despertador}
+  - {texto: "no es la taza ni la jarra, es la olla", esperado: olla, local: olla}
+  - {texto: "no es redonda, es la taza", esperado: taza, local: taza}
+  - {texto: "no es la cuchara, es el cucharón", esperado: cuchara_de_palo, local: cuchara_de_palo}
+  - {texto: "no es el banano, es el plátano", esperado: banano, local: banano}
+  - {texto: "no es el gorro sino la cachucha", esperado: gorra, local: gorra}
+  - {texto: "no me acuerdo, ¿la esponja?", esperado: esponja, local: null}
+  - {texto: "no es la taza, es la pelota… no, la taza", esperado: taza, local: taza}
+  - {texto: "no es una bola, es un pocillo", esperado: taza, local: taza}
