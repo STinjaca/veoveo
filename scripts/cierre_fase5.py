@@ -31,7 +31,6 @@ import base64
 import io
 import json
 import shlex
-import shutil
 import subprocess
 import sys
 import threading
@@ -47,6 +46,7 @@ from mic_client.cliente import CONSOLA, MicClient, Rosbridge  # noqa: E402
 from mic_client.fuentes import TASA, sintetizar  # noqa: E402
 from mic_client.stt import cargar_catalogo, crear, prompt_catalogo  # noqa: E402
 from mic_client.web import ServidorMic  # noqa: E402
+from logs_cierre import vaciar  # noqa: E402
 
 CONTENEDOR = 'veoveo-cierre-fase5'
 SESION = 'cierre-fase5'
@@ -204,9 +204,7 @@ def main(argv=None):
     p.add_argument('--seed', type=int, default=5)
     a = p.parse_args(argv)
 
-    DIR_LOGS.mkdir(parents=True, exist_ok=True)
-    for f in DIR_LOGS.iterdir():
-        shutil.rmtree(f) if f.is_dir() else f.unlink()
+    vaciar(DIR_LOGS)          # sin borrar archivos: ver scripts/logs_cierre.py
     (DIR_LOGS / 'session.yaml').write_text(session_de_prueba(), encoding='utf-8')
     subprocess.run(['docker', 'rm', '-f', CONTENEDOR], capture_output=True)
     lanzar = ('source /opt/ros/jazzy/setup.bash && source install/setup.bash && '
@@ -225,7 +223,8 @@ def main(argv=None):
         transcriptor = crear(a.backend, a.modelo)
         prompt = prompt_catalogo(cargar_catalogo(RAIZ / 'veoveo' / 'config' / 'catalog.yaml'))
         larga = wav_b64(sintetizar(LARGA))
-        cert, clave = crear_certificado(DIR_LOGS / 'certs', ['127.0.0.1'], usar_mkcert=False)
+        cert, clave = crear_certificado(DIR_LOGS / 'certs', ['127.0.0.1'], forzar=True,
+                                        usar_mkcert=False)
 
         url = f'ws://localhost:{a.port}'
         transporte = Rosbridge(url, timeout=120)      # roslibpy reintenta hasta conectar

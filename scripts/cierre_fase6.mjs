@@ -394,10 +394,24 @@ function verificar(eventos, marcas) {
 
 // ------------------------------------------------------------------ main
 
+// Vacía cada archivo de la carpeta en su lugar (tamaño 0) y conserva las carpetas: el
+// contenedor abre estos mismos archivos, y con Docker Desktop borrar y recrear un nombre
+// puede dejarlo viéndolo como inexistente (ver scripts/logs_cierre.py).
+function vaciar(dir) {
+  fs.mkdirSync(dir, { recursive: true });
+  for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
+    const p = path.join(dir, e.name);
+    if (e.isDirectory()) {
+      vaciar(p);
+    } else if (e.isFile()) {
+      fs.truncateSync(p, 0);
+    }
+  }
+}
+
 async function main() {
   const a = args();
-  fs.rmSync(DIR_LOGS, { recursive: true, force: true });
-  fs.mkdirSync(DIR_LOGS, { recursive: true });
+  vaciar(DIR_LOGS);
   fs.writeFileSync(path.join(DIR_LOGS, 'session.yaml'), sessionDePrueba());
 
   spawnSync('docker', ['rm', '-f', CONTENEDOR], { stdio: 'ignore' });
