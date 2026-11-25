@@ -223,17 +223,20 @@ class ClienteGemini:
 
     # [lp:reintentos]
     def json(self, modelo: str, partes: list, esquema: dict, temperatura: float = 0.0,
-             razonamiento: Optional[str] = None, registro: Optional[list] = None) -> tuple:
+             razonamiento: Optional[str] = None, registro: Optional[list] = None,
+             timeout_s: Optional[float] = None) -> tuple:
         """(texto crudo, ms). Lanza GenaiError con el mensaje saneado.
 
         Un 503 o 504 se reintenta, pero todos los intentos caben en `timeout_s`
         (juez.llm_timeout_s): cada intento corre en un hilo y se espera solo el tiempo
         que queda. Si no alcanza, la llamada falla y el llamador usa el respaldo
         (degradado: true).
-        `registro`, si se pasa, recibe un {codigo, ms} por intento.
+        `registro`, si se pasa, recibe un {codigo, ms} por intento. `timeout_s` reemplaza
+        el plazo del cliente en esta llamada (la visión usa `vision.timeout_s`).
         """
+        plazo = self.timeout_s if timeout_s is None else float(timeout_s)
         t0 = self.reloj()
-        fin = t0 + self.timeout_s
+        fin = t0 + plazo
         intentos = 0
         while True:
             restante = fin - self.reloj()
@@ -252,7 +255,7 @@ class ClienteGemini:
                 if registro is not None:
                     registro.append({'codigo': 'timeout',
                                      'ms': round((self.reloj() - ti) * 1000, 1)})
-                raise GenaiError(f'sin respuesta en {self.timeout_s} s ({intentos} intento'
+                raise GenaiError(f'sin respuesta en {plazo} s ({intentos} intento'
                                  f'{"s" if intentos > 1 else ""})') from None
             except Exception as e:  # noqa: BLE001 — el llamador decide el respaldo (RNF3)
                 codigo = codigo_error(e)
@@ -378,8 +381,10 @@ class GenaiVisionProvider(VisionProvider):
     def __init__(self, cliente: ClienteGemini, modelo_deteccion: str, prompt_deteccion: Prompt,
                  modelo_pista1: str, prompt_pista1: Prompt,
                  razonamiento_deteccion: Optional[str] = None,
-                 razonamiento_pista1: Optional[str] = None):
+                 razonamiento_pista1: Optional[str] = None,
+                 timeout_s: Optional[float] = None):
         self.cliente = cliente
+        self.timeout_s = timeout_s      # None = el plazo del cliente (juez.llm_timeout_s)
         self.modelo_deteccion = modelo_deteccion
         self.prompt_deteccion = prompt_deteccion
         self.version_deteccion = prompt_deteccion.version
@@ -400,7 +405,8 @@ class GenaiVisionProvider(VisionProvider):
         texto = self.prompt_deteccion.render(objetos=objetos_para_deteccion(catalog))
         crudo, _ = self.cliente.json(
             self.modelo_deteccion, [imagen, texto], esquema_deteccion(catalog.ids),
-            self.prompt_deteccion.temperatura, self.razonamiento_deteccion)
+            self.prompt_deteccion.temperatura, self.razonamiento_deteccion,
+            timeout_s=self.timeout_s)
         try:
             items = json.loads(crudo)
         except ValueError as e:
@@ -418,7 +424,7 @@ class GenaiVisionProvider(VisionProvider):
         texto = self.prompt_pista1.render(box_2d=str(box_2d or [0, 0, 1000, 1000]))
         crudo, _ = self.cliente.json(
             self.modelo, [imagen, texto], ESQUEMA_PISTA1, self.prompt_pista1.temperatura,
-            self.razonamiento_pista1)
+            self.razonamiento_pista1, timeout_s=self.timeout_s)
         try:
             d = json.loads(crudo)
         except ValueError as e:
