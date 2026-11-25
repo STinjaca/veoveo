@@ -1,19 +1,23 @@
-/* App del micrófono: una sola pantalla, un botón grande, legible desde lejos. */
+/* App del micrófono: un estado grande con color, el puesto, un botón y la barra de nivel.
+   Fondo oscuro y texto claro de alto contraste; se lee de lejos en un celular. */
 :root {
-  --fondo: #14213d;
-  --texto: #f5f5f5;
-  --suave: #c9d1e3;
-  --turno: #2a9d8f;
-  --escuchando: #e63946;
-  --pensando: #6c63ff;
-  --apagado: #3d4a6b;
+  --fondo: #0f1b33;
+  --texto: #ffffff;
+  --suave: #d6ddeb;
+  --conectando: #3d4a6b;
+  --turno: #1f9d55;
+  --escuchando: #d7263d;
+  --procesando: #6c5ce7;
+  --robot: #e0a100;
+  --error: #b00020;
+  --apagado: #33405e;
 }
 
 * { box-sizing: border-box; }
 
 html, body {
   margin: 0;
-  height: 100%;
+  min-height: 100%;
   background: var(--fondo);
   color: var(--texto);
   font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
@@ -23,22 +27,39 @@ html, body {
 }
 
 main {
-  min-height: 100%;
+  min-height: 100vh;
   display: flex;
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: 1.2rem;
-  padding: 1.5rem 16px;
+  gap: 1rem;
+  padding: max(1rem, env(safe-area-inset-top)) 16px max(1rem, env(safe-area-inset-bottom));
   text-align: center;
 }
 
-h1 { font-size: clamp(1.6rem, 7vw, 2.6rem); margin: 0; line-height: 1.2; }
-p { font-size: clamp(1rem, 4.5vw, 1.3rem); color: var(--suave); margin: 0; min-height: 1.5em; }
+/* Estado: la palabra grande, sobre una franja del color del estado. */
+.estado {
+  width: min(100%, 520px);
+  padding: 1rem 1.2rem;
+  border-radius: 18px;
+  background: var(--conectando);
+}
+body[data-estado="turno"] .estado { background: var(--turno); }
+body[data-estado="escuchando"] .estado { background: var(--escuchando); }
+body[data-estado="procesando"] .estado { background: var(--procesando); }
+body[data-estado="robot"] .estado { background: var(--robot); color: #1a1200; }
+body[data-estado="robot"] #detalle { color: #1a1200; }
+body[data-estado="error"] .estado { background: var(--error); }
+
+h1 { font-size: clamp(2.2rem, 11vw, 3.4rem); margin: 0; line-height: 1.1; font-weight: 800; }
+#detalle { font-size: clamp(1.05rem, 4.6vw, 1.35rem); color: var(--texto); margin: 0.4rem 0 0; line-height: 1.3; }
+
+.puesto { font-size: clamp(1.4rem, 7vw, 2.2rem); font-weight: 700; margin: 0; min-height: 1.2em; }
 
 .activar {
   font: inherit;
   font-size: 1.3rem;
+  font-weight: 700;
   padding: 1rem 2rem;
   border: 0;
   border-radius: 999px;
@@ -47,26 +68,36 @@ p { font-size: clamp(1rem, 4.5vw, 1.3rem); color: var(--suave); margin: 0; min-h
 }
 
 .hablar {
-  width: min(72vw, 72vh, 320px);
+  width: min(70vw, 52vh, 300px);
   aspect-ratio: 1;
   border-radius: 50%;
-  border: 0;
+  border: 4px solid transparent;
   font: inherit;
-  font-size: clamp(1.1rem, 5vw, 1.5rem);
-  font-weight: 600;
+  font-size: clamp(1.15rem, 5.2vw, 1.5rem);
+  font-weight: 700;
   color: var(--texto);
   background: var(--apagado);
   touch-action: none;
   transition: transform 80ms ease, background 150ms ease;
+  padding: 1rem;
 }
-
-.hablar:disabled { opacity: 0.45; }
-body[data-estado="turno"] .hablar:not(:disabled) { background: var(--turno); }
+/* Inactivo: el texto dice por qué; se ve con borde punteado, no solo en gris. */
+.hablar:disabled { border: 4px dashed var(--suave); color: var(--suave); background: transparent; }
+body[data-estado="turno"] .hablar:not(:disabled) { background: var(--turno); border-color: #ffffff; }
 body[data-estado="escuchando"] .hablar,
-.hablar.presionado { background: var(--escuchando); transform: scale(0.94); }
-body[data-estado="pensando"] h1 { color: #b8b3ff; }
-body[data-estado="escuchando"] h1 { color: #ffb3b8; }
+.hablar.presionado { background: var(--escuchando); border-color: #ffffff; transform: scale(0.94); }
+
+/* Nivel del micrófono */
+.nivel { width: min(100%, 360px); display: flex; flex-direction: column; gap: 0.35rem; }
+.nivel .barra { height: 14px; border-radius: 999px; background: var(--apagado); overflow: hidden; }
+.nivel .relleno { height: 100%; width: 0; background: var(--suave); transition: width 60ms linear; }
+.nivel[data-capta="true"] .relleno { background: var(--turno); }
+#nivel-texto { font-size: 1rem; color: var(--suave); }
+
+.ultima { font-size: clamp(1rem, 4.4vw, 1.25rem); color: var(--suave); margin: 0; min-height: 1.3em; max-width: 520px; }
+
+[hidden] { display: none !important; }
 
 @media (prefers-reduced-motion: reduce) {
-  .hablar { transition: none; }
+  .hablar, .nivel .relleno { transition: none; }
 }

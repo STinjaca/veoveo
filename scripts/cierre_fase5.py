@@ -187,10 +187,10 @@ def verificar(eventos, marcas) -> list:
     check(len(de('fin_sesion')) == 1, 'falta fin_sesion')
     # La página: contexto seguro y lo que vio el estudiante en cada paso.
     check(marcas.get('seguro') is True, 'la página no es un contexto seguro (HTTPS)')
-    check(f'Puesto {marcas.get("seat0")}: ¡tu turno!' in marcas.get('titulos', []),
+    check(any(f'Puesto {marcas.get("seat0")}: tu turno' in t for t in marcas.get('titulos', [])),
           f'la página no mostró el puesto de la práctica: {marcas.get("titulos")}')
-    check('Escuchando…' in marcas.get('titulos', []),
-          f'la página no mostró "Escuchando…": {marcas.get("titulos")}')
+    check(any(t.startswith('Te escucho') for t in marcas.get('titulos', [])),
+          f'la página no mostró "Te escucho": {marcas.get("titulos")}')
     return fallos
 # [/lp]
 
@@ -252,7 +252,7 @@ def main(argv=None):
         while marcas['intentos_practica'] < 3:
             estudiante.esperar(f'Puesto {arnes.state["seat"]}')
             estudiante.ordenar(cmd='presionar')
-            estudiante.esperar('Escuchando')
+            estudiante.esperar('Te escucho')
             estudiante.ordenar(cmd='decir', wav=wav_b64(sintetizar(f'creo que es la {nombre}')))
             estudiante.ordenar(cmd='soltar')
             marcas['intentos_practica'] += 1

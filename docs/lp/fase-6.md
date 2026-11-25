@@ -50,11 +50,11 @@ Qué se puede tocar depende del estado. Por ejemplo, Reanudar solo en pausa, Vet
 
 ### Las dos vistas
 
-La vista del tallerista se arma sin el objeto; la del operador le agrega el objeto, las pistas con su marca de vetable, el último juicio y los puestos:
+La vista del tallerista es para leer de lejos en el salón: una frase de qué hacer ahora ("Pide a la persona del puesto 3 que mantenga el botón y diga su intento"), de quién es el turno, qué pista va y cuántos intentos quedan. Se arma sin el objeto ni el texto de las pistas; un test la recorre en todos los estados con el objeto en el estado y comprueba que nunca aparece. La del operador le agrega el objeto, la pista actual con su fuente (ficha, regla o LLM), las pistas con su marca de vetable, el último juicio con cómo se decidió (local, LLM o degradado) y si queda en revisión, la latencia de mute a voz, los avisos del sistema y los puestos con sus intentos fallidos:
 
 <<<host/console/logica.js#vistas>>>
 
-De los eventos, la consola recuerda las alertas y los veredictos con `revision: true`. Cuando llega la corrección del operador (`corrige_turno`), el veredicto queda marcado como revisado:
+De los eventos, la consola recuerda las alertas, los veredictos con `revision: true`, cómo se decidió cada veredicto (`via`, `degradado`), los fallos por puesto (con el `turno` de cada `turn_id`), la última `latencia`, el provider del `preflight`, la temperatura y las rondas degradadas. Con eso arma los avisos fijos del operador: logger caído, provider mock, calibración de ejemplo, temperatura alta y modo degradado. Cuando llega la corrección del operador (`corrige_turno`), el veredicto queda marcado como revisado y el conteo de fallos se ajusta:
 
 <<<host/console/logica.js#memoria>>>
 

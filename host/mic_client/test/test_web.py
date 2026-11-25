@@ -127,8 +127,8 @@ def test_el_audio_se_recorta_a_max_s():
 def test_estado_para_la_pagina():
     c, t = cliente_web()
     e = c.estado_web()
-    assert e == {'conectado': True, 'pausado': False, 'turno': None, 'grabando': False,
-                 'pensando': False}
+    assert e == {'conectado': True, 'pausado': False, 'juego': None, 'ultima': None,
+                 'turno': None, 'grabando': False, 'pensando': False}
     abrir_turno(t, seat=5)
     assert c.estado_web()['turno'] == {'turn_id': 'r1-t1', 'seat': 5, 'usado': False}
     c.presionar('r1-t1')
@@ -139,6 +139,24 @@ def test_estado_para_la_pagina():
     assert c.estado_web()['pausado']
     t.recibir('/veoveo/state', {'estado': 'revelar', 'pausado': False})
     assert not c.estado_web()['pensando']          # la ronda terminó: ya no espera juicio
+    c.detener()
+
+
+def test_la_pagina_ve_el_estado_del_juego_y_la_ultima_frase():
+    c, t = cliente_web(['es la taza', 'la pelota'])
+    t.recibir('/veoveo/state', {'estado': 'coro', 'pausado': False})
+    assert c.estado_web()['juego'] == 'coro'
+    abrir_turno(t, seat=4)
+    c.presionar('r1-t1')
+    c.soltar('r1-t1', lambda: pcm(0.2))
+    t.esperar(lambda s: any(tp == ASR for tp, _ in s))
+    assert c.estado_web()['ultima'] == {'seat': 4, 'texto': 'es la taza'}
+    # Un puesto sin registro: se sabe que habló, pero su frase no aparece en la pantalla.
+    t.recibir('/veoveo/turn', {'turn_id': 'r1-t2', 'seat': 7, 'hints': [], 'sin_registro': True})
+    c.presionar('r1-t2')
+    c.soltar('r1-t2', lambda: pcm(0.2))
+    t.esperar(lambda s: len([1 for tp, _ in s if tp == ASR]) == 2)
+    assert c.estado_web()['ultima'] == {'seat': 7, 'texto': None}
     c.detener()
 
 

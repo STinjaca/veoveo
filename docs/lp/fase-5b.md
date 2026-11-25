@@ -5,7 +5,8 @@
 El micrófono de mano dependía de un modelo que, silenciado, entregara ceros digitales, o de un operador atento a marcar cada intento. La fase 5b lo reemplaza por una app web que corre en un celular o una tableta que rota entre los estudiantes:
 
 - un botón grande de "mantener presionado para hablar";
-- el puesto actual y el estado ("tu turno", "escuchando", "el robot está pensando");
+- un estado grande con color (Conectando, Listo, Te escucho, Procesando, Hablando el robot o Error, con la causa en una frase), el puesto o turno actual y la última frase transcrita;
+- una barra de nivel para saber que el micrófono capta, y un botón que cambia de texto según el estado y, cuando no se puede usar, dice por qué;
 - el audio del intento va al `mic_client` del Mac, que sigue transcribiendo con Whisper y publicando `/veoveo/asr` como antes.
 
 Los modos de ceros y manual quedan como respaldo con un micrófono físico (`docs/lp/fase-5.md`).
@@ -34,7 +35,10 @@ El contrato está en el diseño: § Cambios aprobados pendientes de integrar, pu
 | La página remuestrea a 16 kHz por interpolación lineal y manda int16 | Es lo que espera Whisper y reduce el envío a un tercio. Para voz alcanza: el filtro antialias del navegador ya actuó |
 | Se reutiliza `GestorTurnos` del `mic_client` | Los requisitos del `game_manager` (un intento por turno, nada de un turno cerrado) se cumplen igual que con el micrófono físico |
 | Un audio ilegible o vacío publica un asr vacío | El turno no queda colgado esperando una transcripción |
-| "Pensando" solo mientras el juego espera o juzga ese intento | Si la ronda terminó, la página vuelve a "Espera tu turno" |
+| "Procesando" solo mientras el juego espera o juzga ese intento | Si la ronda terminó, la página vuelve a "Espera tu turno" |
+| "Hablando el robot" sale del estado del juego (`/veoveo/state`, que el `mic_client` ya escucha) y no de un tópico nuevo | El `mic_client` agrega `juego` y `ultima` a su propia API (`/api/estado`); los tópicos no cambian |
+| La barra de nivel lee el micrófono con un `AnalyserNode` todo el tiempo, grabe o no | Así se ve que capta antes de presionar; se dibuja a unos 15 cuadros por segundo para no gastar batería |
+| La última frase de un puesto sin registro no se muestra | El puesto no deja registro; la pantalla tampoco debe mostrar lo que dijo |
 | El certificado se crea con mkcert si está; si no, autofirmado con openssl | Con la CA de mkcert instalada en el celular no hay advertencias; sin ella, la app funciona igual tras aceptar la advertencia |
 | `--modo web` es el modo por defecto del `mic_client` | Es el flujo del estudio; ceros y manual se piden explícitamente |
 
@@ -42,7 +46,7 @@ El contrato está en el diseño: § Cambios aprobados pendientes de integrar, pu
 
 ### La página
 
-Lo que la página muestra depende solo del estado que manda el `mic_client`:
+Lo que la página muestra depende del estado que manda el `mic_client` y de tres cosas de la propia página: si el micrófono está activo, si hubo un error (permiso, sin micrófono o página no segura) y si la conexión con el Mac está viva:
 
 <<<host/console/mic-logica.js#mic-vista>>>
 
