@@ -46,7 +46,7 @@ ESCUCHA_PITCH = 0.12  # rad que inclina la cabeza (hacia abajo) al escuchar, sob
 ANIMACIONES = ('coro', 'anuncio', 'acierto')
 
 FRASES = {
-    'veo_veo': 'Veo, veo.',
+    'veo_veo': 'Veo veo,',   # en Orion, con punto final el TTS recorta la última sílaba
     'una_cosita': 'Una cosita.',
     'pista_color': 'Es {valor}.',
     'pista_forma': 'Es {valor}.',
