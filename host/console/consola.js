@@ -83,13 +83,19 @@
   function render() {
     indicador('conexion', ctx.conectado,
       ctx.conectado ? 'rosbridge: conectado' : `rosbridge: desconectado (${opts.ws})`);
-    indicador('logger', ctx.loggerVivo, ctx.loggerVivo ? 'logger: vivo' : 'logger: no responde');
-
     const v = opts.vista === 'operador' ? L.vistaOperador(estado) : L.vistaTallerista(estado);
+    let textoLogger = ctx.loggerVivo ? 'logger: vivo' : 'logger: no responde';
+    if (v.registro) {
+      textoLogger = 'logger: NO escribe';
+    }
+    indicador('logger', ctx.loggerVivo && !v.registro, textoLogger);
     ['estado', 'ronda', 'modo', 'pista', 'puesto', 'intentos', 'tiempo'].forEach((c) => {
       poner(c, v[c]);
     });
     raiz.querySelector('.aviso').hidden = !v.pausado;
+    const avisoReg = raiz.querySelector('[data-aviso="registro"]');
+    avisoReg.textContent = v.registro || '';
+    avisoReg.hidden = !v.registro;
     if (opts.vista === 'operador') {
       renderOperador(v);
     }

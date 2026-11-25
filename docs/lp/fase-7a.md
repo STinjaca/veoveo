@@ -49,13 +49,21 @@ Y cada línea se escribe, se vacía del buffer y se sincroniza a disco:
 
 <<<veoveo/veoveo/core/event_log.py#escribir-linea>>>
 
-El nodo es una sola función. Un error de disco (lleno, sin permisos) se reporta como error, sin tumbar el nodo:
+Un error de disco (lleno, sin permisos o un `logs/` que no se puede crear) no tumba el nodo, pero tampoco puede pasar en silencio: un registro que no se escribe invalida la sesión para el estudio. El logger lleva un `EstadoRegistro` y publica en `/veoveo/registro` (QoS *transient local*) `{ok, error, perdidos}` al arrancar y solo cuando cambia: al dejar de escribir y al recuperarse, con los eventos perdidos. Si no pudo crear el directorio, lo reintenta con cada evento:
+
+<<<veoveo/veoveo/core/event_log.py#estado-registro>>>
 
 <<<veoveo/veoveo/nodes/event_logger.py#logger-on-event>>>
 
+El `game_manager` copia ese estado en `/veoveo/state` (campo `registro`) y emite una `alerta` cuando el registro cae y otra cuando vuelve. La consola muestra, en las dos vistas, un aviso fijo en rojo mientras `registro.ok` sea falso, y el indicador del logger dice "NO escribe" aunque el nodo siga vivo:
+
+<<<veoveo/veoveo/nodes/game_manager.py#registro-alerta>>>
+
 ## Cómo se prueba
 
-`test_event_log.py` tiene 15 tests de `pytest`, sin ROS:
+- `test_event_log.py` también prueba `EstadoRegistro` (solo publica los cambios y cuenta los perdidos) y el texto de las alertas; `test_event_logger_ros.py` (en el contenedor) arranca el nodo con un `logs/` que no se puede crear, comprueba que cuenta los eventos perdidos y que publica la recuperación al arreglarse el disco; `logica.test.js` prueba el aviso de la consola.
+
+`test_event_log.py` prueba con `pytest`, sin ROS:
 
 - Un evento de ejemplo por cada tipo de la tabla del diseño; un test comprueba que los ejemplos cubren exactamente esa tabla, así que si el diseño agrega un tipo, el test lo pide.
 - Ida y vuelta sin cambios, UTF-8 legible, un archivo por sesión y reinicio que agrega sin pisar.

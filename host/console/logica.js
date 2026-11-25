@@ -130,12 +130,22 @@
     return `${Math.floor(t / 60)}:${String(t % 60).padStart(2, '0')}`;
   }
 
+  /** Aviso fijo cuando el event_logger no puede escribir (state.registro.ok falso). */
+  function avisoRegistro(st) {
+    const r = st && st.registro;
+    if (!r || r.ok !== false) {
+      return null;
+    }
+    return `El registro de la sesión NO se está guardando (${r.error || 'error desconocido'}). `
+      + `Eventos perdidos: ${r.perdidos || 0}.`;
+  }
+
   // [lp:vistas]
   /** Lo que ve el tallerista. Nunca incluye el objeto elegido ni las pistas por decir. */
   function vistaTallerista(st) {
     if (!st) {
       return { estado: 'Sin estado', ronda: '—', modo: '—', pista: '—', puesto: '—',
-        intentos: '—', tiempo: '—', pausado: false };
+        intentos: '—', tiempo: '—', pausado: false, registro: null };
     }
     let ronda = '—';
     if (st.ronda !== null && st.ronda !== undefined) {
@@ -150,6 +160,7 @@
       intentos: `${st.intentos_en_pista || 0} en esta pista · ${st.fallos || 0} fallos`,
       tiempo: mmss(st.tiempo_restante_s),
       pausado: Boolean(st.pausado),
+      registro: avisoRegistro(st),
     };
   }
 
@@ -206,6 +217,6 @@
   return {
     ESTADOS, COMANDOS, CON_CONFIRMACION, RESULTADOS,
     comando, opciones, loggerVivo, habilitados, micManual, habilitadosMic, mmss,
-    vistaTallerista, vistaOperador, registrarEvento,
+    vistaTallerista, vistaOperador, registrarEvento, avisoRegistro,
   };
 }));

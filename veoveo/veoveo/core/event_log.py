@@ -46,6 +46,54 @@ def ahora_iso() -> str:
     return datetime.datetime.now().astimezone().isoformat(timespec='milliseconds')
 
 
+# [lp:estado-registro]
+class EstadoRegistro:
+    """Si el logger está escribiendo. Devuelve qué publicar en /veoveo/registro solo
+    cuando cambia (falla o se recupera), con cuántos eventos se perdieron."""
+
+    MAX_ERROR = 200
+
+    def __init__(self):
+        self.ok = True
+        self.error = None
+        self.perdidos = 0
+
+    def como_dict(self) -> dict:
+        return {'ok': self.ok, 'error': self.error, 'perdidos': self.perdidos}
+
+    def fallo(self, error, perdido: bool = True):
+        """Anota un evento perdido. Devuelve el estado si acaba de fallar; si no, None."""
+        self.perdidos += int(perdido)
+        self.error = str(error)[:self.MAX_ERROR]
+        if not self.ok:
+            return None
+        self.ok = False
+        return self.como_dict()
+
+    def exito(self):
+        """Devuelve el estado si acaba de recuperarse; si no, None."""
+        if self.ok:
+            return None
+        self.ok = True
+        return self.como_dict()
+
+
+def alerta_registro(antes, nuevo):
+    """Texto de la alerta al operador cuando el registro deja de escribirse o se
+    recupera (`antes` y `nuevo` son estados de /veoveo/registro); None si no cambió."""
+    if not nuevo:
+        return None
+    fallaba = bool(antes) and antes.get('ok') is False
+    if nuevo.get('ok') is False and not fallaba:
+        return (f'El registro de eventos no se está escribiendo ({nuevo.get("error")}): '
+                'los eventos de esta sesión se pierden. Revisa logs/ y el disco.')
+    if nuevo.get('ok') and fallaba:
+        return (f'El registro de eventos volvió a escribirse; se perdieron '
+                f'{nuevo.get("perdidos", 0)} eventos.')
+    return None
+# [/lp]
+
+
 class EventLog:
 
     def __init__(self, logs_dir, fsync: bool = True):

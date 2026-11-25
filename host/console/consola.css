@@ -118,6 +118,8 @@ button:disabled { opacity: 0.4; cursor: not-allowed; }
 
 #vista-tallerista button { min-height: 64px; font-size: 1.1rem; flex: 1 1 160px; }
 
+.aviso.registro { background: var(--peligro); color: var(--fondo); }
+
 .aviso {
   margin-bottom: 12px;
   padding: 10px 14px;
