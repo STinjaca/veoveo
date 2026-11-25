@@ -148,6 +148,7 @@ class FsmConfig:
     pausa_coro_s: float = 2.0
     temperatura_alerta_c: float = 68.0  # alerta al operador desde aquí (piernas)
     muletilla_s: float = 2.0           # desde el mute sin juicio: el robot dice una muletilla
+    objetos: list = field(default_factory=list)   # los que hay hoy (session.yaml); vacío = todos
 
     def __post_init__(self):
         if self.modo not in MODOS:
@@ -192,6 +193,7 @@ class FsmConfig:
             muletilla_s=float(lim.get('muletilla_s', 2)),
             temperatura_alerta_c=float((session.get('robot') or {}).get(
                 'temperatura_alerta_c', 68)),
+            objetos=list(session.get('objetos') or []),
         )
 
 
@@ -426,7 +428,14 @@ class SessionFSM:
     # -------------------------------------------------------------- sesión
 
     def _plan_rondas(self) -> list:
-        return self.cfg.secuencia(self.catalog.practica is not None)
+        practica = self.catalog.practica
+        return self.cfg.secuencia(practica is not None and self._hoy(practica.id))
+
+    # [lp:objetos-hoy-eleccion]
+    def _hoy(self, obj_id: str) -> bool:
+        """El objeto está hoy en el salón (`objetos` de session.yaml; vacío = todos)."""
+        return not self.cfg.objetos or obj_id in self.cfg.objetos
+    # [/lp]
 
     def start(self) -> list:
         if self.estado != INICIO:
@@ -490,20 +499,30 @@ class SessionFSM:
         efectos = []
         # Si la visión falló en una zona, se suponen presentes los objetos que la
         # calibración ubica ahí (diseño: RNF3).
+        # Solo cuentan los objetos que hay hoy en el salón: los demás no se eligen ni
+        # aunque la visión crea verlos, ni por calibración, ni como reserva.
         por_calibracion = {o.id for o in self.catalog.juego
-                           if self.zonas_objetos.get(o.id) in zonas_fallidas}
+                           if self.zonas_objetos.get(o.id) in zonas_fallidas and self._hoy(o.id)}
+        reserva = self.catalog.reserva
         if r.practica:
             obj, metodo = self.catalog.practica, 'practica'
         else:
             candidatos = sorted(o.id for o in self.catalog.juego
                                 if (o.id in visibles or o.id in por_calibracion)
-                                and o.id not in self.usados)
+                                and o.id not in self.usados and self._hoy(o.id))
             if candidatos:
                 obj = self.catalog.get(self.rng.choice(candidatos))
                 metodo = 'vision' if obj.id in visibles else 'calibracion'
-            else:
-                obj, metodo = self.catalog.reserva, 'reserva'
+            elif reserva is not None and self._hoy(reserva.id):
+                obj, metodo = reserva, 'reserva'
                 efectos.append(Alerta('No se vio ningún objeto disponible: se usa el de reserva.'))
+            else:
+                # La reserva no está hoy: uno de los de hoy sin verlo, primero los no usados.
+                hoy = [o.id for o in self.catalog.juego if self._hoy(o.id)]
+                libres = [i for i in hoy if i not in self.usados] or hoy
+                obj, metodo = self.catalog.get(self.rng.choice(sorted(libres))), 'sin_vision'
+                efectos.append(Alerta('No se vio ningún objeto de hoy y la reserva no está en '
+                                      f'el salón: se elige {obj.nombre} sin verlo.'))
         r.objeto = obj.id
         r.zona, r.box_2d = visibles.get(obj.id, (self.zonas_objetos.get(obj.id), None))
         efectos.append(self._evento('eleccion', objeto=obj.id, zona=r.zona,
