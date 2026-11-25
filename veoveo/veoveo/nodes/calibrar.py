@@ -21,8 +21,10 @@ import threading
 import time
 from pathlib import Path
 
+import yaml
+
 from veoveo.core.calibracion import (SesionCalibracion, a_yaml, cargar_calibracion,
-                                     es_generado)
+                                     es_generado, objetos_de_sesion)
 from veoveo.core.catalog import load_catalog
 from veoveo.core.fsm import ZONAS
 
@@ -34,8 +36,22 @@ def _config_por_defecto() -> Path:
     return Path(get_package_share_directory('veoveo')) / 'config'
 
 
-def validar(path: Path, catalog) -> int:
-    cal, alertas = cargar_calibracion(path, catalog)
+def objetos_pedidos(texto, cfg: Path, catalog):
+    """Los objetos de hoy: --objetos o, si no viene, `objetos` de session.yaml. None =
+    todo el catálogo. Sale con error si alguno no está en el catálogo."""
+    if texto:
+        sesion = {'objetos': [i.strip() for i in texto.split(',') if i.strip()]}
+    else:
+        ruta = cfg / 'session.yaml'
+        sesion = yaml.safe_load(ruta.read_text(encoding='utf-8')) if ruta.is_file() else {}
+    ids, errores = objetos_de_sesion(sesion or {}, catalog)
+    if errores:
+        raise SystemExit('✗ ' + '; '.join(errores))
+    return ids
+
+
+def validar(path: Path, catalog, objetos=None) -> int:
+    cal, alertas = cargar_calibracion(path, catalog, objetos)
     for a in alertas:
         print(f'  ✗ {a}')
     if cal.get('calibrado') and not alertas:
@@ -60,6 +76,8 @@ def main(argv=None):
     ap.add_argument('--plantilla', type=Path,
                     help='de dónde salen las zonas y la zona de cada objeto (por defecto, '
                          'calibration.yaml de --config-dir)')
+    ap.add_argument('--objetos', help='los objetos de hoy, separados por comas (por defecto, '
+                    'objetos de session.yaml; vacío = todo el catálogo)')
     ap.add_argument('--continuar', action='store_true', help='salta los pasos ya hechos en --salida')
     ap.add_argument('--solo', help='repite solo estos pasos: zonas, clase u objetos, separados por comas')
     ap.add_argument('--topic', default='/nao/joint_states')
@@ -71,8 +89,9 @@ def main(argv=None):
 
     cfg = args.config_dir or _config_por_defecto()
     catalog = load_catalog(cfg / 'catalog.yaml')
+    objetos = objetos_pedidos(args.objetos, cfg, catalog)
     if args.validar:
-        return validar(args.validar, catalog)
+        return validar(args.validar, catalog, objetos)
     if not args.salida:
         ap.error('falta --salida (o --validar)')
 
@@ -82,7 +101,11 @@ def main(argv=None):
     zona_de = {i: o.get('zona') for i, o in (plantilla.get('objetos') or {}).items()}
 
     cal = {}
-    if args.continuar or args.solo:
+    if args.solo and not args.salida.exists():
+        # Primera vez con --solo: se parte de un archivo vacío (nunca de los valores de
+        # ejemplo) y se calibran solo esos pasos; el resto queda pendiente.
+        print(f'{args.salida} no existe: se crea solo con los pasos de --solo.')
+    elif args.continuar or args.solo:
         if not es_generado(args.salida):
             print(f'{args.salida} no lo escribió calibrar (o no existe): no se puede continuar '
                   'sobre valores de ejemplo. Corre sin --continuar ni --solo.')
@@ -154,8 +177,10 @@ def main(argv=None):
     sesion = SesionCalibracion(
         catalog=catalog, zonas=list(ZONAS), zona_de=zona_de, entrada=input,
         leer_cabeza=leer_cabeza, guardar=lambda c: escribir(args.salida, c), mover=mover,
-        paso_rad=args.paso, cal=cal)
-    print(f'Calibración → {args.salida}  (zonas: {", ".join(ZONAS)}; {len(catalog.ids)} objetos)')
+        paso_rad=args.paso, cal=cal, objetos=objetos)
+    hoy = objetos if objetos is not None else list(catalog.ids)
+    print(f'Calibración → {args.salida}  (zonas: {", ".join(ZONAS)}; {len(hoy)} objetos: '
+          f'{", ".join(hoy)})')
     if leer_cabeza() is None:
         print(f'✗ No llega {args.topic}: ¿está arriba make bringup (o fake_joint_states)?')
     try:
@@ -173,7 +198,7 @@ def main(argv=None):
         rclpy.shutdown()
 
     print()
-    return validar(args.salida, catalog)
+    return validar(args.salida, catalog, objetos)
 
 
 if __name__ == '__main__':

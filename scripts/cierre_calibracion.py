@@ -12,6 +12,7 @@ Corre en el contenedor, con el paquete compilado:
 3. Comprueba que `calibrar` sale con 0, que el archivo pasa el cargador del
    game_manager sin alertas y que cada pose es la que tenía la cabeza falsa.
 4. Repite un paso con `--solo` y comprueba que el resto no cambia.
+5. Con `--objetos` y `--solo` desde la primera vez, calibra solo los objetos de hoy.
 
 El archivo va a logs/ (ignorado por git), nunca a config/calibration.yaml.
 """
@@ -163,6 +164,28 @@ def main():
               f'--continuar termina la calibración ({cod}, {alertas})')
         check(final['zonas'][pasos[0].id] == parcial['zonas'][pasos[0].id],
               'el paso ya hecho no se repite')
+
+        # 5. Objetos de hoy, con --solo desde la primera vez (el archivo no existe).
+        hoy = list(catalog.ids)[:2]
+        archivo_hoy = args.salida.with_name('calibracion_hoy.yaml')
+        if archivo_hoy.exists():
+            archivo_hoy.unlink()
+        pasos_hoy = plan_de_pasos(ZONAS, catalog, zona_de, hoy)
+        lineas = []
+        for p in pasos_hoy:
+            lineas.append('')
+            if p.tipo == 'objeto':
+                lineas.append('1.0 0.5 0.0')
+        print(f'== objetos de hoy {hoy}: --solo desde la primera vez')
+        cod = Calibrar(['--salida', str(archivo_hoy), '--objetos', ','.join(hoy),
+                        '--solo', ','.join(p.id for p in pasos_hoy)]).responder(lineas)
+        cal_hoy, alertas = cargar_calibracion(archivo_hoy, catalog, hoy)
+        check(cod == 0 and cal_hoy.get('calibrado') is True and alertas == [],
+              f'--objetos y --solo sin archivo previo calibran los de hoy ({cod}, {alertas})')
+        check(sorted(cal_hoy.get('objetos') or {}) == sorted(hoy),
+              f'solo quedan los objetos de hoy: {sorted(cal_hoy.get("objetos") or {})}')
+        check(cargar_calibracion(archivo_hoy, catalog)[1] != [],
+              'con todo el catálogo, el mismo archivo dice lo que falta')
 
         # 4. --validar sobre el ejemplo del repo: no está listo para una sesión.
         cod = subprocess.run(['ros2', 'run', 'veoveo', 'calibrar', '--validar',

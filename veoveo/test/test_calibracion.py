@@ -337,3 +337,77 @@ def test_el_ejemplo_del_repo_sigue_sin_calibrar():
 def test_la_calibracion_local_esta_ignorada_por_git():
     gi = (Path(CONFIG).resolve().parents[1] / '.gitignore').read_text(encoding='utf-8')
     assert '**/config/calibration.local.yaml*' in gi
+
+
+# --- Objetos de hoy: calibrar solo los que están en el salón ------------------------
+
+def test_objetos_de_sesion_vacio_es_todo_y_ordena_como_el_catalogo(catalog):
+    assert C.objetos_de_sesion({}, catalog) == (None, [])
+    assert C.objetos_de_sesion({'objetos': []}, catalog) == (None, [])
+    ids = list(catalog.ids)
+    pedidos = [ids[2], ids[0]]
+    assert C.objetos_de_sesion({'objetos': pedidos}, catalog) == ([ids[0], ids[2]], [])
+    hoy, errores = C.objetos_de_sesion({'objetos': [ids[0], 'jirafa']}, catalog)
+    assert hoy == [ids[0]] and errores == ["objetos: 'jirafa' no está en catalog.yaml"]
+
+
+def test_con_un_subconjunto_solo_faltan_esos_objetos(catalog):
+    ids = list(catalog.ids)
+    cal = {'zonas': {z: {'yaw': 0.0, 'pitch': 0.0} for z in C.ZONAS},
+           'clase': {'yaw': 0.0, 'pitch': 0.0},
+           'objetos': {ids[0]: {'zona': 'izquierda', 'mirar': {'yaw': 0.1, 'pitch': 0.0},
+                                'punto': {'x': 1.0, 'y': 0.5, 'z': 0.0}}}}
+    assert C.faltantes(cal, catalog, [ids[0]]) == []
+    assert C.completa(cal, catalog, [ids[0]])
+    assert C.faltantes(cal, catalog, [ids[0], ids[1]]) == [f'{ids[1]} (zona, mirar, punto)']
+    assert not C.completa(cal, catalog)                   # con todo el catálogo, no
+
+
+def test_el_plan_solo_recorre_los_objetos_de_hoy(catalog):
+    ids = list(catalog.ids)
+    zona_de = {i: 'izquierda' for i in ids}
+    pasos = C.plan_de_pasos(list(C.ZONAS), catalog, zona_de, [ids[1]])
+    assert [p.id for p in pasos if p.tipo == 'objeto'] == [ids[1]]
+    assert [p.id for p in pasos if p.tipo != 'objeto'] == list(C.ZONAS) + ['clase']
+
+
+def test_sesion_con_objetos_de_hoy_queda_calibrada_y_el_cargador_la_acepta(tmp_path, catalog):
+    ids = list(catalog.ids)
+    hoy = [ids[0]]
+    cabeza = Cabeza()
+    zona_de = {i: 'izquierda' for i in ids}
+    pasos = C.plan_de_pasos(list(C.ZONAS), catalog, zona_de, hoy)
+    lineas = []
+    for p in pasos:
+        lineas.append('')
+        if p.tipo == 'objeto':
+            lineas.append('1.0 0.5 0.0')
+    guardados = []
+    s = C.SesionCalibracion(
+        catalog=catalog, zonas=list(C.ZONAS), zona_de=zona_de, entrada=Operador(lineas),
+        leer_cabeza=cabeza.leer, guardar=lambda c: guardados.append(C.a_yaml(c)),
+        mover=cabeza.mover, imprimir=lambda *_: None, objetos=hoy)
+    assert s.correr()['calibrado'] is True
+    p = tmp_path / 'calibration.local.yaml'
+    p.write_text(guardados[-1], encoding='utf-8')
+    assert C.cargar_calibracion(p, catalog, hoy)[1] == []
+    # Con todo el catálogo, el mismo archivo dice lo que falta.
+    assert any(ids[1] in a for a in C.cargar_calibracion(p, catalog)[1])
+
+
+def test_generado_a_medias_pero_completo_para_hoy_no_alerta(tmp_path, catalog):
+    """Calibrado con otra lista (calibrado: false), pero con todo lo de hoy: sirve."""
+    ids = list(catalog.ids)
+    cal = {'calibrado': False, 'zonas': {z: {'yaw': 0.0, 'pitch': 0.0} for z in C.ZONAS},
+           'clase': {'yaw': 0.0, 'pitch': 0.0},
+           'objetos': {ids[0]: {'zona': 'izquierda', 'mirar': {'yaw': 0.1, 'pitch': 0.0},
+                                'punto': {'x': 1.0, 'y': 0.5, 'z': 0.0}}}}
+    p = tmp_path / 'calibration.local.yaml'
+    p.write_text(C.a_yaml(cal), encoding='utf-8')
+    assert C.cargar_calibracion(p, catalog, [ids[0]])[1] == []
+    assert C.cargar_calibracion(p, catalog)[1] != []
+
+
+def test_session_yaml_trae_objetos_vacio_por_defecto():
+    sesion = yaml.safe_load((Path(CONFIG) / 'session.yaml').read_text(encoding='utf-8'))
+    assert sesion['objetos'] == []

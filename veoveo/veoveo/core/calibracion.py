@@ -64,14 +64,29 @@ def resolver_calibracion(config_dir, explicita='', env=None) -> Tuple[Path, Opti
 # [/lp]
 
 
+# [lp:objetos-hoy]
+def objetos_de_sesion(session: dict, catalog) -> Tuple[Optional[List[str]], List[str]]:
+    """Los objetos que están hoy en el salón: `objetos` de session.yaml, en el orden
+    del catálogo. Lista vacía o sin la clave = todo el catálogo (None). Devuelve
+    `(ids, errores)`; un id que no está en el catálogo es un error, no se ignora."""
+    pedidos = (session or {}).get('objetos') or []
+    if not pedidos:
+        return None, []
+    errores = [f'objetos: {i!r} no está en catalog.yaml' for i in pedidos if i not in catalog.ids]
+    elegidos = set(pedidos)
+    return [i for i in catalog.ids if i in elegidos], errores
+# [/lp]
+
+
 # --------------------------------------------------------------------------
 # [lp:cargar-calibracion]
-def cargar_calibracion(path, catalog=None) -> Tuple[dict, List[str]]:
+def cargar_calibracion(path, catalog=None, objetos=None) -> Tuple[dict, List[str]]:
     """Lee calibration.yaml y devuelve `(calibracion, alertas)`.
 
     Nunca falla por el contenido: el juego sigue sin `look_at` ni `point_at` en lo
     que falte (diseño: RNF3). Las alertas van al operador al iniciar la sesión.
-    Con `catalog`, revisa además que estén todos sus objetos.
+    Con `catalog`, revisa además que estén sus objetos: los de `objetos` (los de hoy,
+    de session.yaml) o, si es None, todos.
     """
     path = Path(path)
     if not path.is_file():
@@ -85,13 +100,17 @@ def cargar_calibracion(path, catalog=None) -> Tuple[dict, List[str]]:
     if errores:
         alertas.append(f'{path.name} tiene valores inválidos: ' + '; '.join(errores))
     if not cal.get('calibrado', False) and es_generado(path):
-        alertas.append(f'{path.name} está a medias (calibrado: false); le falta: '
-                       + ', '.join(faltantes(cal, catalog)))
+        # Escrito por calibrar: lo que cuenta es si están los objetos de hoy, aunque
+        # el archivo diga calibrado: false porque se calibró con otra lista.
+        falta = faltantes(cal, catalog, objetos)
+        if falta:
+            alertas.append(f'{path.name} está a medias (calibrado: false); le falta: '
+                           + ', '.join(falta))
     elif not cal.get('calibrado', False):
         alertas.append(
             f'{path.name} no está calibrado (calibrado: false): poses y puntos de ejemplo.')
     else:
-        falta = faltantes(cal, catalog)
+        falta = faltantes(cal, catalog, objetos)
         if falta:
             alertas.append(f'{path.name} dice calibrado: true pero le falta: '
                            + ', '.join(falta))
@@ -148,25 +167,29 @@ def errores_de_valores(cal: dict) -> List[str]:
     return [e for e in errores if e]
 
 
-def faltantes(cal: dict, catalog=None) -> List[str]:
-    """Lo que le falta a la calibración para estar completa, en palabras del operador."""
+def faltantes(cal: dict, catalog=None, objetos=None) -> List[str]:
+    """Lo que le falta a la calibración para estar completa, en palabras del operador.
+    `objetos`: solo esos ids (los de hoy); None = todos los del catálogo."""
     falta = []
     zonas = cal.get('zonas') or {}
     falta += [f'zona {z}' for z in ZONAS if not zonas.get(z)]
     if not cal.get('clase'):
         falta.append('clase')
-    objetos = cal.get('objetos') or {}
-    ids = list(catalog.ids) if catalog is not None else list(objetos)
+    calibrados = cal.get('objetos') or {}
+    if objetos is not None:
+        ids = list(objetos)
+    else:
+        ids = list(catalog.ids) if catalog is not None else list(cal.get('objetos') or {})
     for obj_id in ids:
-        c = objetos.get(obj_id) or {}
+        c = calibrados.get(obj_id) or {}
         partes = [k for k in ('zona', 'mirar', 'punto') if not c.get(k)]
         if partes:
             falta.append(f'{obj_id} ({", ".join(partes)})')
     return falta
 
 
-def completa(cal: dict, catalog=None) -> bool:
-    return not faltantes(cal, catalog) and not errores_de_valores(cal)
+def completa(cal: dict, catalog=None, objetos=None) -> bool:
+    return not faltantes(cal, catalog, objetos) and not errores_de_valores(cal)
 
 
 # --------------------------------------------------------------------------
@@ -239,16 +262,17 @@ class Paso:
     zona: Optional[str] = None
 
 
-def plan_de_pasos(zonas: Iterable[str], catalog, zona_de: dict) -> List[Paso]:
+def plan_de_pasos(zonas: Iterable[str], catalog, zona_de: dict, objetos=None) -> List[Paso]:
     """Por cada zona: su pose y luego la de cada objeto que está en ella (en el
     orden del catálogo). Después, los objetos sin zona conocida y, al final, la
-    pose para hablarle a la clase."""
+    pose para hablarle a la clase. `objetos`: solo esos ids (los de hoy)."""
     zonas = list(zonas)
+    ids = [i for i in catalog.ids if objetos is None or i in set(objetos)]
     pasos = []
     for z in zonas:
         pasos.append(Paso('zona', z))
-        pasos += [Paso('objeto', i, z) for i in catalog.ids if zona_de.get(i) == z]
-    pasos += [Paso('objeto', i) for i in catalog.ids if zona_de.get(i) not in zonas]
+        pasos += [Paso('objeto', i, z) for i in ids if zona_de.get(i) == z]
+    pasos += [Paso('objeto', i) for i in ids if zona_de.get(i) not in zonas]
     pasos.append(Paso('clase', 'clase'))
     return pasos
 
@@ -289,6 +313,7 @@ class SesionCalibracion:
     imprimir: Callable[[str], None] = print
     paso_rad: float = 0.05
     cal: dict = field(default_factory=dict)
+    objetos: Optional[List[str]] = None     # los de hoy (session.yaml); None = todos
 
     def __post_init__(self):
         self.cal.setdefault('zonas', {})
@@ -375,13 +400,13 @@ class SesionCalibracion:
         self._guardar()
 
     def _guardar(self):
-        self.cal['calibrado'] = completa(self.cal, self.catalog)
+        self.cal['calibrado'] = completa(self.cal, self.catalog, self.objetos)
         self.guardar(self.cal)
 
     def correr(self, solo: Optional[Iterable[str]] = None, continuar: bool = False) -> dict:
         """Recorre los pasos. `solo`: ids de zona, 'clase' u objeto a repetir.
         `continuar`: salta los pasos que ya están hechos."""
-        pasos = plan_de_pasos(self.zonas, self.catalog, self.zona_de)
+        pasos = plan_de_pasos(self.zonas, self.catalog, self.zona_de, self.objetos)
         if solo is not None:
             solo = set(solo)
             desconocidos = solo - {p.id for p in pasos}
