@@ -97,6 +97,12 @@ def test_regla4_color_de_un_solo_objeto_de_juego_falla(mini):
         catalog_from_dict(mini)
 
 
+def test_regla4_se_apaga_en_catalogos_de_prueba(mini):
+    mini['objects'][2]['color'] = 'verde'          # taza queda sola con el rojo
+    mini['reglas'] = {'colores_compartidos': False}
+    assert not catalog_from_dict(mini).colores_compartidos
+
+
 def test_regla4_mas_de_tres_con_el_mismo_color_falla(mini):
     for i, nombre in enumerate(('casco', 'disco', 'flauta')):
         mini['objects'].append({'id': nombre, 'nombre': nombre, 'color': 'Rojá',
