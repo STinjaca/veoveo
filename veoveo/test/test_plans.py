@@ -48,7 +48,7 @@ def test_coro(pb):
     p = pb.build(Plan('x', 'coro', {'pausa_s': 2}))
     assert tipos(p) == ['breathing', 'set_leds', 'look_at', 'play_animation', 'say', 'wait',
                         'play_animation', 'say', 'wait']
-    assert dichos(p) == ['Veo, veo.', 'Una cosita.']
+    assert dichos(p) == ['Veo veo,', 'Una cosita.']
     assert [a['s'] for a in p['actions'] if a['type'] == 'wait'] == [2.0, 2.0]
     assert p['actions'][2] == {'type': 'look_at', 'yaw': 0.0, 'pitch': 0.1, 't': 0.8}
 
@@ -189,7 +189,7 @@ def test_todos_los_planes_de_una_ronda_se_construyen(catalogo_real, pb):
 
 def test_textos_de_la_maquina_de_estados_mandan(pb):
     coro = pb.build(Plan('x', 'coro', {'pausa_s': 2, 'intro': '¡Vamos!'}))
-    assert dichos(coro) == ['¡Vamos!', 'Veo, veo.', 'Una cosita.']
+    assert dichos(coro) == ['¡Vamos!', 'Veo veo,', 'Una cosita.']
     turno = pb.build(Plan('x', 'turno', {'seat': 3, 'tras_fallo': True, 'reaccion': '¡Casi!',
                                          'anuncio': 'Puesto 3, tu turno.'}))
     assert dichos(turno) == ['¡Casi! Puesto 3, tu turno.']

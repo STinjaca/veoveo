@@ -216,7 +216,7 @@ def verificar(nq: NaoqiFalso, planes: list, cal: dict, rcfg) -> list:
     if any(d['asincrono'] for _, tipo, d in nq.llamadas if tipo == 'say'):
         fallos.append('say con asynchronous: true')
 
-    veo = next((f for f in frases if f[2].startswith('Veo, veo')), None)
+    veo = next((f for f in frases if f[2].startswith('Veo veo')), None)
     cosita = next((f for f in frases if f[2].startswith('Una cosita')), None)
     if not veo or not cosita or cosita[0] - veo[1] < 2.0 - EPS:
         fallos.append(f'pausa del coro menor a 2 s: {veo} → {cosita}')
