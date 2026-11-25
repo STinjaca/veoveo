@@ -78,6 +78,10 @@ En Elección se une lo visto en las tres zonas, se excluyen los usados y se sort
 
 <<<veoveo/veoveo/core/fsm.py#eleccion>>>
 
+Solo cuentan los objetos que hay hoy en el salón (`objetos` de `session.yaml`; vacío = todo el catálogo). Lo que la visión vea de otros no se elige, el respaldo por calibración y la reserva solo valen si están hoy, y sin la reserva se elige uno de los de hoy sin verlo, con alerta. Si el objeto de práctica no está, la sesión empieza sin ronda de práctica:
+
+<<<veoveo/veoveo/core/fsm.py#objetos-hoy-eleccion>>>
+
 Las pistas dependen del modo de la sesión y de las fallas; se describen en el capítulo de la fase 4c.
 
 La ronda avanza con los `plan_done`. Solo cuenta el plan que la máquina de estados está esperando:
