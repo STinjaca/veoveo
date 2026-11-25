@@ -21,7 +21,7 @@ setup(
     maintainer='Santiago',
     maintainer_email='111019208+STinjaca@users.noreply.github.com',
     description='Juego Veo veo con NAO V6',
-    license='TODO',
+    license='Uso académico con atribución: citar el proyecto y conservar los créditos (README.md § Licencia, CREDITS.md)',
     tests_require=['pytest'],
     entry_points={
         'console_scripts': [

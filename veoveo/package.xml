@@ -5,7 +5,7 @@
   <version>0.1.0</version>
   <description>Juego Veo veo con NAO V6: game_manager, juez, visión y renderer.</description>
   <maintainer email="111019208+STinjaca@users.noreply.github.com">Santiago</maintainer>
-  <license>TODO</license>
+  <license>Uso académico con atribución: citar el proyecto y conservar los créditos (README.md § Licencia, CREDITS.md)</license>
 
   <exec_depend>rclpy</exec_depend>
   <exec_depend>std_msgs</exec_depend>

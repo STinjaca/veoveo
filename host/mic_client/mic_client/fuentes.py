@@ -4,6 +4,7 @@ Las dos entregan bloques int16 mono a 16 kHz con su marca de tiempo (time.time()
 por el método `bloques()`, que es un generador que no termina hasta `detener()`.
 """
 
+import logging
 import queue
 import subprocess
 import tempfile
@@ -13,6 +14,8 @@ import wave
 from pathlib import Path
 
 import numpy as np
+
+log = logging.getLogger('mic_client.fuentes')
 
 TASA = 16000
 BLOQUE_MS = 20
@@ -27,12 +30,15 @@ class FuenteMicrofono:
         self.sd = sd
         self.dispositivo = dispositivo
         info = sd.query_devices(dispositivo, 'input')
+        self.nombre = info['name']
         self.tasa_disp = TASA
         try:
             sd.check_input_settings(device=dispositivo, samplerate=TASA, channels=1, dtype='int16')
-        except Exception:
+        except Exception as e:  # noqa: BLE001 — sounddevice lanza tipos distintos según el host
+            # Respaldo: grabar a la tasa del dispositivo y remuestrear a 16 kHz.
             self.tasa_disp = int(info['default_samplerate'])
-        self.nombre = info['name']
+            log.warning('El micrófono %r no admite %d Hz mono int16 (%s): se graba a %d Hz '
+                        'y se remuestrea.', self.nombre, TASA, e, self.tasa_disp)
         self._cola = queue.Queue()
         self._parar = threading.Event()
 
