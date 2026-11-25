@@ -117,7 +117,9 @@ def _make_genai(session: dict, config_dir: Path, transporte=None) -> Providers:
     vision = GenaiVisionProvider(cliente, modelos['vision'][0], prompts['deteccion'],
                                  modelos['pista1'][0], prompts['pista1'],
                                  razonamiento_deteccion=modelos['vision'][1],
-                                 razonamiento_pista1=modelos['pista1'][1])
+                                 razonamiento_pista1=modelos['pista1'][1],
+                                 timeout_s=float((session.get('vision') or {})
+                                                 .get('timeout_s', timeout)))
     juez = GenaiJudgeLLM(cliente, modelos['juez'][0], prompts['juez'],
                          razonamiento=modelos['juez'][1])
     clue = GenaiClueLLM(cliente, modelos['pista2'][0], prompts['pista2'],

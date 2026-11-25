@@ -36,3 +36,6 @@ robot:
 juez:
   similitud_umbral: 0.8     # Levenshtein normalizado; valor inicial, se calibra en el piloto
   llm_timeout_s: 2          # sin respuesta: veredicto determinista marcado para revisión
+vision:
+  timeout_s: 6              # detección y pista 1 (Barrido y Elección, fuera de la ruta crítica). En Orion,
+                            # Flash-Lite tardó 1,5–3,4 s; con el plazo del juez (2–3 s) vencía. Sin esta clave, usa llm_timeout_s

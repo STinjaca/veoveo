@@ -93,7 +93,8 @@ class VisionNode(Node):
         if not ids:
             return self.catalog
         objs = [o for o in self.catalog.objects if o.id in set(ids)]
-        return Catalog(objects=objs, rendirse=self.catalog.rendirse)
+        return Catalog(objects=objs, rendirse=self.catalog.rendirse,
+                       colores_compartidos=self.catalog.colores_compartidos)
 
     def _on_detect(self, req, resp):
         try:

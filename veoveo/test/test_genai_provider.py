@@ -161,6 +161,12 @@ def test_los_reintentos_nunca_pasan_del_plazo():
     assert len(registro) == len(t.llamadas) >= 2
 
 
+def test_el_plazo_de_una_llamada_reemplaza_al_del_cliente():
+    c, t = cliente([ErrorApi(504)], timeout_s=2.0, costo_s=5.0)
+    with pytest.raises(GenaiError, match=r'intentos en 6000 ms'):
+        c.json('m', ['hola'], {}, timeout_s=6.0)
+
+
 def test_un_intento_que_agota_el_plazo_no_se_reintenta():
     c, t = cliente([ErrorApi(504)], timeout_s=2.0, costo_s=5.0)
     with pytest.raises(GenaiError, match=r'\(1 intento en 2000 ms\)'):
@@ -320,6 +326,14 @@ def test_fabrica_genai_con_un_modelo_por_interfaz(monkeypatch):
     assert (p.clue_llm.modelo, p.judge_llm.modelo) == ('p2', 'j')
     assert p.judge_llm.razonamiento == 'minimal' and p.clue_llm.razonamiento is None
     assert p.vision.razonamiento_deteccion == 'low'
+    assert p.vision.timeout_s == 1.5             # sin vision.timeout_s, el del juez
+
+
+def test_la_vision_tiene_su_propio_plazo(monkeypatch):
+    monkeypatch.setenv('GOOGLE_API_KEY', KEY)
+    p = make_providers({**SESION, 'vision': {'timeout_s': 6}}, CONFIG,
+                       transporte=Transporte(['{}']))
+    assert p.vision.timeout_s == 6.0 and p.judge_llm.cliente.timeout_s == 1.5
     assert p.judge_llm.cliente.timeout_s == 1.5
 
 
