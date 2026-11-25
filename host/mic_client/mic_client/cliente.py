@@ -35,7 +35,7 @@ import numpy as np
 
 from mic_client.detector import DetectorCeros, DetectorManual
 from mic_client.stt import a_float, cargar_catalogo, crear, desde_config, prompt_catalogo
-from mic_client.turnos import GestorTurnos, Publicar, Transcribir
+from mic_client.turnos import ASR, GestorTurnos, Publicar, Transcribir
 
 log = logging.getLogger('mic_client')
 RAIZ = Path(__file__).resolve().parents[3]
@@ -102,6 +102,8 @@ class MicClient:
         self.cambio = threading.Condition(self.lock)   # avisa a la página (SSE)
         self._version = 0
         self.juego = {}                                # último /veoveo/state (modo web)
+        self.ultima = None             # {seat, texto} del último intento transcrito
+        self._sin_registro = set()     # turnos cuyo texto no se muestra en la página
         self.trabajos = queue.Queue()
         self.publicados = []          # (topic, datos), para pruebas y diagnóstico
         transporte.suscribir('/veoveo/turn', self._on_turn)
@@ -118,6 +120,8 @@ class MicClient:
 
     def _on_turn(self, d: dict):
         with self.lock:
+            if d.get('sin_registro') and d.get('turn_id'):
+                self._sin_registro.add(d['turn_id'])
             self._aplicar(self.gestor.mensaje_turno(d))
             self._marcar()
         log.info('turno %s %s', d.get('turn_id'), 'cerrado' if d.get('cerrar') else 'abierto')
@@ -189,6 +193,10 @@ class MicClient:
         tu = self.gestor.turno
         return {'conectado': bool(getattr(self.transporte, 'conectado', True)),
                 'pausado': bool(self.juego.get('pausado')),
+                # Estado del juego (de /veoveo/state), para que la página sepa si habla el
+                # robot; y la última frase transcrita (nunca la de un puesto sin registro).
+                'juego': self.juego.get('estado'),
+                'ultima': self.ultima,
                 'turno': {'turn_id': tu.turn_id, 'seat': tu.seat, 'usado': tu.usado} if tu else None,
                 'grabando': bool(tu and tu.grabando),
                 # Pensando: ya habló y el juego todavía espera o juzga su intento.
@@ -253,6 +261,11 @@ class MicClient:
             if isinstance(e, Publicar):
                 self.transporte.publicar(e.topic, e.datos)
                 self.publicados.append((e.topic, e.datos))
+                if e.topic == ASR:
+                    sin_reg = e.datos.get('turn_id') in self._sin_registro
+                    self.ultima = {'seat': e.datos.get('seat'),
+                                   'texto': None if sin_reg else e.datos.get('text')}
+                    self._marcar()
                 if e.topic == '/veoveo/mic_event':
                     log.info('%s %s', e.datos['evento'], e.datos['turn_id'])
             elif isinstance(e, Transcribir):

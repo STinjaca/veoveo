@@ -62,28 +62,109 @@
   }
 
   // [lp:mic-vista]
-  /** Qué muestra la página según el estado que manda el mic_client. `puede`: el botón
-      está activo. */
-  function vista(st) {
-    if (!st || !st.conectado) {
-      return { clase: 'espera', titulo: 'Sin conexión con el juego', detalle: 'Avísale al operador.', puede: false };
+  // Estados del juego en los que habla el robot y nadie tiene turno.
+  const ROBOT_HABLA = ['coro', 'pista', 'revelar', 'espera_intento', 'juicio'];
+
+  const ERRORES = {
+    inseguro: 'La página no es segura: el certificado fue rechazado o se abrió sin https. '
+      + 'Abre la dirección https que muestra el Mac y acepta el certificado.',
+    permiso: 'Sin permiso de micrófono. En iPhone: Ajustes › Safari › Micrófono › Permitir, '
+      + 'y recarga la página.',
+    sin_microfono: 'No se encontró un micrófono en este dispositivo.',
+    conexion: 'Sin conexión al juego: revisa que el mic_client siga corriendo en el Mac '
+      + 'y que este celular esté en el wifi del router.',
+    rosbridge: 'Sin conexión al juego: el Mac no está conectado al robot (rosbridge). Avísale al operador.',
+  };
+
+  /** Qué muestra la página. `st` es el estado del mic_client (o null mientras conecta);
+   *  `ctx` = {audio, error, conexion: 'conectando'|'ok'|'caida'}. Devuelve:
+   *  clase (color), estado (la palabra grande), detalle, puesto, ultima y boton
+   *  {texto, activo}: si no está activo, su texto dice por qué. */
+  function vista(st, ctx) {
+    const c = ctx || {};
+    const err = (causa) => ({ clase: 'error', estado: 'Error', detalle: ERRORES[causa], causa,
+      puesto: puestoTexto(st), ultima: ultimaTexto(st), boton: { texto: 'No disponible', activo: false } });
+    if (c.error && ERRORES[c.error]) {
+      return err(c.error);
     }
+    if (c.conexion === 'caida') {
+      return err('conexion');
+    }
+    if (!st) {
+      return { clase: 'conectando', estado: 'Conectando', detalle: 'Buscando el juego en el Mac…',
+        puesto: '', ultima: '', boton: { texto: 'Conectando…', activo: false } };
+    }
+    if (!st.conectado) {
+      return err('rosbridge');
+    }
+    const base = { puesto: puestoTexto(st), ultima: ultimaTexto(st) };
+    const sinAudio = { texto: 'Activa el micrófono primero', activo: false };
     if (st.grabando) {
-      return { clase: 'escuchando', titulo: 'Escuchando…', detalle: 'Suelta el botón cuando termines.', puede: true };
+      return Object.assign(base, { clase: 'escuchando', estado: 'Te escucho',
+        detalle: 'Di tu respuesta y suelta el botón al terminar.',
+        boton: { texto: 'Suelta para enviar', activo: true } });
     }
     if (st.pausado) {
-      return { clase: 'espera', titulo: 'Pausa', detalle: 'El juego sigue en un momento.', puede: false };
+      return Object.assign(base, { clase: 'espera', estado: 'En pausa',
+        detalle: 'El juego sigue en un momento.', boton: { texto: 'En pausa', activo: false } });
     }
     if (st.pensando) {
-      return { clase: 'pensando', titulo: 'El robot está pensando…', detalle: 'Pasa el celular al siguiente puesto.', puede: false };
+      return Object.assign(base, { clase: 'procesando', estado: 'Procesando',
+        detalle: 'El robot está pensando tu respuesta. Pasa el celular al siguiente puesto.',
+        boton: { texto: 'Procesando tu intento…', activo: false } });
     }
     if (st.turno && !st.turno.usado) {
-      return { clase: 'turno', titulo: `Puesto ${st.turno.seat}: ¡tu turno!`,
-        detalle: 'Mantén presionado el botón mientras dices tu respuesta.', puede: true };
+      return Object.assign(base, { clase: 'turno', estado: 'Listo',
+        detalle: 'Mantén presionado el botón mientras dices tu respuesta.',
+        boton: c.audio ? { texto: 'Mantén presionado para hablar', activo: true } : sinAudio });
     }
-    return { clase: 'espera', titulo: 'Espera tu turno', detalle: 'El robot dirá qué puesto sigue.', puede: false };
+    if (ROBOT_HABLA.includes(st.juego)) {
+      return Object.assign(base, { clase: 'robot', estado: 'Hablando el robot',
+        detalle: 'Escucha al robot: dirá qué puesto sigue.',
+        boton: { texto: 'Espera: habla el robot', activo: false } });
+    }
+    return Object.assign(base, { clase: 'espera', estado: 'Listo',
+      detalle: st.juego === 'barrido' || st.juego === 'eleccion'
+        ? 'El robot está mirando el salón para elegir un objeto.' : 'El robot dirá qué puesto sigue.',
+      boton: c.audio ? { texto: 'Espera tu turno', activo: false } : sinAudio });
+  }
+
+  function puestoTexto(st) {
+    if (!st || !st.turno) {
+      return 'Espera tu turno';
+    }
+    return st.turno.usado ? `Puesto ${st.turno.seat}` : `Puesto ${st.turno.seat}: tu turno`;
+  }
+
+  function ultimaTexto(st) {
+    const u = st && st.ultima;
+    if (!u) {
+      return '';
+    }
+    if (u.texto === null || u.texto === undefined) {
+      return `Puesto ${u.seat}: intento recibido (puesto sin registro)`;
+    }
+    return u.texto.trim() ? `Puesto ${u.seat} dijo: “${u.texto.trim()}”`
+      : `Puesto ${u.seat}: no se entendió el audio`;
   }
   // [/lp]
 
-  return { TASA, unir, remuestrear, aInt16, vista };
+  /** Nivel del micrófono entre 0 y 1 (RMS en dBFS, de -60 a -10 dB), para la barra. */
+  function nivel(muestras) {
+    if (!muestras || !muestras.length) {
+      return 0;
+    }
+    let suma = 0;
+    for (let i = 0; i < muestras.length; i += 1) {
+      suma += muestras[i] * muestras[i];
+    }
+    const rms = Math.sqrt(suma / muestras.length);
+    if (rms <= 0) {
+      return 0;
+    }
+    const db = 20 * Math.log10(rms);
+    return Math.max(0, Math.min(1, (db + 60) / 50));
+  }
+
+  return { TASA, ERRORES, unir, remuestrear, aInt16, vista, nivel };
 }));

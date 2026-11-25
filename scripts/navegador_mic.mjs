@@ -13,7 +13,7 @@
  *
  * Protocolo: una orden JSON por línea en stdin, una respuesta JSON por línea en stdout.
  *   {"cmd": "activar"}                                → {ok, seguro}
- *   {"cmd": "texto"}                                  → {titulo, detalle, habilitado}
+ *   {"cmd": "texto"}                                  → {titulo, detalle, habilitado} (titulo: estado · puesto)
  *   {"cmd": "esperar", "titulo": "…", "ms": 10000}    → {ok, titulo}
  *   {"cmd": "presionar"}                              → {ok}
  *   {"cmd": "decir", "wav": "<base64>"}               → {ok, s}   (no suelta)
@@ -73,8 +73,9 @@ async function main() {
     const b = await page.locator('#hablar').boundingBox();
     return [b.x + b.width / 2, b.y + b.height / 2];
   };
+  // El estado grande y el puesto, juntos: "Listo · Puesto 3: tu turno".
   const texto = async () => ({
-    titulo: await page.textContent('#titulo'),
+    titulo: `${await page.textContent('#titulo')} · ${await page.textContent('#puesto')}`,
     detalle: await page.textContent('#detalle'),
     habilitado: !(await page.isDisabled('#hablar')),
   });
@@ -92,7 +93,8 @@ async function main() {
       } else if (o.cmd === 'texto') {
         responder(await texto());
       } else if (o.cmd === 'esperar') {
-        await page.waitForFunction((t) => document.getElementById('titulo').textContent.includes(t),
+        await page.waitForFunction((t) => (`${document.getElementById('titulo').textContent} · `
+          + `${document.getElementById('puesto').textContent}`).includes(t),
           o.titulo, { timeout: o.ms || 10000 });
         responder({ ok: true, ...(await texto()) });
       } else if (o.cmd === 'presionar') {

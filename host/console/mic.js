@@ -16,27 +16,77 @@
   const LITTLE_ENDIAN = new Uint8Array(new Uint16Array([1]).buffer)[0] === 1;
 
   let estado = null;
-  let audio = null;          // {ctx, nodo} cuando el micrófono está activo
+  let audio = null;          // {ctx, nodo, analizador} cuando el micrófono está activo
   let grabacion = null;      // {turn_id, bloques, aceptado, listo} mientras el botón está abajo
+  // Contexto de la página: micrófono activo, causa del error y estado de la conexión.
+  const ctxPagina = { audio: false, error: null, conexion: 'conectando' };
+  let aviso = '';            // por qué no se aceptó el último intento (una frase)
 
+  // [lp:mic-pintar]
   function pintar() {
-    const v = M.vista(estado);
+    const v = M.vista(estado, ctxPagina);
     document.body.dataset.estado = v.clase;
-    $('titulo').textContent = v.titulo;
-    $('detalle').textContent = audio ? v.detalle : 'Primero activa el micrófono.';
-    $('hablar').disabled = !audio || !(v.puede || grabacion);
+    $('titulo').textContent = v.estado;
+    $('detalle').textContent = aviso || v.detalle;
+    $('puesto').textContent = v.puesto;
+    $('ultima').textContent = v.ultima;
+    const b = $('hablar');
+    // Mientras graba, el botón sigue activo aunque el estado tarde en llegar.
+    b.disabled = !(v.boton.activo || grabacion);
+    $('hablar-texto').textContent = grabacion ? 'Suelta para enviar' : v.boton.texto;
+    b.setAttribute('aria-label', $('hablar-texto').textContent);
   }
+  // [/lp]
 
   function escuchar() {
     const es = new EventSource('/api/eventos');
+    es.onopen = () => {
+      ctxPagina.conexion = 'ok';
+      pintar();
+    };
     es.onmessage = (e) => {
-      estado = JSON.parse(e.data);
+      ctxPagina.conexion = 'ok';
+      const nuevo = JSON.parse(e.data);
+      if (!estado || !nuevo.turno || !estado.turno || nuevo.turno.turn_id !== estado.turno.turn_id) {
+        aviso = '';                 // turno nuevo: se olvida el aviso del anterior
+      }
+      estado = nuevo;
       pintar();
     };
     es.onerror = () => {            // EventSource reintenta solo
-      estado = Object.assign({}, estado, { conectado: false });
+      ctxPagina.conexion = 'caida';
       pintar();
     };
+  }
+
+  // Barra de nivel: el analizador lee el micrófono todo el tiempo, grabe o no, para
+  // saber que capta. Se dibuja a ~15 cuadros por segundo para no gastar batería.
+  function medirNivel() {
+    const datos = new Float32Array(audio.analizador.fftSize);
+    let ultimo = 0;
+    const paso = (t) => {
+      if (t - ultimo > 66) {
+        ultimo = t;
+        audio.analizador.getFloatTimeDomainData(datos);
+        const n = M.nivel(datos);
+        $('nivel-barra').style.width = `${Math.round(n * 100)}%`;
+        $('nivel').dataset.capta = String(n > 0.15);
+        $('nivel-texto').textContent = n > 0.15 ? 'Micrófono: capta sonido' : 'Micrófono: sin sonido';
+      }
+      requestAnimationFrame(paso);
+    };
+    requestAnimationFrame(paso);
+  }
+
+  function causa(err) {
+    const n = err && err.name;
+    if (n === 'NotAllowedError' || n === 'SecurityError' || n === 'PermissionDeniedError') {
+      return 'permiso';
+    }
+    if (n === 'NotFoundError' || n === 'OverconstrainedError' || n === 'DevicesNotFoundError') {
+      return 'sin_microfono';
+    }
+    return null;
   }
 
   async function activar() {
@@ -50,7 +100,11 @@
       const nodo = new AudioWorkletNode(ctx, 'grabador');
       const mudo = ctx.createGain();
       mudo.gain.value = 0;                  // el worklet necesita salida para correr
-      ctx.createMediaStreamSource(stream).connect(nodo);
+      const fuente = ctx.createMediaStreamSource(stream);
+      const analizador = ctx.createAnalyser();
+      analizador.fftSize = 1024;
+      fuente.connect(analizador);
+      fuente.connect(nodo);
       nodo.connect(mudo);
       mudo.connect(ctx.destination);
       nodo.port.onmessage = (e) => {
@@ -62,12 +116,18 @@
           grabacion.bloques.push(e.data);
         }
       };
-      audio = { ctx, nodo };
+      audio = { ctx, nodo, analizador };
+      ctxPagina.audio = true;
+      ctxPagina.error = null;
       $('activar').hidden = true;
       $('hablar').hidden = false;
+      $('nivel').hidden = false;
+      medirNivel();
     } catch (err) {
       $('activar').disabled = false;
-      $('detalle').textContent = `No se pudo activar el micrófono: ${err.name || err}`;
+      ctxPagina.error = causa(err);
+      aviso = ctxPagina.error ? '' : `No se pudo activar el micrófono (${err.name || err}). Toca de nuevo.`;
+      pintar();
       return;
     }
     pintar();
@@ -76,7 +136,7 @@
   // [lp:mic-presionar]
   function presionar(ev) {
     ev.preventDefault();
-    if (!audio || grabacion || !estado || !estado.turno || !M.vista(estado).puede) {
+    if (!audio || grabacion || !estado || !estado.turno || !M.vista(estado, ctxPagina).boton.activo) {
       return;
     }
     if (ev.pointerId !== undefined) {
@@ -89,6 +149,7 @@
     grabacion = g;
     audio.nodo.port.postMessage('inicio');   // graba desde ya; si el servidor dice que no, se descarta
     $('hablar').classList.add('presionado');
+    pintar();
     if (navigator.vibrate) {
       navigator.vibrate(30);
     }
@@ -114,10 +175,11 @@
     grabacion = null;
     const ok = await g.aceptado;
     if (!ok.ok) {
-      $('detalle').textContent = ok.motivo || 'No se pudo grabar.';
+      aviso = ok.motivo || 'No se pudo grabar el intento.';
       pintar();
       return;
     }
+    aviso = '';
     let pcm = M.aInt16(M.remuestrear(M.unir(g.bloques), audio.ctx.sampleRate, M.TASA));
     if (!LITTLE_ENDIAN) {
       const b = new DataView(pcm.buffer);
@@ -134,9 +196,9 @@
 
   function iniciar() {
     if (!window.isSecureContext || !navigator.mediaDevices) {
-      $('titulo').textContent = 'Abre esta página por HTTPS';
-      $('detalle').textContent = 'El navegador solo da el micrófono a páginas seguras.';
+      ctxPagina.error = 'inseguro';
       $('activar').disabled = true;
+      pintar();
       return;
     }
     const b = $('hablar');
