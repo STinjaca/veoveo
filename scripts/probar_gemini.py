@@ -184,6 +184,8 @@ def main(argv=None):
     p.add_argument('--juez-casos', type=Path,
                    help='YAML {objetivo, casos: [{texto, esperado}]}: mide solo el juez con esos casos')
     a = p.parse_args(argv)
+    if a.juez_casos and '--repeticiones' not in (argv or sys.argv):
+        a.repeticiones = 1      # con casos, una pasada por defecto
 
     sesion = copy.deepcopy(load_session(a.sesion))
     modelos = sesion.setdefault('modelos', {})
@@ -247,7 +249,6 @@ def main(argv=None):
     if a.juez_casos:
         conjunto = yaml.safe_load(a.juez_casos.read_text(encoding='utf-8'))
         res = {'juez': res['juez']}
-        a.repeticiones = a.repeticiones if '--repeticiones' in (argv or sys.argv) else 1
         for n in range(a.repeticiones):
             for i, c in enumerate(conjunto['casos'], 1):
                 probar_juez(c['texto'], c.get('esperado'), conjunto['objetivo'])
