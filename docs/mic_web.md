@@ -26,6 +26,18 @@ El navegador solo da el micrófono a páginas seguras, así que la app va por HT
 
    Ni el certificado ni su clave van al repo: quedan en `host/mic_client/.certs/`, que está en `.gitignore`.
 
+### iPhone y iPad: el certificado paso a paso
+
+En iOS el micrófono solo funciona en **Safari** (o en otro navegador, que por dentro también es Safari) y con la página abierta por `https://`. Si el certificado no es de confianza, Safari muestra "Esta conexión no es privada" y la app no carga, o carga sin micrófono.
+
+- **Certificado autofirmado (sin mkcert).** En "Esta conexión no es privada", toca **Mostrar detalles** y luego **visitar este sitio web**, y confirma. Safari lo recuerda para esa dirección; si cambia la IP del Mac, hay que rehacer el certificado (`make mic-cert MIC_CERT_ARGS="--forzar"`) y aceptarlo otra vez.
+- **Con mkcert (sin advertencias).** iOS tiene dos pasos y los dos hacen falta:
+  1. Instala el perfil: abre `rootCA.pem` (AirDrop o correo) y ve a Ajustes › General › VPN y gestión de dispositivos › el perfil › Instalar.
+  2. Actívale la confianza: Ajustes › General › Información › Ajustes de confianza de certificados › activa la CA de mkcert. Sin este paso, Safari sigue mostrando la advertencia.
+- **Permiso del micrófono.** La primera vez Safari pregunta; si se negó, la página dice "Sin permiso de micrófono". Se arregla en Ajustes › Safari › Micrófono (Preguntar o Permitir), o con el botón **aA** de la barra de Safari › Configuración del sitio web › Micrófono, y recargando.
+- **La dirección exacta.** Abre la dirección que imprime `make mic` (la IP del Mac). El certificado cubre esa IP, `localhost` y el nombre del Mac; con otra dirección iOS lo rechaza.
+- iOS no acepta certificados de más de 825 días; el de `make mic-cert` dura exactamente eso.
+
 ## En la sesión
 
 1. El juego con rosbridge: `make juego-consola` (sin robot) o el bringup con Orion.
@@ -36,11 +48,23 @@ El navegador solo da el micrófono a páginas seguras, así que la app va por HT
    ```
 
 3. En el celular, abre esa dirección y toca **Activar micrófono**. El navegador pide el permiso una sola vez.
-4. La pantalla dice qué puesto sigue ("Puesto 7: ¡tu turno!"). El estudiante mantiene presionado el botón mientras habla y lo suelta al terminar. Después dice "El robot está pensando…" y el celular pasa al siguiente puesto.
+4. Arriba hay un estado grande con color; debajo, el puesto y el botón. El estudiante mantiene presionado el botón mientras habla y lo suelta al terminar; después pasa el celular al siguiente puesto.
+
+| Estado (color) | Qué significa | El botón dice |
+|---|---|---|
+| Conectando (gris) | La página busca el `mic_client` | Conectando… |
+| Listo (verde) | Es el turno del puesto que aparece debajo ("Puesto 7: tu turno") | Mantén presionado para hablar |
+| Listo (gris) | Nadie tiene turno todavía | Espera tu turno |
+| Te escucho (rojo) | Está grabando | Suelta para enviar |
+| Procesando (morado) | El robot está pensando ese intento | Procesando tu intento… |
+| Hablando el robot (amarillo) | El robot dice el coro, una pista, el puesto que sigue o la respuesta | Espera: habla el robot |
+| Error (rojo oscuro) | Una frase dice la causa: sin permiso de micrófono, sin conexión al juego o certificado rechazado | No disponible |
+
+Debajo del botón, la barra de nivel muestra si el micrófono capta ("Micrófono: capta sonido"): si no se mueve al hablar, el micrófono no está entrando. Más abajo aparece la última frase transcrita ("Puesto 4 dijo: «la taza»"); la de un puesto sin registro no se muestra.
 
 Consejos:
 - Desactiva el bloqueo automático de la pantalla del celular durante la sesión.
-- Si la pantalla dice "Sin conexión con el juego", revisa que el `mic_client` siga corriendo y que el celular esté en el router propio.
+- Si dice "Sin conexión al juego", revisa que el `mic_client` siga corriendo y que el celular esté en el router propio. Si dice que el Mac no está conectado al robot (rosbridge), avísale al operador.
 - Si el operador salta la ronda mientras alguien tiene el botón presionado, ese intento se descarta solo.
 
 ## Respaldo con un micrófono físico
