@@ -169,7 +169,8 @@ En esta máquina corren otros proyectos ROS 2 (por ejemplo `double3_ros2`). El d
 - Desarrollo en el Mac. La máquina de la sesión real se decide después; las dos deben funcionar (RNF6).
 
 **Pendientes**
-- Versión de Gemini Flash disponible en el proyecto de Vertex del laboratorio, su costo por sesión y su latencia. En AI Studio (nivel gratis), Flash-Lite tarda de 3 a 6 s de mediana: con `juez.llm_timeout_s: 2`, casi todo cae al respaldo. Medir otra vez en Vertex antes de fijar el plazo.
+- Versión de Gemini Flash disponible en el proyecto de Vertex del laboratorio, su costo por sesión y su latencia. En AI Studio (nivel gratis), Flash-Lite midió de 3 a 6 s de mediana el 18 nov. y 1,2 s (p95 1,6 s) el 24 nov.: varía mucho con la carga del servicio. Medir otra vez en Vertex antes de fijar `juez.llm_timeout_s`.
+- La visión y la pista 1 (`gemini-3.8-flash`) no se han podido medir: el 24 nov. dieron 429 (cuota diaria) y 503 (saturación) en el nivel gratis. Repetir `make probar-gemini` con facturación activa y, mejor, en Vertex (`docs/gcp.md`).
 - Celular o tableta para la app del micrófono y su prueba en la red del router propio (fase 5b). El micrófono físico queda solo como respaldo.
 - Si `say` de `naoqi_speech` bloquea o solo encola. Hay que confirmarlo en Orion porque de eso depende `plan_done`.
 - Ajustar la propuesta a CREA, que decía STT en la nube.

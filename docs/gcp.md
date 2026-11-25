@@ -35,6 +35,8 @@ Las variables van en `.env`, en la raíz del repo. `.env` está en `.gitignore`,
 
 **Cuotas del nivel gratis.** Son por proyecto y por modelo, y cambian con el tiempo; las vigentes están en <https://ai.dev/rate-limit>. El 18 de noviembre de 2026, `gemini-3.8-flash` permitía 20 llamadas por día. Eso no alcanza para la visión de una sesión, que hace unas cuatro llamadas por ronda. Un 429 `RESOURCE_EXHAUSTED` es la cuota, no la red. `make probar-gemini` lo cuenta aparte, y su `--pausa` deja segundos entre llamadas para no pasar la cuota por minuto.
 
+**Medición del 24 de noviembre de 2026 (nivel gratis, `--repeticiones 8 --pausa 4 --timeout 15`).** El juez (`gemini-3.5-flash-lite`) respondió 8 de 8, con una mediana de 1181 ms y un p95 de 1599 ms; la pista 2, 8 de 8, con 857 ms y 1064 ms. **La visión y la pista 1 (`gemini-3.8-flash`) no se pudieron medir**: 0 de 8 en las dos, por la cuota diaria del nivel gratis (429) y por saturación del servicio (503), más algunos 504 y plazos vencidos. Hay que repetir `make probar-gemini` con la facturación activa en AI Studio y, mejor, en Vertex AI, que es donde corren las sesiones. Hasta entonces no hay latencia medida de la visión ni de la pista 1.
+
 ## 2. Vertex AI (sesiones, más adelante)
 
 Necesitas acceso al proyecto de Google Cloud del laboratorio. Su ID y su región van solo en `.env`, nunca en el repo.
