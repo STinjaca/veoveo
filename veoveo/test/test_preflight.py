@@ -10,6 +10,7 @@ import yaml
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / 'scripts'))
 
 import preflight as P  # noqa: E402
+from veoveo.core.calibracion import a_yaml  # noqa: E402
 
 CONFIG = Path(__file__).resolve().parents[1] / 'config'
 SECRETO = 'valor-que-nunca-debe-salir-123'
@@ -130,3 +131,31 @@ def test_leer_env(tmp_path):
     f.write_text('# comentario\nA=1\nB="dos"\nVACIA=\nmal\n')
     assert P.leer_env(f) == {'A': '1', 'B': 'dos', 'VACIA': ''}
     assert P.leer_env(tmp_path / 'no') == {}
+
+
+def _hoy(repo, ids):
+    cfg = repo / 'veoveo' / 'config'
+    s = yaml.safe_load((cfg / 'session.yaml').read_text())
+    s['objetos'] = ids
+    (cfg / 'session.yaml').write_text(yaml.safe_dump(s, allow_unicode=True))
+
+
+def test_preflight_dice_que_falta_calibrar_de_los_objetos_de_hoy_y_cuales_no_se_usan(repo):
+    local = repo / 'veoveo' / 'config' / 'calibration.local.yaml'
+    cal = yaml.safe_load(local.read_text())
+    del cal['objetos']['pelota']
+    cal['calibrado'] = False
+    local.write_text(a_yaml(cal), encoding='utf-8')     # como lo escribe make calibrar
+    _hoy(repo, ['taza', 'pelota'])
+    ok, detalle = resultados(repo, ENV_AISTUDIO)['calibración']
+    assert not ok and 'faltan por calibrar: pelota (zona, mirar, punto)' in detalle
+    assert 'no se usan hoy:' in detalle and 'manzana' in detalle and 'taza,' not in detalle
+    _hoy(repo, ['taza'])                                  # sin la pelota, queda listo
+    ok, detalle = resultados(repo, ENV_AISTUDIO)['calibración']
+    assert ok and 'calibrados los 1 objetos de hoy' in detalle and 'pelota' in detalle
+
+
+def test_preflight_rechaza_un_objeto_que_no_esta_en_el_catalogo(repo):
+    _hoy(repo, ['taza', 'jirafa'])
+    ok, detalle = resultados(repo, ENV_AISTUDIO)['calibración']
+    assert not ok and "'jirafa' no está en catalog.yaml" in detalle

@@ -4,8 +4,10 @@
 Corre en el Mac (o en el portátil Ubuntu), con el `.env` del repo, y revisa:
 
 1. `modelos.provider` de `session.yaml` no es `mock`: el estudio usa el LLM real.
-2. La calibración del salón existe y dice `calibrado: true`, completa y sin valores
-   fuera de rango (no el `calibration.yaml` de ejemplo del repo).
+2. La calibración del salón existe y tiene las zonas, la clase y los objetos de hoy
+   (`objetos` de session.yaml; vacío = todo el catálogo), sin valores fuera de rango
+   (no el `calibration.yaml` de ejemplo del repo). Lista lo que falta por calibrar y
+   los objetos que no se usan hoy.
 3. Las variables de entorno son coherentes con el backend de Gemini (AI Studio o
    Vertex AI) y, con Vertex, que el archivo de credenciales exista.
 4. `logs/` se puede escribir (ahí escribe el event_logger).
@@ -32,7 +34,8 @@ from pathlib import Path
 RAIZ = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(RAIZ / 'veoveo'))
 
-from veoveo.core.calibracion import cargar_calibracion, resolver_calibracion  # noqa: E402
+from veoveo.core.calibracion import (cargar_calibracion, faltantes,  # noqa: E402
+                                     objetos_de_sesion, resolver_calibracion)
 from veoveo.core.catalog import load_catalog  # noqa: E402
 from veoveo.core.genai_provider import (VERTEX, GenaiError,  # noqa: E402
                                         backend_desde_entorno)
@@ -82,10 +85,23 @@ def revisar_calibracion(config: Path, env: dict, raiz: Path = RAIZ):
         config, str(ruta_local(explicita, raiz)) if explicita.strip() else '', env={})
     if aviso:
         return False, 'no hay calibración del salón (calibration.local.yaml): corre make calibrar'
-    cal, alertas = cargar_calibracion(ruta, load_catalog(config / 'catalog.yaml'))
-    if cal.get('calibrado') is not True or alertas:
-        return False, f'{ruta.name}: ' + ('; '.join(alertas) or 'no dice calibrado: true')
-    return True, f'{ruta.name}: calibrado y completo'
+    catalog = load_catalog(config / 'catalog.yaml')
+    objetos, errores = objetos_de_sesion(load_session(config / 'session.yaml'), catalog)
+    if errores:
+        return False, '; '.join(errores)
+    hoy = objetos if objetos is not None else list(catalog.ids)
+    no_hoy = [i for i in catalog.ids if i not in hoy]
+    extra = f' · no se usan hoy: {", ".join(no_hoy)}' if no_hoy else ''
+    if aviso:
+        return False, ('no hay calibración del salón (calibration.local.yaml): corre make calibrar'
+                       + extra)
+    cal, alertas = cargar_calibracion(ruta, catalog, objetos)
+    falta = faltantes(cal, catalog, objetos)
+    if falta:
+        return False, f'{ruta.name}: faltan por calibrar: {", ".join(falta)}{extra}'
+    if alertas:
+        return False, f'{ruta.name}: ' + '; '.join(alertas) + extra
+    return True, f'{ruta.name}: calibrados los {len(hoy)} objetos de hoy{extra}'
 
 
 def revisar_entorno(env: dict, raiz: Path = RAIZ):

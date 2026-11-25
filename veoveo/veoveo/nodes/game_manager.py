@@ -29,7 +29,8 @@ from rclpy.qos import DurabilityPolicy, QoSProfile, ReliabilityPolicy
 from std_msgs.msg import String
 from veoveo_interfaces.srv import Detect
 
-from veoveo.core.calibracion import cargar_calibracion, resolver_calibracion
+from veoveo.core.calibracion import (cargar_calibracion, objetos_de_sesion,
+                                     resolver_calibracion)
 from veoveo.core.catalog import load_catalog
 from veoveo.core.clue_llm import GeneradorPista2
 from veoveo.core.frases import load_frases, load_muletillas
@@ -94,7 +95,7 @@ class GameManager(Node):
         cfg_dir = Path(cfg_dir)
         session = load_session(cfg_dir / self.get_parameter('session_file').value)
         catalog = load_catalog(cfg_dir / 'catalog.yaml')
-        calibration = self._load_calibration(cfg_dir, catalog)
+        calibration = self._load_calibration(cfg_dir, catalog, session)
         for m in self._alertas_config:
             self.get_logger().warning(m)
         providers = make_providers(session, cfg_dir)
@@ -187,14 +188,16 @@ class GameManager(Node):
         return lector
     # [/lp]
 
-    def _load_calibration(self, cfg_dir: Path, catalog) -> dict:
+    def _load_calibration(self, cfg_dir: Path, catalog, session: dict) -> dict:
         """Carga la calibración con el mismo cargador que el script `calibrar`. Los
         problemas se anotan para emitirlos como evento `alerta` al iniciar la sesión
         (ahora nadie está suscrito a /veoveo/events)."""
         path, aviso = resolver_calibracion(
             cfg_dir, self.get_parameter('calibration_file').value)
         self.get_logger().info(f'calibración: {path}')
-        cal, self._alertas_config = cargar_calibracion(path, catalog)
+        objetos, errores = objetos_de_sesion(session, catalog)
+        cal, self._alertas_config = cargar_calibracion(path, catalog, objetos)
+        self._alertas_config = errores + self._alertas_config
         if aviso:
             self._alertas_config.insert(0, aviso)
         return cal
