@@ -251,7 +251,7 @@ class SessionFSM:
         self.reacciones = reacciones or Reacciones(FiltroReacciones(catalog), banco_por_defecto(),
                                                    guion_por_defecto())
         self.filtro_pistas = FiltroPistas(catalog)
-        self.muletillas = muletillas or Muletillas(['Mmm, déjame pensar.'])
+        self.muletillas = muletillas or Muletillas(['Déjame pensar un momento.'])
         self.guion = GuionInteligente(catalog)
         self._pista2_token = 0
         self._esperando_pista2: Optional[int] = None   # token de la pista 2 pendiente

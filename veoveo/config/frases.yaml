@@ -27,7 +27,7 @@ banco:
     - "Puesto {seat}, tu turno."
     - "A ver, puesto {seat}, ¿qué crees que es?"
   pensando:
-    - "Mmm, a ver..."
+    - "A ver..."
     - "Déjame pensar..."
     - "Interesante..."
   fallo:
@@ -49,7 +49,7 @@ banco:
 # respondió, el robot dice una (una vez por turno), sin cambiar los LEDs de pensando.
 # Se eligen con la misma semilla del banco (evento muletilla).
 muletillas:
-  - "Mmm, déjame pensar."
+  - "Déjame pensar un momento."
   - "A ver, a ver..."
   - "Un momentito..."
   - "Estoy pensando..."
