@@ -1,4 +1,4 @@
-# Intentos inventados con negación para medir el juez (make probar-gemini ARGS="--juez-casos
+# Intentos inventados con negación (y con duda) para medir el juez (make probar-gemini ARGS="--juez-casos
 # scripts/datos/juez_negaciones.yaml"). Frases de prueba, no de estudiantes.
 #
 # objetivo: el objeto escondido en todos los casos.
@@ -29,3 +29,15 @@ casos:
   - {texto: "no me acuerdo, ¿la esponja?", esperado: esponja, local: null}
   - {texto: "no es la taza, es la pelota… no, la taza", esperado: taza, local: taza}
   - {texto: "no es una bola, es un pocillo", esperado: taza, local: taza}
+  # Duda después de una negación o de una afirmación: ambiguo, nunca acierto.
+  - {texto: "creo que es la taza o la jarra", esperado: ambiguo, local: jarra}
+  - {texto: "no es el dado, será la taza o la olla", esperado: ambiguo, local: null}
+  - {texto: "la taza... o no sé, la pelota", esperado: ambiguo, local: null}
+  - {texto: "no es la manzana, puede ser la jarra o la taza", esperado: ambiguo, local: null}
+  - {texto: "es la taza, ¿o era la olla?", esperado: ambiguo, local: olla}
+  - {texto: "ni idea, ¿la taza o la gorra?", esperado: ambiguo, local: null}
+  # Afirmaciones claras que no se deben romper.
+  - {texto: "es la taza", esperado: taza, local: taza}
+  - {texto: "creo que es el pocillo", esperado: taza, local: taza}
+  - {texto: "la pelota", esperado: pelota, local: pelota}
+  - {texto: "el que sirve para tomar café", esperado: taza, local: null}

@@ -169,6 +169,29 @@ def tabla_juez(intentos: list) -> str:
     return ''.join(out)
 
 
+def es_acierto_falso(i: dict) -> bool:
+    """El juez dio el objeto escondido cuando no correspondía: lo peor que puede pasar."""
+    return i.get('obtenido') == i.get('objetivo') and i.get('esperado') != i.get('objetivo')
+
+
+def resumen_casos(intentos: list) -> str:
+    """Una fila por caso con lo obtenido en cada pasada y sus aciertos falsos."""
+    casos = {}
+    for i in intentos:
+        casos.setdefault(i['texto'], []).append(i)
+    falsos = [t for t, xs in casos.items() if any(es_acierto_falso(x) for x in xs)]
+    out = [f'\n## juez: resumen por caso ({len(falsos)} de {len(casos)} con algún acierto falso)\n\n',
+           '| # | Intento | Esperado | Obtenido en cada pasada | Bien | Aciertos falsos |\n',
+           '|---|---|---|---|---|---|\n']
+    for n, (texto, xs) in enumerate(casos.items(), 1):
+        bien = sum(1 for x in xs if x['bien'])
+        falso = sum(1 for x in xs if es_acierto_falso(x))
+        out.append(f"| {n} | {_celda(texto)} | {_celda(xs[0]['esperado'])} | "
+                   f"{_celda(', '.join(str(x['obtenido']) for x in xs))} | {bien}/{len(xs)} | "
+                   f"{falso if falso else '—'} |\n")
+    return ''.join(out)
+
+
 def main(argv=None):
     p = argparse.ArgumentParser(description=__doc__.split('\n\n')[0])
     p.add_argument('--sesion', type=Path, default=CONFIG / 'session.yaml')
@@ -226,7 +249,7 @@ def main(argv=None):
 
     def probar_juez(texto, esperado, objetivo):
         ok, r, ms = llamar('juez', lambda: juez.resolve(texto, objetivo, catalog.terms()))
-        fila = {'texto': texto, 'esperado': esperado, 'ok': ok, 'ms': ms,
+        fila = {'texto': texto, 'esperado': esperado, 'objetivo': objetivo, 'ok': ok, 'ms': ms,
                 'codigos': [i['codigo'] for i in med.intentos if i['codigo'] is not None]}
         if not ok:
             fila.update(obtenido='—', bien=False, reaccion='', filtrada='',
@@ -311,6 +334,8 @@ def main(argv=None):
         for r in res.values():
             if r.notas:
                 f.write(f'\n## {r.nombre}\n\n' + ''.join(f'- {x}\n' for x in r.notas))
+        if juez_intentos and a.juez_casos:
+            f.write(resumen_casos(juez_intentos))
         if juez_intentos:
             f.write(tabla_juez(juez_intentos))
     print(f'\nTabla en {salida.relative_to(RAIZ)}')
