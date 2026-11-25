@@ -96,7 +96,8 @@ test('la vista del tallerista no tiene el objeto ni las pistas', () => {
   assert.deepEqual(v, {
     estado: 'Espera intento', ronda: 'Ronda 1', modo: 'LLM', pista: '1 de 3',
     puesto: '3', intentos: '1 en esta pista · 2 fallos', tiempo: '2:05', pausado: false,
-    registro: null,
+    registro: null, turno: 'Puesto 3', quedan: '2 intentos en esta pista · 7 en la ronda',
+    accion: 'Pide a la persona del puesto 3 que mantenga el botón y diga su intento.',
   });
   assert.ok(!JSON.stringify(v).includes('cuchara'));
   assert.equal(L.vistaTallerista(estado({ practica: true, ronda: 0 })).ronda, 'Práctica');
@@ -181,4 +182,97 @@ test('si el logger no escribe, las dos vistas muestran el aviso con los eventos 
   assert.equal(L.avisoRegistro({ registro: { ok: true, perdidos: 3 } }), null);
   assert.equal(L.avisoRegistro({ registro: null }), null);
   assert.equal(L.vistaTallerista(null).registro, null);
+});
+
+// --- Interfaces claras: tallerista, operador y memoria de eventos ------------------
+
+test('el tallerista jamás ve el objeto ni el texto de las pistas, en ningún estado', () => {
+  const objeto = 'cuchara_de_palo';
+  const secretos = ['cuchara', 'palo', 'Es larga y clara', 'roja'];
+  const pistas = [
+    { k: 1, tipo: 'llm', texto: 'Es larga y clara.', fuente: 'llm', dicha: true },
+    { k: 2, tipo: 'color', texto: 'Es roja.', fuente: 'regla', dicha: false },
+  ];
+  for (const e of Object.keys(L.ESTADOS)) {
+    for (const pausado of [false, true]) {
+      const st = estado({ estado: e, objeto, pistas, pausado,
+        ultimo_juicio: { turn_id: 't6', seat: 1, resultado: 'acierto', metodo: 'exacto',
+          revision: false, texto: 'la cuchara de palo' } });
+      const texto = JSON.stringify(L.vistaTallerista(st)).toLowerCase();
+      for (const s of secretos) {
+        assert.ok(!texto.includes(s.toLowerCase()), `${e}: la vista del tallerista muestra "${s}"`);
+      }
+    }
+  }
+});
+
+test('el tallerista lee de lejos de quién es el turno, qué pista va y cuánto queda', () => {
+  const v = L.vistaTallerista(estado({ k: 2, intentos_en_pista: 2, fallos: 8 }));
+  assert.equal(v.turno, 'Puesto 3');
+  assert.equal(v.pista, '2 de 3');
+  assert.equal(v.quedan, '1 intento en esta pista · 1 en la ronda');
+  assert.equal(L.accionTallerista(estado({ estado: 'coro' })).includes('¿Qué ves?'), true);
+  assert.match(L.accionTallerista(estado({ estado: 'juicio' })), /pensando la respuesta del puesto 3/);
+  assert.match(L.accionTallerista(estado({ pausado: true })), /pausa/i);
+  assert.match(L.accionTallerista(estado({ estado: 'espera_intento', seat: null })), /qué puesto sigue/);
+  assert.equal(L.vistaTallerista(estado({ seat: null })).turno, '—');
+  assert.equal(L.intentosQuedan(estado({ k: 0 })).texto, '—');
+  assert.match(L.accionTallerista(null), /conexión/);
+});
+
+test('la memoria recuerda cómo se decidió cada veredicto y los fallos por puesto', () => {
+  let m = null;
+  m = L.registrarEvento(m, { tipo: 'turno', turn_id: 't1', seat: 4, ronda: 1 });
+  m = L.registrarEvento(m, { tipo: 'veredicto', turn_id: 't1', resultado: 'fallo', metodo: 'exacto',
+    via: 'local', ronda: 1 });
+  m = L.registrarEvento(m, { tipo: 'turno', turn_id: 't2', seat: 4, ronda: 1 });
+  m = L.registrarEvento(m, { tipo: 'veredicto', turn_id: 't2', resultado: 'fallo', metodo: 'similitud',
+    via: 'local', degradado: true, revision: true, ronda: 1 });
+  assert.equal(m.fallidos[4], 2);
+  assert.deepEqual(m.degradadas, [1]);
+  m = L.registrarEvento(m, { tipo: 'veredicto', corrige_turno: 't2', resultado: 'acierto',
+    metodo: 'operador', ronda: 1 });
+  assert.equal(m.fallidos[4], 1);                       // la corrección descuenta el fallo
+  assert.equal(m.veredictos.t2.resultado, 'acierto');
+  assert.equal(m.revision[0].revisado, true);
+});
+
+test('el operador ve la pista actual con su fuente y el juicio con su método', () => {
+  let m = L.registrarEvento(null, { tipo: 'veredicto', turn_id: 't6', resultado: 'fallo',
+    metodo: 'similitud', via: 'local', degradado: true, revision: true, ronda: 1 });
+  m = L.registrarEvento(m, { tipo: 'turno', turn_id: 't6', seat: 1, ronda: 1 });
+  const v = L.vistaOperador(estado({ ultimo_juicio: { turn_id: 't6', seat: 1, resultado: 'fallo',
+    metodo: 'similitud', revision: true, texto: 'la gorra' } }), m, CONECTADO);
+  assert.deepEqual([v.pistaActual.k, v.pistaActual.fuenteTexto], [1, 'LLM']);
+  assert.equal(v.juicio.metodoTexto, 'local (similitud) · degradado: el LLM no respondió');
+  assert.equal(L.metodoJuicio({ metodo: 'llm', via: 'llm' }), 'LLM');
+  assert.equal(L.metodoJuicio({ metodo: 'timeout' }), 'sin intento (30 s)');
+  assert.equal(v.puestos.find((p) => p.seat === 2).sinRegistro, true);
+});
+
+test('alertas del sistema: logger, mock, calibración de ejemplo, temperatura y degradado', () => {
+  let m = L.registrarEvento(null, { tipo: 'preflight', provider: 'mock', ronda: null });
+  m = L.registrarEvento(m, { tipo: 'alerta', ronda: 0,
+    mensaje: 'No hay calibración del salón: se usa el calibration.yaml de ejemplo del repo.' });
+  m = L.registrarEvento(m, { tipo: 'temperatura', max_c: 71, umbral_c: 68, articulacion: 'LKneePitch', ronda: 1 });
+  m = L.registrarEvento(m, { tipo: 'pista_generada', degradado: true, ronda: 1 });
+  const st = estado({ registro: { ok: false, error: 'disco lleno', perdidos: 2 } });
+  const claves = L.alertasSistema(st, m, CONECTADO).map((a) => a.clave);
+  assert.deepEqual(claves, ['logger', 'mock', 'calibracion', 'temperatura', 'degradado']);
+  assert.match(L.alertasSistema(st, m, CONECTADO)[3].texto, /71 °C en LKneePitch/);
+  assert.deepEqual(L.alertasSistema(estado({ ronda: 2 }), L.registrarEvento(null,
+    { tipo: 'preflight', provider: 'genai' }), CONECTADO), []);
+  assert.deepEqual(L.alertasSistema(estado(), null, { conectado: true, loggerVivo: false })
+    .map((a) => a.clave), ['logger']);
+  const frio = L.registrarEvento(null, { tipo: 'temperatura', max_c: 50, umbral_c: 68 });
+  assert.equal(frio.temperatura.alta, false);
+});
+
+test('latencia de mute a voz del último intento, marcada si pasa de 3 s', () => {
+  assert.deepEqual(L.latenciaTexto(null), { texto: '—', alta: false });
+  const m = L.registrarEvento(null, { tipo: 'latencia', turn_id: 't1', ms_mute_a_voz: 1240,
+    ms_mute_a_respuesta: 1800 });
+  assert.deepEqual(L.latenciaTexto(m), { texto: '1,2 s', alta: false });
+  const lenta = L.registrarEvento(m, { tipo: 'latencia', ms_mute_a_voz: 3400 });
+  assert.deepEqual(L.latenciaTexto(lenta), { texto: '3,4 s', alta: true });
 });

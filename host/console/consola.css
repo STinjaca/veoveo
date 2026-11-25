@@ -2,15 +2,18 @@
   --fondo: #f6f5f2;
   --tarjeta: #ffffff;
   --texto: #1d1d1b;
-  --suave: #5f5e5a;
-  --borde: #d9d7d0;
+  --suave: #4a4945;
+  --borde: #b9b6ad;
   --primario: #1f5fbf;
   --primario-texto: #ffffff;
   --peligro: #b3261e;
   --ok: #1e7a3c;
   --mal: #b3261e;
-  --aviso: #8a5a00;
-  --aviso-fondo: #fff3d6;
+  --aviso: #6b4500;
+  --aviso-fondo: #ffe9b0;
+  --mal-fondo: #fde3e0;
+  --ok-fondo: #dff3e5;
+  --turno: #0b5cad;
   color-scheme: light;
 }
 
@@ -28,6 +31,9 @@
     --mal: #ff8a80;
     --aviso: #ffd27a;
     --aviso-fondo: #3a2e12;
+    --mal-fondo: #3d1714;
+    --ok-fondo: #12301c;
+    --turno: #7fb6ff;
     color-scheme: dark;
   }
 }
@@ -95,8 +101,6 @@ main { padding: 16px; max-width: 1200px; margin: 0 auto; }
 .estado dd { margin: 0; font-size: 1.15rem; font-weight: 600; }
 .estado dd.grande { font-size: 2.5rem; line-height: 1.1; }
 
-#vista-tallerista .estado dd { font-size: 1.5rem; }
-#vista-tallerista .estado dd.grande { font-size: 4rem; }
 
 .botones { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
 
@@ -157,5 +161,70 @@ button:disabled { opacity: 0.4; cursor: not-allowed; }
 .puestos button { min-height: 44px; padding: 4px; }
 .puestos button[data-sin-registro="true"] { text-decoration: line-through; color: var(--suave); }
 .puestos button[data-actual="true"] { outline: 3px solid var(--primario); }
+
+/* ---------------------------------------------------------------- tallerista
+   Para leer a distancia: una frase de qué hacer y tres números grandes. */
+.accion {
+  margin: 0 0 16px;
+  padding: 18px 20px;
+  border-radius: 12px;
+  background: var(--tarjeta);
+  border: 3px solid var(--borde);
+  font-size: clamp(1.5rem, 4.2vw, 2.6rem);
+  font-weight: 700;
+  line-height: 1.25;
+}
+#vista-tallerista[data-estado="espera_intento"] .accion { border-color: var(--turno); color: var(--turno); }
+#vista-tallerista[data-estado="juicio"] .accion { border-color: var(--suave); }
+#vista-tallerista[data-estado="revelar"] .accion { border-color: var(--ok); color: var(--ok); }
+.accion.chica { font-size: 1.05rem; padding: 10px 12px; border-width: 2px; margin-bottom: 10px; }
+
+.grandes {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: 12px;
+  margin-bottom: 16px;
+}
+.bloque {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 14px 18px;
+  border-radius: 12px;
+  background: var(--tarjeta);
+  border: 2px solid var(--borde);
+}
+.bloque.ancho { grid-column: span 1; }
+.rotulo { color: var(--suave); font-size: clamp(1rem, 2.4vw, 1.3rem); font-weight: 600; text-transform: uppercase; letter-spacing: 0.04em; }
+.valor { font-size: clamp(2.4rem, 6vw, 5rem); font-weight: 800; line-height: 1.05; white-space: nowrap; }
+.valor.medio { white-space: normal; }
+.valor.medio { font-size: clamp(1.4rem, 4vw, 2.2rem); line-height: 1.2; }
+
+.estado.chico dd { font-size: 1.1rem; }
+#vista-tallerista button { min-height: 64px; font-size: 1.15rem; flex: 1 1 160px; font-weight: 600; }
+
+/* ---------------------------------------------------------------- operador */
+.sistema { margin-bottom: 16px; }
+.chips { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 8px; }
+.chip {
+  padding: 8px 12px;
+  border-radius: 8px;
+  font-weight: 700;
+  border: 2px solid currentColor;
+}
+.chip.mal { color: var(--mal); background: var(--mal-fondo); }
+.chip.aviso { color: var(--aviso); background: var(--aviso-fondo); }
+.chip.ok { color: var(--ok); background: var(--ok-fondo); }
+
+.destacado { font-size: 1.1rem; font-weight: 600; margin: 4px 0 8px; }
+#o-juicio[data-revision="true"] { color: var(--aviso); }
+#o-latencia[data-alta="true"] { color: var(--mal); }
+.puestos .fallidos { font-size: 0.75rem; color: var(--mal); font-weight: 700; }
+
+@media (max-width: 600px) {
+  main { padding: 12px; }
+  .grandes { grid-template-columns: 1fr 1fr; }
+  .bloque.ancho { grid-column: 1 / -1; }
+}
 
 [hidden] { display: none !important; }

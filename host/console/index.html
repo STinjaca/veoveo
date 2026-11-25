@@ -26,18 +26,21 @@
       </div>
     </section>
 
-    <!-- Tallerista: estado de la ronda y sus cuatro botones. Nunca ve el objeto. -->
+    <!-- Tallerista: para leer de lejos en el salón. Nunca ve el objeto ni las pistas. -->
     <section id="vista-tallerista" class="vista" hidden>
       <div id="t-pausa" class="aviso" hidden>En pausa</div>
       <div id="t-registro" class="aviso registro" data-aviso="registro" hidden></div>
-      <dl class="estado">
+      <p class="accion" data-campo="accion" aria-live="polite">—</p>
+      <div class="grandes">
+        <div class="bloque"><span class="rotulo">Turno</span><span class="valor" data-campo="turno">—</span></div>
+        <div class="bloque"><span class="rotulo">Pista</span><span class="valor" data-campo="pista">—</span></div>
+        <div class="bloque ancho"><span class="rotulo">Quedan</span><span class="valor medio" data-campo="quedan">—</span></div>
+      </div>
+      <dl class="estado chico">
         <div><dt>Estado</dt><dd data-campo="estado">—</dd></div>
         <div><dt>Ronda</dt><dd data-campo="ronda">—</dd></div>
-        <div><dt>Modo</dt><dd data-campo="modo">—</dd></div>
-        <div><dt>Pista</dt><dd data-campo="pista">—</dd></div>
-        <div><dt>Puesto</dt><dd data-campo="puesto" class="grande">—</dd></div>
-        <div><dt>Intentos</dt><dd data-campo="intentos">—</dd></div>
         <div><dt>Tiempo</dt><dd data-campo="tiempo">—</dd></div>
+        <div><dt>Modo</dt><dd data-campo="modo">—</dd></div>
       </dl>
       <div class="botones">
         <button data-cmd="pause">Pausar</button>
@@ -52,9 +55,14 @@
     <section id="vista-operador" class="vista" hidden>
       <div id="o-pausa" class="aviso" hidden>En pausa</div>
       <div id="o-registro" class="aviso registro" data-aviso="registro" hidden></div>
+      <div class="tarjeta sistema">
+        <h2>Sistema</h2>
+        <ul id="o-sistema" class="chips" aria-live="polite"></ul>
+      </div>
       <div class="columnas">
         <div class="tarjeta">
           <h2>Ronda</h2>
+          <p class="accion chica" data-campo="accion">—</p>
           <dl class="estado">
             <div><dt>Estado</dt><dd data-campo="estado">—</dd></div>
             <div><dt>Ronda</dt><dd data-campo="ronda">—</dd></div>
@@ -62,8 +70,10 @@
             <div><dt>Objeto</dt><dd data-campo="objeto" id="o-objeto">—</dd></div>
             <div><dt>Pista</dt><dd data-campo="pista">—</dd></div>
             <div><dt>Puesto</dt><dd data-campo="puesto">—</dd></div>
+            <div><dt>Turno</dt><dd data-campo="turnoId">—</dd></div>
             <div><dt>Intentos</dt><dd data-campo="intentos">—</dd></div>
             <div><dt>Tiempo</dt><dd data-campo="tiempo">—</dd></div>
+            <div><dt>Mute → voz</dt><dd id="o-latencia" data-alta="false">—</dd></div>
           </dl>
           <div class="botones">
             <button data-cmd="start" class="primario">Iniciar sesión</button>
@@ -78,13 +88,15 @@
 
         <div class="tarjeta">
           <h2>Pistas</h2>
+          <p id="o-pista-actual" class="destacado">Sin pista todavía.</p>
           <ol id="o-pistas" class="lista"></ol>
           <p class="nota">Solo se vetan las pistas del LLM. La pista 2 vetada se reemplaza por la regla del guion; las demás, por la ficha.</p>
         </div>
 
         <div class="tarjeta">
           <h2>Último intento</h2>
-          <p id="o-juicio">Sin intentos en esta ronda.</p>
+          <p id="o-juicio" class="destacado">Sin intentos en esta ronda.</p>
+          <p id="o-juicio-metodo" class="nota"></p>
           <label for="o-transcripcion">Transcripción</label>
           <div class="fila">
             <input id="o-transcripcion" type="text" autocomplete="off" placeholder="Corregir lo que dijo el puesto">
@@ -110,12 +122,12 @@
 
         <div class="tarjeta">
           <h2>Puestos</h2>
-          <p class="nota">Toca un puesto para marcarlo sin registro. No se puede deshacer.</p>
+          <p class="nota">El número chico son los intentos fallidos del puesto. Tachado: sin registro. Toca un puesto para marcarlo sin registro; no se puede deshacer.</p>
           <div id="o-puestos" class="puestos"></div>
         </div>
 
         <div class="tarjeta ancha">
-          <h2>Alertas</h2>
+          <h2>Alertas de la sesión</h2>
           <ul id="o-alertas" class="lista"></ul>
         </div>
       </div>

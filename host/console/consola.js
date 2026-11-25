@@ -83,15 +83,20 @@
   function render() {
     indicador('conexion', ctx.conectado,
       ctx.conectado ? 'rosbridge: conectado' : `rosbridge: desconectado (${opts.ws})`);
-    const v = opts.vista === 'operador' ? L.vistaOperador(estado) : L.vistaTallerista(estado);
+    const v = opts.vista === 'operador' ? L.vistaOperador(estado, memoria, ctx)
+      : L.vistaTallerista(estado);
     let textoLogger = ctx.loggerVivo ? 'logger: vivo' : 'logger: no responde';
     if (v.registro) {
       textoLogger = 'logger: NO escribe';
     }
     indicador('logger', ctx.loggerVivo && !v.registro, textoLogger);
-    ['estado', 'ronda', 'modo', 'pista', 'puesto', 'intentos', 'tiempo'].forEach((c) => {
-      poner(c, v[c]);
+    ['estado', 'ronda', 'modo', 'pista', 'puesto', 'intentos', 'tiempo', 'accion', 'turno', 'quedan',
+      'turnoId'].forEach((c) => {
+      if (v[c] !== undefined) {
+        poner(c, v[c]);
+      }
     });
+    raiz.dataset.estado = estado ? estado.estado : 'sin_estado';
     raiz.querySelector('.aviso').hidden = !v.pausado;
     const avisoReg = raiz.querySelector('[data-aviso="registro"]');
     avisoReg.textContent = v.registro || '';
@@ -111,7 +116,13 @@
       }
       const confirmar = ok && armadoVigente(b);
       b.classList.toggle('confirmar', confirmar);
-      b.textContent = confirmar ? '¿Seguro? Toca otra vez' : b.dataset.texto;
+      if (confirmar) {
+        b.textContent = '¿Seguro? Toca otra vez';
+        b.dataset.confirmando = 'true';
+      } else if (b.dataset.confirmando) {   // solo se reescribe al salir de la confirmación
+        b.textContent = b.dataset.texto;
+        delete b.dataset.confirmando;
+      }
     });
     const hm = L.habilitadosMic(estado, ctx);
     raiz.querySelectorAll('button[data-mic]').forEach((b) => { b.disabled = !hm[b.dataset.mic]; });
@@ -121,10 +132,30 @@
   function renderOperador(v) {
     poner('objeto', v.objeto);
 
+    const sistema = document.getElementById('o-sistema');
+    const avisos = v.alertasSistema.length ? v.alertasSistema
+      : [{ clave: 'ok', nivel: 'ok', texto: 'Todo en orden: logger, provider, calibración y temperatura.' }];
+    sistema.replaceChildren(...avisos.map((a) => {
+      const item = document.createElement('li');
+      item.className = `chip ${a.nivel}`;
+      item.dataset.clave = a.clave;
+      item.textContent = a.texto;
+      return item;
+    }));
+
+    const lat = document.getElementById('o-latencia');
+    lat.textContent = v.latencia.texto + (v.latencia.alta ? ' (más de 3 s)' : '');
+    lat.dataset.alta = String(v.latencia.alta);
+
+    const actual = document.getElementById('o-pista-actual');
+    actual.textContent = v.pistaActual
+      ? `Ahora: pista ${v.pistaActual.k} (${v.pistaActual.fuenteTexto}): ${v.pistaActual.texto}`
+      : 'Sin pista dicha todavía en esta ronda.';
+
     const pistas = document.getElementById('o-pistas');
     pistas.replaceChildren(...v.pistas.map((p) => {
       const item = li(`Pista ${p.k}: ${p.texto}`,
-        `(${p.fuente}${p.dicha ? ', dicha' : ', por decir'})`);
+        `(${p.fuenteTexto}${p.dicha ? ', dicha' : ', por decir'})`);
       if (p.vetable) {
         item.appendChild(boton('Vetar', 'veto_clue', { k: String(p.k) }));
       }
@@ -134,12 +165,17 @@
     const j = v.juicio;
     const juicio = document.getElementById('o-juicio');
     const input = document.getElementById('o-transcripcion');
+    const metodo = document.getElementById('o-juicio-metodo');
     if (!j) {
       juicio.textContent = 'Sin intentos en esta ronda.';
+      juicio.dataset.revision = 'false';
+      metodo.textContent = '';
     } else {
       const texto = j.texto === null ? '(puesto sin registro)' : `“${j.texto}”`;
-      juicio.textContent = `Puesto ${j.seat}: ${texto} → ${j.resultado} (${j.metodo})`
-        + (j.revision ? ' · para revisión' : '');
+      juicio.textContent = `Puesto ${j.seat}: ${texto} → ${j.resultado}`
+        + (j.revision ? ' · QUEDA EN REVISIÓN' : '');
+      juicio.dataset.revision = String(Boolean(j.revision));
+      metodo.textContent = `Cómo se decidió: ${j.metodoTexto}`;
     }
     const turno = j ? j.turn_id : null;
     if (turno !== ultimoTurnoJuicio) {          // nuevo intento: se precarga su texto
@@ -158,7 +194,15 @@
       const b = boton(String(p.seat), 'no_record', {
         seat: String(p.seat), sinRegistro: String(p.sinRegistro), actual: String(p.actual),
       });
-      b.title = p.sinRegistro ? 'Sin registro' : 'Marcar sin registro';
+      if (p.fallidos) {
+        const n = document.createElement('span');
+        n.className = 'fallidos';
+        n.textContent = ` ${p.fallidos}✗`;
+        b.appendChild(n);
+      }
+      b.title = `${p.sinRegistro ? 'Sin registro' : 'Marcar sin registro'} · ${p.fallidos} intentos fallidos`;
+      b.setAttribute('aria-label', `Puesto ${p.seat}${p.sinRegistro ? ', sin registro' : ''}, `
+        + `${p.fallidos} intentos fallidos`);
       return b;
     }));
 

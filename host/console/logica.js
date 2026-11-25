@@ -141,74 +141,267 @@
   }
 
   // [lp:vistas]
-  /** Lo que ve el tallerista. Nunca incluye el objeto elegido ni las pistas por decir. */
+  const INTENTOS_POR_PISTA = 3;
+  const FALLOS_POR_RONDA = 9;
+  const FUENTES = { ficha: 'ficha', regla: 'regla del guion', llm: 'LLM' };
+
+  /** Qué tiene que hacer el tallerista ahora, en una frase para leer de lejos. */
+  function accionTallerista(st) {
+    if (!st) {
+      return 'Esperando la conexión con el juego.';
+    }
+    if (st.pausado) {
+      return 'Juego en pausa. Toca Reanudar para seguir.';
+    }
+    const puesto = st.seat === null || st.seat === undefined ? null : st.seat;
+    switch (st.estado) {
+      case 'inicio':
+        return 'Espera a que el operador inicie la sesión.';
+      case 'barrido':
+      case 'eleccion':
+        return 'El robot está mirando el salón para elegir un objeto. Que nadie se pare frente a él.';
+      case 'coro':
+        return 'Guía el coro: la clase responde «¿Qué ves?» y después «¿Qué cosita es?».';
+      case 'pista':
+        return 'Que la clase escuche la pista del robot.';
+      case 'espera_intento':
+        return puesto === null ? 'Espera a que el robot diga qué puesto sigue.'
+          : `Pide a la persona del puesto ${puesto} que mantenga el botón y diga su intento.`;
+      case 'juicio':
+        return puesto === null ? 'El robot está pensando la respuesta.'
+          : `El robot está pensando la respuesta del puesto ${puesto}.`;
+      case 'revelar':
+        return 'El robot revela el objeto. Celebren o vean cuál era.';
+      case 'retiro':
+        return 'Retiren el objeto de su lugar. El operador confirma cuando esté listo.';
+      case 'fin_sesion':
+        return 'Sesión terminada. ¡Gracias!';
+      default:
+        return ESTADOS[st.estado] || '—';
+    }
+  }
+
+  /** Cuántos intentos quedan: en la pista actual y en la ronda (9 fallos la terminan). */
+  function intentosQuedan(st) {
+    if (!st || !st.k) {
+      return { pista: null, ronda: null, texto: '—' };
+    }
+    const pista = Math.max(0, INTENTOS_POR_PISTA - (st.intentos_en_pista || 0));
+    const ronda = Math.max(0, FALLOS_POR_RONDA - (st.fallos || 0));
+    const plural = (n) => (n === 1 ? 'intento' : 'intentos');
+    return { pista, ronda, texto: `${pista} ${plural(pista)} en esta pista · ${ronda} en la ronda` };
+  }
+
+  /** Lo que ve el tallerista. Nunca incluye el objeto elegido ni el texto de las pistas:
+   *  solo campos derivados del turno, la pista k y los contadores. */
   function vistaTallerista(st) {
     if (!st) {
       return { estado: 'Sin estado', ronda: '—', modo: '—', pista: '—', puesto: '—',
-        intentos: '—', tiempo: '—', pausado: false, registro: null };
+        intentos: '—', tiempo: '—', pausado: false, registro: null,
+        accion: accionTallerista(null), turno: '—', quedan: '—' };
     }
     let ronda = '—';
     if (st.ronda !== null && st.ronda !== undefined) {
       ronda = st.practica ? 'Práctica' : `Ronda ${st.ronda}`;
     }
+    const puesto = st.seat === null || st.seat === undefined ? '—' : String(st.seat);
     return {
       estado: ESTADOS[st.estado] || st.estado,
       ronda,
       modo: MODOS[st.modo] || st.modo || '—',
       pista: st.k ? `${st.k} de 3` : '—',
-      puesto: st.seat === null || st.seat === undefined ? '—' : String(st.seat),
+      puesto,
       intentos: `${st.intentos_en_pista || 0} en esta pista · ${st.fallos || 0} fallos`,
       tiempo: mmss(st.tiempo_restante_s),
       pausado: Boolean(st.pausado),
       registro: avisoRegistro(st),
+      accion: accionTallerista(st),
+      turno: puesto === '—' ? '—' : `Puesto ${puesto}`,
+      quedan: intentosQuedan(st).texto,
     };
   }
 
-  /** Lo que ve el operador: lo del tallerista más objeto, pistas, juicio y puestos. */
-  function vistaOperador(st) {
+  /** Cómo se decidió un veredicto, en palabras: local, LLM o respaldo degradado. */
+  function metodoJuicio(j) {
+    if (!j) {
+      return '—';
+    }
+    const partes = [];
+    if (j.metodo === 'comando') {
+      partes.push('comando');
+    } else if (j.metodo === 'timeout') {
+      partes.push('sin intento (30 s)');
+    } else if (j.metodo === 'operador') {
+      partes.push('corregido por el operador');
+    } else if (j.via === 'llm' || j.metodo === 'llm') {
+      partes.push('LLM');
+    } else {
+      partes.push(`local (${j.metodo})`);
+    }
+    if (j.degradado) {
+      partes.push('degradado: el LLM no respondió');
+    }
+    return partes.join(' · ');
+  }
+
+  /** Avisos del sistema que el operador debe ver siempre arriba. {clave, nivel, texto} */
+  function alertasSistema(st, memoria, ctx) {
+    const m = memoria || {};
+    const out = [];
+    if (ctx && ctx.conectado === false) {
+      out.push({ clave: 'rosbridge', nivel: 'mal', texto: 'Sin conexión con el juego (rosbridge).' });
+    }
+    if ((ctx && ctx.conectado && ctx.loggerVivo === false) || (st && st.registro && st.registro.ok === false)) {
+      out.push({ clave: 'logger', nivel: 'mal',
+        texto: st && st.registro && st.registro.ok === false
+          ? `Logger caído: el registro no se guarda (${st.registro.error || 'error'}).`
+          : 'Logger caído: el event_logger no responde.' });
+    }
+    if (m.provider === 'mock') {
+      out.push({ clave: 'mock', nivel: 'mal', texto: 'Provider mock: no hay LLM real en esta sesión.' });
+    }
+    if (m.calibracion) {
+      out.push({ clave: 'calibracion', nivel: 'aviso', texto: m.calibracion });
+    }
+    if (m.temperatura && m.temperatura.alta) {
+      const t = m.temperatura;
+      out.push({ clave: 'temperatura', nivel: 'mal',
+        texto: `Temperatura alta: ${Math.round(t.max_c)} °C en ${t.articulacion || 'las piernas'} (umbral ${Math.round(t.umbral_c)} °C).` });
+    }
+    if (st && st.ronda !== null && st.ronda !== undefined && (m.degradadas || []).includes(st.ronda)) {
+      out.push({ clave: 'degradado', nivel: 'aviso',
+        texto: 'Modo degradado en esta ronda: se usa el respaldo sin LLM.' });
+    }
+    return out;
+  }
+
+  /** Latencia de mute a voz del último intento, con aviso sobre 3 s (RNF1). */
+  function latenciaTexto(memoria) {
+    const l = memoria && memoria.latencia;
+    if (!l || l.ms_mute_a_voz === null || l.ms_mute_a_voz === undefined) {
+      return { texto: '—', alta: false };
+    }
+    const s = (l.ms_mute_a_voz / 1000).toFixed(1).replace('.', ',');
+    return { texto: `${s} s`, alta: l.ms_mute_a_voz > 3000 };
+  }
+
+  /** Lo que ve el operador: lo del tallerista más objeto, pistas, juicio, puestos,
+   *  latencia y avisos del sistema. `memoria` sale de registrarEvento. */
+  function vistaOperador(st, memoria, ctx) {
     const v = vistaTallerista(st);
+    const m = memoria || {};
+    const comun = { alertasSistema: alertasSistema(st, m, ctx), latencia: latenciaTexto(m) };
     if (!st) {
-      return Object.assign(v, { objeto: '—', pistas: [], juicio: null, puestos: [] });
+      return Object.assign(v, comun, { objeto: '—', pistas: [], juicio: null, puestos: [],
+        pistaActual: null, turnoId: '—' });
     }
     const sinReg = new Set(st.sin_registro || []);
+    const fallidos = m.fallidos || {};
     const puestos = [];
     for (let s = 1; s <= (st.n_puestos || 0); s += 1) {
-      puestos.push({ seat: s, sinRegistro: sinReg.has(s), actual: s === st.seat });
+      puestos.push({ seat: s, sinRegistro: sinReg.has(s), actual: s === st.seat,
+        fallidos: fallidos[s] || 0 });
     }
-    return Object.assign(v, {
+    const pistas = (st.pistas || []).map((p) => Object.assign({}, p, {
+      vetable: p.fuente === 'llm', fuenteTexto: FUENTES[p.fuente] || p.fuente,
+    }));
+    const actual = pistas.find((p) => p.k === st.k) || null;
+    let juicio = st.ultimo_juicio || null;
+    if (juicio) {
+      const ev = (m.veredictos || {})[juicio.turn_id] || {};
+      juicio = Object.assign({}, juicio, { via: ev.via, degradado: Boolean(ev.degradado) });
+      juicio.metodoTexto = metodoJuicio(juicio);
+    }
+    return Object.assign(v, comun, {
       objeto: st.objeto ? st.objeto.replace(/_/g, ' ') : '—',
-      pistas: (st.pistas || []).map((p) => Object.assign({}, p, {
-        vetable: p.fuente === 'llm',
-      })),
-      juicio: st.ultimo_juicio || null,
+      pistas,
+      pistaActual: actual,
+      juicio,
       puestos,
+      turnoId: st.turn_id || '—',
     });
   }
   // [/lp]
 
   // [lp:memoria]
   const MAX_ALERTAS = 50;
+  const MAX_VEREDICTOS = 50;
 
-  /** Recuerda de /veoveo/events lo que el operador necesita: alertas y veredictos
-   *  para revisión. Devuelve una memoria nueva; no modifica la anterior. */
+  /** Recuerda de /veoveo/events lo que el operador necesita: alertas, veredictos para
+   *  revisión, cómo se decidió cada veredicto, fallos por puesto, la última latencia,
+   *  el provider, la calibración, la temperatura y las rondas degradadas. Devuelve una
+   *  memoria nueva; no modifica la anterior. */
   function registrarEvento(memoria, ev) {
+    const a = memoria || {};
     const m = {
-      alertas: (memoria && memoria.alertas) || [],
-      revision: (memoria && memoria.revision) || [],
-      loggerEventos: ((memoria && memoria.loggerEventos) || 0) + 1,
+      alertas: a.alertas || [],
+      revision: a.revision || [],
+      loggerEventos: (a.loggerEventos || 0) + 1,
+      turnos: a.turnos || {},
+      veredictos: a.veredictos || {},
+      fallidos: a.fallidos || {},
+      latencia: a.latencia || null,
+      provider: a.provider || null,
+      calibracion: a.calibracion || null,
+      temperatura: a.temperatura || null,
+      degradadas: a.degradadas || [],
     };
     if (!ev || typeof ev !== 'object') {
       return m;
     }
+    if (ev.degradado === true && ev.ronda !== null && ev.ronda !== undefined
+        && !m.degradadas.includes(ev.ronda)) {
+      m.degradadas = m.degradadas.concat([ev.ronda]);
+    }
+    const sumar = (seat, d) => {
+      if (seat !== undefined && seat !== null) {
+        m.fallidos = Object.assign({}, m.fallidos, { [seat]: Math.max(0, (m.fallidos[seat] || 0) + d) });
+      }
+    };
     if (ev.tipo === 'alerta') {
       m.alertas = [{ ts: ev.ts, ronda: ev.ronda, mensaje: ev.mensaje }]
         .concat(m.alertas).slice(0, MAX_ALERTAS);
+      if (/calibra/i.test(ev.mensaje || '')) {
+        m.calibracion = /ejemplo/i.test(ev.mensaje)
+          ? 'Calibración de ejemplo: look_at y point_at usan poses de prueba.'
+          : 'Calibración incompleta: revisa las alertas.';
+      }
+    } else if (ev.tipo === 'turno') {
+      m.turnos = Object.assign({}, m.turnos, { [ev.turn_id]: ev.seat });
+    } else if (ev.tipo === 'preflight') {
+      m.provider = ev.provider || null;
+    } else if (ev.tipo === 'temperatura' && ev.max_c !== null && ev.max_c !== undefined) {
+      m.temperatura = { max_c: ev.max_c, umbral_c: ev.umbral_c, articulacion: ev.articulacion,
+        alta: ev.umbral_c !== undefined && ev.max_c >= ev.umbral_c };
+    } else if (ev.tipo === 'latencia') {
+      m.latencia = { turn_id: ev.turn_id, ms_mute_a_voz: ev.ms_mute_a_voz,
+        ms_mute_a_respuesta: ev.ms_mute_a_respuesta };
     } else if (ev.tipo === 'veredicto' && ev.corrige_turno) {
+      const antes = m.veredictos[ev.corrige_turno];
+      const seat = m.turnos[ev.corrige_turno];
+      if (antes) {
+        sumar(seat, (ev.resultado === 'fallo' ? 1 : 0) - (antes.resultado === 'fallo' ? 1 : 0));
+        m.veredictos = Object.assign({}, m.veredictos, {
+          [ev.corrige_turno]: Object.assign({}, antes, { resultado: ev.resultado }) });
+      }
       m.revision = m.revision.map((r) => (r.turn_id === ev.corrige_turno
         ? Object.assign({}, r, { revisado: true, resultado: ev.resultado }) : r));
-    } else if (ev.tipo === 'veredicto' && ev.revision) {
-      m.revision = [{ ts: ev.ts, ronda: ev.ronda, turn_id: ev.turn_id,
-        resultado: ev.resultado, metodo: ev.metodo, revisado: false }].concat(m.revision);
+    } else if (ev.tipo === 'veredicto') {
+      const previo = m.veredictos[ev.turn_id];
+      const nuevo = { resultado: ev.resultado, metodo: ev.metodo, via: ev.via,
+        degradado: Boolean(ev.degradado), revision: Boolean(ev.revision) };
+      const ids = Object.keys(m.veredictos).filter((k) => k !== ev.turn_id).slice(-(MAX_VEREDICTOS - 1));
+      const recortados = {};
+      ids.forEach((k) => { recortados[k] = m.veredictos[k]; });
+      recortados[ev.turn_id] = nuevo;
+      m.veredictos = recortados;
+      if (!previo) {
+        sumar(m.turnos[ev.turn_id], ev.resultado === 'fallo' ? 1 : 0);
+      }
+      if (ev.revision) {
+        m.revision = [{ ts: ev.ts, ronda: ev.ronda, turn_id: ev.turn_id,
+          resultado: ev.resultado, metodo: ev.metodo, revisado: false }].concat(m.revision);
+      }
     }
     return m;
   }
@@ -218,5 +411,6 @@
     ESTADOS, COMANDOS, CON_CONFIRMACION, RESULTADOS,
     comando, opciones, loggerVivo, habilitados, micManual, habilitadosMic, mmss,
     vistaTallerista, vistaOperador, registrarEvento, avisoRegistro,
+    accionTallerista, intentosQuedan, metodoJuicio, alertasSistema, latenciaTexto,
   };
 }));
