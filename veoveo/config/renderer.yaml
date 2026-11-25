@@ -25,11 +25,13 @@ cabeza:
 
 # point_at {x, y, z, effector}: servicio /nao/point_at (naoqi_perception). El brazo
 # sale del lado del objeto (LArm si y > 0, RArm si no). Por verificar en Orion el
-# marco de referencia y si pointAt bloquea (checklist, punto 3).
+# marco de referencia (checklist, punto 3). Verificado en Orion (2026-11-25): pointAt no espera
+# a que termine el gesto (vuelve en ~0,8 s); con sostener_s 1.0 el brazo subía y bajaba al instante.
 point_at:
   velocidad: 0.3           # fracción de la velocidad máxima (0.05–0.8)
-  sostener_s: 1.0          # cuánto se sostiene el gesto
+  sostener_s: 2.5          # cuánto se sostiene el gesto (2,5 s se vio bien en Orion)
   bajar_brazo: true        # al terminar, go_to_posture(Stand) forzado para bajar el brazo
+  abrir_mano: true         # abre la mano que señala (set_open_close_hand) y la cierra antes de bajar
 
 # breathing {enabled}: servicio /nao/toggle_breathing (naoqi_manipulation). Solo
 # se enciende con el robot en Stand.
