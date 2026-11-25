@@ -18,7 +18,12 @@ un dibujo sin personas), pista 2 y juez (solo texto). Para cada una reporta:
 
 Cada llamada usa el plazo juez.llm_timeout_s (o --timeout), con los mismos reintentos
 que el juego. Imprime la primera respuesta de cada interfaz y deja la tabla en
-logs/gemini/ (ignorado por git). Nunca imprime la key.
+logs/gemini/ (ignorado por git), con la respuesta cruda de cada intento del juez.
+Nunca imprime la key.
+
+Solo el juez, con un conjunto de casos y su resultado esperado:
+
+    make probar-gemini ARGS="--juez-casos scripts/datos/juez_negaciones.yaml --pausa 4"
 """
 
 import argparse
@@ -29,6 +34,8 @@ import statistics
 import sys
 import time
 from pathlib import Path
+
+import yaml
 
 RAIZ = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(RAIZ / 'veoveo'))
@@ -144,6 +151,24 @@ COLUMNAS = ['Interfaz', 'Modelo', 'Razonamiento', 'Ok', '429', '503', '504', 'Ti
             'Mediana (ms)', 'p95 (ms)', 'Intento ok (ms)', 'Bien']
 
 
+def _celda(x) -> str:
+    return str(x if x is not None else 'null').replace('|', '\\|').replace('\n', ' ')
+
+
+def tabla_juez(intentos: list) -> str:
+    """Cada intento del juez con lo esperado, lo obtenido y la respuesta cruda."""
+    bien = sum(1 for i in intentos if i['bien'])
+    out = [f'\n## juez: cada intento ({bien}/{len(intentos)} como se esperaba)\n\n',
+           '| # | Intento | Esperado | Obtenido | Bien | ms | Códigos | Reacción filtrada | Respuesta cruda o error |\n',
+           '|---|---|---|---|---|---|---|---|---|\n']
+    for n, i in enumerate(intentos, 1):
+        ms = '—' if i['ms'] is None else f"{i['ms']:.0f}"
+        out.append(f"| {n} | {_celda(i['texto'])} | {_celda(i['esperado'])} | {_celda(i['obtenido'])} "
+                   f"| {'sí' if i['bien'] else 'no'} | {ms} | {_celda(','.join(map(str, i['codigos'])) or '—')} "
+                   f"| {_celda(i['filtrada'] or '—')} | {_celda(i['crudo'])} |\n")
+    return ''.join(out)
+
+
 def main(argv=None):
     p = argparse.ArgumentParser(description=__doc__.split('\n\n')[0])
     p.add_argument('--sesion', type=Path, default=CONFIG / 'session.yaml')
@@ -156,6 +181,8 @@ def main(argv=None):
     p.add_argument('--pausa', type=float, default=0.0,
                    help='segundos entre llamadas, para no pasar la cuota por minuto de AI Studio')
     p.add_argument('--salida', type=Path)
+    p.add_argument('--juez-casos', type=Path,
+                   help='YAML {objetivo, casos: [{texto, esperado}]}: mide solo el juez con esos casos')
     a = p.parse_args(argv)
 
     sesion = copy.deepcopy(load_session(a.sesion))
@@ -193,8 +220,39 @@ def main(argv=None):
             res[nombre].registrar(list(med.intentos), False, nota=str(e))
             return False, None, None
 
+    juez_intentos = []      # cada intento del juez, con su respuesta cruda
+
+    def probar_juez(texto, esperado, objetivo):
+        ok, r, ms = llamar('juez', lambda: juez.resolve(texto, objetivo, catalog.terms()))
+        fila = {'texto': texto, 'esperado': esperado, 'ok': ok, 'ms': ms,
+                'codigos': [i['codigo'] for i in med.intentos if i['codigo'] is not None]}
+        if not ok:
+            fila.update(obtenido='—', bien=False, reaccion='', filtrada='',
+                        crudo=res['juez'].notas[-1] if res['juez'].notas else 'error')
+            juez_intentos.append(fila)
+            return
+        obtenido = 'ambiguo' if r.ambiguo else r.objeto
+        reac_ok, motivo = f_reac.revisar(r.reaccion)
+        nota = []
+        if obtenido != esperado:
+            nota.append(f'{texto!r} → {obtenido}, se esperaba {esperado}')
+        if not reac_ok:
+            nota.append(f'reacción {r.reaccion!r} filtrada ({motivo})')
+        res['juez'].registrar(med.intentos, True, ms, not nota, '; '.join(nota) or None, r.crudo)
+        fila.update(obtenido=obtenido, bien=obtenido == esperado, reaccion=r.reaccion,
+                    filtrada='' if reac_ok else motivo, crudo=r.crudo)
+        juez_intentos.append(fila)
+
     pista1, rasgos, caja = 'Es de color rojo.', ['roja', 'con asa', 'cilíndrica'], None
-    for n in range(a.repeticiones):
+    if a.juez_casos:
+        conjunto = yaml.safe_load(a.juez_casos.read_text(encoding='utf-8'))
+        res = {'juez': res['juez']}
+        a.repeticiones = a.repeticiones if '--repeticiones' in (argv or sys.argv) else 1
+        for n in range(a.repeticiones):
+            for i, c in enumerate(conjunto['casos'], 1):
+                probar_juez(c['texto'], c.get('esperado'), conjunto['objetivo'])
+                print(f'  caso {i}/{len(conjunto["casos"])} (pasada {n + 1})', flush=True)
+    for n in range(0 if a.juez_casos else a.repeticiones):
         ok, dets, ms = llamar('vision', lambda: v.detect('centro', imagen, catalog))
         if ok:
             vistos = [d.id for d in dets if d.visible]
@@ -223,17 +281,7 @@ def main(argv=None):
             res['pista2'].registrar(med.intentos, True, ms, filtro and largo, nota, r.crudo)
 
         texto, esperado = FRASES_JUEZ[n % len(FRASES_JUEZ)]
-        ok, r, ms = llamar('juez', lambda: juez.resolve(texto, OBJETIVO, catalog.terms()))
-        if ok:
-            obtenido = 'ambiguo' if r.ambiguo else r.objeto
-            reac_ok, motivo = f_reac.revisar(r.reaccion)
-            nota = []
-            if obtenido != esperado:
-                nota.append(f'{texto!r} → {obtenido}, se esperaba {esperado}')
-            if not reac_ok:
-                nota.append(f'reacción {r.reaccion!r} filtrada ({motivo})')
-            res['juez'].registrar(med.intentos, True, ms, not nota, '; '.join(nota) or None,
-                                  r.crudo)
+        probar_juez(texto, esperado, OBJETIVO)
         print(f'  repetición {n + 1}/{a.repeticiones}', flush=True)
 
     print()
@@ -262,6 +310,8 @@ def main(argv=None):
         for r in res.values():
             if r.notas:
                 f.write(f'\n## {r.nombre}\n\n' + ''.join(f'- {x}\n' for x in r.notas))
+        if juez_intentos:
+            f.write(tabla_juez(juez_intentos))
     print(f'\nTabla en {salida.relative_to(RAIZ)}')
     return 0 if all(r.ok_ms for r in res.values()) else 1
 
