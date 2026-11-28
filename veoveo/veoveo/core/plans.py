@@ -200,7 +200,8 @@ class PlanBuilder:
     def _pensando(self, d: dict) -> list:
         """Mute: ojos girando mientras el juez decide; disimula su latencia."""
         frase = [say(d['frase'])] if d.get('frase') else []
-        return [eyes_spin(LED_PENSANDO), *frase, breathing(True)]
+        # Sin breathing(True) al final: el plan que sigue (juicio) lo apagaba a los pocos ms.
+        return [eyes_spin(LED_PENSANDO), *frase]
     # [/lp]
 
     # [lp:plan-revelar]
@@ -216,13 +217,13 @@ class PlanBuilder:
         celebra = (d['reaccion'].rstrip() + ' ') if d.get('acierto') and d.get('reaccion') else ''
         texto = (FRASES['perdon'] if d.get('correccion') else '') + celebra + frase.format(**nombre)
         cal_obj = (self.cal.get('objetos') or {}).get(obj.id) or {}
-        actions = [breathing(False), say(texto),
-                   *look_at(cal_obj.get('mirar')), *point_at(cal_obj.get('punto'))]
+        senalar = [*look_at(cal_obj.get('mirar')), *point_at(cal_obj.get('punto'))]
         if d.get('acierto'):
-            actions += [leds(LED_ACIERTO), animation('acierto')]
-        else:
-            actions.insert(1, leds(LED_REVELAR))
-        return actions + [breathing(True)]
+            # Primero se celebra (ojos verdes, frase y gesto) y después se señala: en Orion,
+            # con el verde y el gesto al final, la celebración llegaba 16 s tarde.
+            return [breathing(False), leds(LED_ACIERTO), say(texto), animation('acierto'),
+                    *senalar, breathing(True)]
+        return [breathing(False), leds(LED_REVELAR), say(texto), *senalar, breathing(True)]
     # [/lp]
 
     def _correccion(self, d: dict) -> list:

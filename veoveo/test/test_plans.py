@@ -82,13 +82,14 @@ def test_turno_tras_fallo(pb):
 
 def test_revelar_acierto_mira_senala_con_brazo_izquierdo_y_leds_verdes(pb):
     p = pb.build(Plan('x', 'revelar', {'objeto': 'taza', 'acierto': True, 'motivo': 'acierto'}))
-    assert tipos(p) == ['breathing', 'say', 'look_at', 'point_at', 'set_leds', 'play_animation',
+    # Celebra primero (verde, frase, gesto) y después señala.
+    assert tipos(p) == ['breathing', 'set_leds', 'say', 'play_animation', 'look_at', 'point_at',
                         'breathing']
     assert dichos(p) == ['¡Sí, era la taza!']
-    assert p['actions'][2] == {'type': 'look_at', 'yaw': 0.72, 'pitch': 0.15, 't': 0.8}
-    assert p['actions'][3] == {'type': 'point_at', 'x': 1.2, 'y': 0.9, 'z': -0.1,
+    assert p['actions'][1] == {'type': 'set_leds', 'color': 'acierto'}
+    assert p['actions'][4] == {'type': 'look_at', 'yaw': 0.72, 'pitch': 0.15, 't': 0.8}
+    assert p['actions'][5] == {'type': 'point_at', 'x': 1.2, 'y': 0.9, 'z': -0.1,
                                'effector': 'LArm', 'frame': 'TORSO'}
-    assert p['actions'][4] == {'type': 'set_leds', 'color': 'acierto'}
 
 
 def test_revelar_sin_acierto_brazo_derecho_y_sin_leds_verdes(pb):
