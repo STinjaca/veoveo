@@ -138,7 +138,7 @@ Como en Peña, los tópicos llevan JSON dentro de `std_msgs/String`, para iterar
 | `/veoveo/control` | tópico | consola → `game_manager` | `{cmd, args}`: `pause`, `resume`, `repeat`, `skip`, `end`, `fix_transcript`, `fix_verdict`, `veto_clue`, `no_record`, retirado, start (inicia la sesión desde la consola); los argumentos de cada comando están en docs/lp/fase-6.md |
 | `/veoveo/state` | tópico, QoS *transient local* | `game_manager` → consola | Estado, ronda, pista k, intentos, puesto actual, modo, pistas, ultimo\_juicio, sin\_registro, registro, voz ({ok, racha, error}: planes seguidos con algún say fallido) y robot (el último /veoveo/robot, o null). El objeto elegido solo lo ve la vista del operador |
 | `/veoveo/events` | tópico | todos → `event_logger` | Un evento por mensaje (ver Registro de datos) |
-| /veoveo/registro | tópico, QoS transient local | event\_logger → game\_manager | Estado del registro `{ok, error, perdidos}`: sale al arrancar y cuando cambia (avisa cuando el logger no puede escribir y cuando vuelve); el `game_manager` lo pone en `/veoveo/state` (`registro`) y alerta al operador |
+| `/veoveo/registro` | tópico, QoS transient local | `event_logger` → `game_manager` | Estado del registro `{ok, error, perdidos}`: sale al arrancar y cuando cambia (avisa cuando el logger no puede escribir y cuando vuelve); el `game_manager` lo pone en `/veoveo/state` (`registro`) y alerta al operador |
 | /veoveo/plan\_progress | tópico | behavior\_renderer → game\_manager | {plan\_id, evento: "habla\_inicio"}: avisa cuándo se pide la primera frase del plan, no cuando suena, para medir la latencia: ms\_mute\_a\_voz no incluye el arranque del TTS |
 
 ### `game_manager` (nuevo)
@@ -240,7 +240,7 @@ El fin de la frase está detrás de una interfaz `FinDeHabla` con dos estrategia
 
 **`point_at` con la mano abierta.** El renderer abre la mano del brazo que señala (`/nao/set_open_close_hand`) y la cierra antes de bajarlo; se apaga con `point_at.abrir_mano: false`. NAO no tiene dedos independientes, así que la mano se abre completa. El servicio `pointAt` no espera a que termine el gesto (vuelve en unos 0,8 s), por eso el renderer sostiene la pose `point_at.sostener_s`: 2,5 s, en lugar de 1,0 s, con lo que el brazo subía y bajaba al instante. Si la mano falla, queda un aviso y el plan sigue. Falta verificar a ojo en Orion si la mano se abre con el brazo ya estirado, si 2,5 s es el tiempo justo y si bajar el brazo con Stand se ve natural; la primera prueba usó puntos estimados a ojo, sin calibrar.
 
-**Ojos por momento.** Los planes usan momentos con nombre (normal, coro, pista, turno, escucha, pensando, fallo, acierto y revelar) y el color de cada uno sale de `renderer.yaml` › `ojos.colores`. La paleta sigue la experiencia del grupo SinfonIA con Nova (Ramírez Rojas, 2025, pp. 68-70; el rosado, p. 46):
+**Ojos por momento.** Los planes usan momentos con nombre (normal, coro, pista, turno, escucha, pensando, fallo, acierto y revelar) y el color de cada uno sale de `renderer.yaml` › `ojos.colores`. La paleta sigue la experiencia del grupo SinfonIA con Nova (Ramírez Rojas, 2025, pp. 68-70), salvo el rosado de revelar, que es una extrapolación nuestra de la p. 46:
 
 | Momento | Color | Por qué |
 | --- | --- | --- |
@@ -248,9 +248,9 @@ El fin de la frase está detrás de una interfaz `FinDeHabla` con dos estrategia
 | normal, coro, pista, turno | blanco | habla de tú a tú |
 | fallo | blanco | sin color negativo; la frase y el gesto ya lo dicen |
 | acierto | verde | acompaña el gesto de celebración |
-| revelar | rosado intenso (#ff1493) | suavidad y calidez |
+| revelar | rosado intenso (#ff1493) | suavidad y calidez (extrapolación nuestra de la p. 46, donde el rosado es el fondo de una imagen de un video de Pepper, no un color de ojos) |
 
-No se usan amarillo ni rojo: en SinfonIA el amarillo asusta por cómo los mira y el rojo se asocia a emociones negativas, y en Orion el amarillo y el ámbar se vieron tétricos. El giro de pensando avanza un segmento cada 90 ms, una vuelta en unos 0,7 s elegida mirando al robot (`ojos.periodo_s`). Los cuadros del giro van sin fundido: ALLeds.fadeRGB bloquea el nodo de LEDs durante todo el fundido, y con fundidos del largo del periodo los cuadros se encolaban y en Orion el giro cubría solo medio círculo. Por el mismo bloqueo, el fundido al cambiar de color es corto (ojos.fade\_s, 0,15 s). El rosado de revelar es intenso (#ff1493) porque el rosado pálido (255, 191, 204) se ve blanco en los LEDs de NAO.
+No se usan amarillo ni rojo: en SinfonIA el amarillo asusta por cómo los mira y el rojo se asocia a emociones negativas, y en Orion el amarillo y el ámbar se vieron tétricos. El giro de pensando avanza un segmento cada 90 ms, una vuelta en unos 0,7 s elegida mirando al robot (`ojos.periodo_s`). Los cuadros del giro van sin fundido: ALLeds.fadeRGB bloquea el nodo de LEDs durante todo el fundido, y con fundidos del largo del periodo los cuadros se encolaban y en Orion el giro cubría solo medio círculo. Por el mismo bloqueo, el fundido al cambiar de color es corto (ojos.fade\_s, 0,15 s). El tono #ff1493 de revelar es decisión nuestra en Orion: el rosado pálido (255, 191, 204) se ve blanco en los LEDs de NAO.
 
 Referencia: Ramírez Rojas, L. C. (2025). *Robot Nova, de objeto tecnológico a producto cultural: relación humano-robot en el contexto del grupo SinfonIA* \[Tesis de Maestría, Universidad de los Andes\]. <https://hdl.handle.net/1992/75744>
 
@@ -405,7 +405,7 @@ Claves nuevas de configuración (noviembre de 2026):
 | `renderer.yaml` | `habla.aperturas` | true | agrega «¿» y «¡» donde falten |
 | `renderer.yaml` | `ojos.colores` | ver Ojos por momento | color por momento |
 | `renderer.yaml` | `ojos.periodo_s` | 0.09 | velocidad del giro de los ojos |
-| renderer.yaml | ojos.fade\_s | 0.15 | fundido al cambiar de color en set\_leds; corto porque ALLeds.fadeRGB bloquea el nodo de LEDs |
+| `renderer.yaml` | `ojos.fade_s` | 0.15 | fundido al cambiar de color en `set_leds`; corto porque `ALLeds.fadeRGB` bloquea el nodo de LEDs |
 | `renderer.yaml` | `point_at.abrir_mano` | true | mano abierta al señalar |
 | `renderer.yaml` | `point_at.sostener_s` | 2.5 | cuánto sostiene el gesto |
 | `renderer.yaml` | `salud.{periodo_s, confirmar, servicios, suscriptores}` | 5, 2, … | chequeo de salud de `/nao` |
