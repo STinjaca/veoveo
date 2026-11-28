@@ -268,6 +268,16 @@ test('alertas del sistema: logger, mock, calibración de ejemplo, temperatura y 
   assert.equal(frio.temperatura.alta, false);
 });
 
+test('alerta del sistema si el robot no habla (say fallido en /veoveo/state)', () => {
+  const mudo = estado({ voz: { ok: false, racha: 2, error: 'Socket is not connected' } });
+  const voz = L.alertasSistema(mudo, null, CONECTADO);
+  assert.deepEqual(voz.map((a) => [a.clave, a.nivel]), [['voz', 'mal']]);
+  assert.match(voz[0].texto, /falló say en 2 plan\(es\) seguidos \(Socket is not connected\)/);
+  assert.match(voz[0].texto, /make bringup/);
+  assert.deepEqual(L.alertasSistema(estado({ voz: { ok: true, racha: 0, error: null } }),
+    null, CONECTADO), []);
+});
+
 test('latencia de mute a voz del último intento, marcada si pasa de 3 s', () => {
   assert.deepEqual(L.latenciaTexto(null), { texto: '—', alta: false });
   const m = L.registrarEvento(null, { tipo: 'latencia', turn_id: 't1', ms_mute_a_voz: 1240,

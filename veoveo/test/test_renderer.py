@@ -159,6 +159,25 @@ def test_accion_que_falla_no_detiene_el_plan_pero_da_ok_false():
     assert dones[0]['plan_id'] == 'p' and dones[0]['ok'] is False
 
 
+def test_plan_done_cuenta_los_say_fallidos_con_su_error():
+    rend, robot, *_, dones, _ = hacer(fallan={'say'})
+    rend.recibir(plan('p', say('uno'), say('dos'), {'type': 'set_leds', 'color': 'verde'}))
+    rend.paso()
+    d = dones[0]
+    assert (d['says'], d['say_fallidos'], d['say_error']) == (2, 2, 'falla inyectada')
+
+
+def test_plan_done_sin_say_fallido():
+    rend, robot, *_, dones, _ = hacer(fallan={'leds'})
+    rend.recibir(plan('p', say('uno'), {'type': 'set_leds', 'color': 'verde'}))
+    rend.paso()
+    d = dones[0]
+    assert (d['says'], d['say_fallidos'], d['say_error']) == (1, 0, None)
+    rend.recibir(plan('q', {'type': 'wait', 's': 0.1}))
+    rend.paso()
+    assert (dones[1]['says'], dones[1]['say_fallidos']) == (0, 0)
+
+
 def test_accion_desconocida_y_move_to_dan_ok_false():
     rend, robot, *_, dones, _ = hacer()
     rend.recibir(plan('p', {'type': 'move_to', 'x': 1}, {'type': 'bailar'}))

@@ -22,7 +22,7 @@ Qué se cambió aquí
   `Robot`, que el nodo implementa con publishers y clientes de servicio de `/nao`
   y los tests con fakes. El reloj se inyecta.
 - Los planes se ejecutan en orden, uno a la vez, y cada uno termina con
-  `plan_done {plan_id, ok, ms}`. Peña vaciaba la cola cuando llegaba un plan con
+  `plan_done {plan_id, ok, ms, says, say_fallidos, say_error}`. Peña vaciaba la cola cuando llegaba un plan con
   otro `plan_id`; aquí el `game_manager` espera el `plan_done` de cada plan.
 - `say` siempre va con `asynchronous: false`. Cuándo termina la frase lo decide
   una estrategia `FinDeHabla` (bloqueante o por duración estimada), en lugar de
@@ -47,6 +47,7 @@ from dataclasses import dataclass, field
 from typing import Callable, Optional
 
 FINES_DE_HABLA = ('bloqueante', 'duracion')
+MAX_ERROR = 200          # largo máximo del mensaje de error que viaja en plan_done
 
 
 # ---------------------------------------------------------------- puertos
@@ -361,7 +362,7 @@ class Renderer:
     `recibir` encola un plan (lo llama el callback de `/veoveo/plan`); `paso`
     ejecuta el siguiente plan completo (lo llama el hilo de trabajo del nodo, y
     los tests directamente). Al terminar cada plan se llama `on_done` con
-    `{plan_id, ok, ms}`, y antes del primer `say` de cada plan, `on_progress` con
+    `{plan_id, ok, ms, says, say_fallidos, say_error}`, y antes del primer `say` de cada plan, `on_progress` con
     `{plan_id, evento: "habla_inicio"}`.
     """
 
@@ -432,8 +433,11 @@ class Renderer:
         t0 = self.reloj.now()
         ok = True
         hablo = False
+        says = say_fallidos = 0
+        say_error = None
         for act in self.normalizar(actions):
-            if act.get('type') == 'say' and not hablo:
+            es_say = (act.get('type') or '').lower() == 'say'
+            if es_say and not hablo:
                 hablo = True
                 if plan_id is not None:
                     self.on_progress({'plan_id': plan_id, 'evento': 'habla_inicio'})
@@ -443,7 +447,15 @@ class Renderer:
                 self.log('error', f'Error ejecutando acción {act}: {e}')
                 r = Resultado(False, str(e))
             ok = ok and r.ok
-        done = {'plan_id': plan_id, 'ok': ok, 'ms': round((self.reloj.now() - t0) * 1000)}
+            if es_say:
+                says += 1
+                if not r.ok:
+                    say_fallidos += 1
+                    say_error = say_error or (r.mensaje or 'sin detalle')[:MAX_ERROR]
+        # Un say fallido no detiene el plan, pero el game_manager tiene que saberlo:
+        # sin voz la ronda sigue muda (docs/lp/fase-3.md § plan_done).
+        done = {'plan_id': plan_id, 'ok': ok, 'ms': round((self.reloj.now() - t0) * 1000),
+                'says': says, 'say_fallidos': say_fallidos, 'say_error': say_error}
         if plan_id is not None:
             self.on_done(done)
         return done

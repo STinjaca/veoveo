@@ -461,6 +461,9 @@ class GameManager(Node):
         if not d:
             return
         pid = d.get('plan_id')
+        # Primero la voz: si pide pausa, lo que desencadene este plan_done queda retenido.
+        self._run(self.fsm.resultado_voz(int(d.get('says') or 0), int(d.get('say_fallidos') or 0),
+                                         d.get('say_error')))
         if self._barrido is not None and pid == self._barrido['plan_id']:
             self._barrido_plan_done()
             return

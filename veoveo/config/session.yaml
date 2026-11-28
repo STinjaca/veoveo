@@ -33,6 +33,10 @@ robot:
   temperatura_alerta_c: 68  # alerta si una articulación de las piernas llega aquí (WARN de naoqi_driver2)
   temperatura_fuente: mock  # mock | diagnostics (convertidor diag de naoqi_driver2; por verificar en Orion)
   diagnostics_topic: /diagnostics
+  # Planes seguidos con algún say fallido (p. ej. NAOqi caído: "Socket is not connected")
+  # tras los que la sesión se pausa sola, para relanzar el bringup y reanudar. La primera
+  # falla siempre alerta al operador. 0 = solo alerta, nunca pausa.
+  pausa_tras_planes_sin_voz: 2
 juez:
   similitud_umbral: 0.8     # Levenshtein normalizado; valor inicial, se calibra en el piloto
   llm_timeout_s: 2          # sin respuesta: veredicto determinista marcado para revisión

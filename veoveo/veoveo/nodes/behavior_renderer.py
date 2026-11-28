@@ -10,7 +10,7 @@ Ver CREDITS.md.
 
 Entradas y salidas:
 - `/veoveo/plan` (std_msgs/String, JSON) → cola de planes.
-- `/veoveo/plan_done` {plan_id, ok, ms} al terminar cada plan.
+- `/veoveo/plan_done` {plan_id, ok, ms, says, say_fallidos, say_error} al terminar cada plan.
 - `/veoveo/plan_progress` {plan_id, evento: "habla_inicio"} antes del primer `say`.
 
 Interfaces de SinfonIA, bajo `robot_ns` (por defecto `/nao`):

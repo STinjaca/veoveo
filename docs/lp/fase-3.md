@@ -76,6 +76,12 @@ El nodo la implementa con las interfaces de SinfonIA. Recibe los publishers y cl
 
 <<<veoveo/veoveo/core/renderer.py#ejecutar-plan>>>
 
+Un `say` fallido no detiene el plan, pero `plan_done` lo dice aparte: `says` (frases del plan), `say_fallidos` y `say_error` (el primer mensaje del servicio, recortado). Con NAOqi caído el servicio de voz responde `success: false` ("Socket is not connected") a cada frase; sin estos campos, el `game_manager` seguía la ronda con el robot mudo. La máquina de estados los recibe con cada `plan_done`, de cualquier plan, antes de avanzar: la primera falla alerta al operador, el estado lleva `voz {ok, racha, error}` y, con `robot.pausa_tras_planes_sin_voz` de `session.yaml` (0 = nunca), la sesión se pausa sola tras esa cantidad de planes seguidos sin voz. Como la pausa llega antes del `plan_done`, lo que ese plan desencadena queda retenido hasta reanudar:
+
+<<<veoveo/veoveo/core/salud_robot.py#voz-robot>>>
+
+<<<veoveo/veoveo/core/fsm.py#resultado-voz>>>
+
 La normalización es la de Peña: quita duplicados seguidos, agrega la postura que pide un gesto y colapsa cadenas de posturas. La única diferencia es que compara las posturas sin distinguir mayúsculas, como naoqi_manipulation:
 
 <<<veoveo/veoveo/core/renderer.py#normalizar>>>

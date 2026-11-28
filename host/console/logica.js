@@ -257,6 +257,11 @@
           ? `Logger caído: el registro no se guarda (${st.registro.error || 'error'}).`
           : 'Logger caído: el event_logger no responde.' });
     }
+    if (st && st.voz && st.voz.ok === false) {
+      out.push({ clave: 'voz', nivel: 'mal',
+        texto: `Robot sin voz: falló say en ${st.voz.racha || 1} plan(es) seguidos`
+          + `${st.voz.error ? ` (${st.voz.error})` : ''}. Relanza make bringup.` });
+    }
     if (m.provider === 'mock') {
       out.push({ clave: 'mock', nivel: 'mal', texto: 'Provider mock: no hay LLM real en esta sesión.' });
     }
