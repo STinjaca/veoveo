@@ -10,8 +10,10 @@ Ver CREDITS.md.
 
 Entradas y salidas:
 - `/veoveo/plan` (std_msgs/String, JSON) → cola de planes.
-- `/veoveo/plan_done` {plan_id, ok, ms} al terminar cada plan.
+- `/veoveo/plan_done` {plan_id, ok, ms, says, say_fallidos, say_error} al terminar cada plan.
 - `/veoveo/plan_progress` {plan_id, evento: "habla_inicio"} antes del primer `say`.
+- `/veoveo/robot` (QoS transient local) {ok, faltan, detalle} cuando cambia la salud
+  de las interfaces de `/nao` (renderer.yaml › salud).
 
 Interfaces de SinfonIA, bajo `robot_ns` (por defecto `/nao`):
 
@@ -47,10 +49,15 @@ from naoqi_utilities_msgs.srv import (GoToPosture, PlayAnimation, PointAt, Say, 
 from rclpy.callback_groups import ReentrantCallbackGroup
 from rclpy.executors import MultiThreadedExecutor
 from rclpy.node import Node
+from rclpy.qos import DurabilityPolicy, QoSProfile, ReliabilityPolicy
 from std_msgs.msg import String
 from trajectory_msgs.msg import JointTrajectory, JointTrajectoryPoint
 
 from veoveo.core.renderer import FINES_DE_HABLA, Renderer, Resultado, Robot, cargar_config
+from veoveo.core.salud_robot import MonitorSalud, evaluar_interfaces
+
+QOS_ROBOT = QoSProfile(depth=1, reliability=ReliabilityPolicy.RELIABLE,
+                       durability=DurabilityPolicy.TRANSIENT_LOCAL)
 
 TIPOS = SimpleNamespace(Say=Say, GoToPosture=GoToPosture, PlayAnimation=PlayAnimation,
                         PointAt=PointAt, SetBreathing=SetBreathing, SetOpenCloseHand=SetOpenCloseHand,
@@ -89,6 +96,13 @@ class RobotRos(Robot):
                     for srv, tipo in SERVICIOS.items()}
         return cls(node.create_publisher(JointTrajectory, f'{ns}/joint_trajectory', 10),
                    node.create_publisher(LedParameters, f'{ns}/set_leds', 10), clientes, **kw)
+
+    def interfaces(self, servicios, topicos) -> tuple:
+        """({servicio: disponible}, {tópico: suscriptores}) para el chequeo de salud.
+        Solo consulta el grafo local de ROS: no espera ni llama al robot."""
+        pubs = {'set_leds': self.pub_leds, 'joint_trajectory': self.pub_cabeza}
+        return ({s: bool(self.clientes[s].service_is_ready()) for s in servicios},
+                {t: int(pubs[t].get_subscription_count()) for t in topicos})
 
     def _llamar(self, srv: str, req) -> Resultado:
         cliente = self.clientes[srv]
@@ -190,6 +204,15 @@ class BehaviorRenderer(Node):
                                  on_progress=self._publicar(self.pub_progress), log=self._log)
         self.create_subscription(String, '/veoveo/plan', self._on_plan, 10, callback_group=cg)
 
+        # Salud del robot: fuera de la cola de planes, en su propio timer.
+        self.robot = robot
+        self.robot_ns = self.get_parameter('robot_ns').value
+        self.cfg_salud = cfg.salud
+        self.salud = MonitorSalud(cfg.salud.confirmar)
+        self.pub_robot = self.create_publisher(String, '/veoveo/robot', QOS_ROBOT)
+        if cfg.salud.periodo_s > 0:
+            self.create_timer(cfg.salud.periodo_s, self._revisar_salud, callback_group=cg)
+
         # Un hilo ejecuta los planes; el executor atiende las respuestas de los servicios.
         self._vivo = True
         self._hilo = threading.Thread(target=self._trabajar, daemon=True)
@@ -203,6 +226,18 @@ class BehaviorRenderer(Node):
 
     def _log(self, nivel: str, texto: str) -> None:
         getattr(self.get_logger(), nivel, self.get_logger().info)(texto)
+
+    def _revisar_salud(self):
+        s = self.cfg_salud
+        servicios, subs = self.robot.interfaces(s.servicios, s.suscriptores)
+        nuevo = self.salud.revisar(evaluar_interfaces(servicios, subs, self.robot_ns))
+        if nuevo is None:
+            return
+        if nuevo['ok']:
+            self.get_logger().info('robot: todas las interfaces de /nao disponibles')
+        else:
+            self.get_logger().warning(f'robot: {nuevo["detalle"]}. Relanza make bringup.')
+        self.pub_robot.publish(String(data=json.dumps(nuevo, ensure_ascii=False)))
 
     def _on_plan(self, msg: String):
         self.renderer.recibir(msg.data)

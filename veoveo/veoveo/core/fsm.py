@@ -27,6 +27,7 @@ from veoveo.core.frases import BancoFrases, Muletillas, banco_por_defecto, guion
 from veoveo.core.guion import GuionInteligente
 from veoveo.core.judge import ACIERTO, AMBIGUO, FALLO, RENDICION, Judge
 from veoveo.core.reacciones import FiltroPistas, FiltroReacciones, Reacciones
+from veoveo.core.salud_robot import VozRobot
 from veoveo.core.text import normalize
 
 # Estados
@@ -148,6 +149,7 @@ class FsmConfig:
     pausa_coro_s: float = 2.0
     temperatura_alerta_c: float = 68.0  # alerta al operador desde aquí (piernas)
     muletilla_s: float = 2.0           # desde el mute sin juicio: el robot dice una muletilla
+    pausa_tras_planes_sin_voz: int = 0  # N planes seguidos con say fallido: pausa (0 = nunca)
     objetos: list = field(default_factory=list)   # los que hay hoy (session.yaml); vacío = todos
 
     def __post_init__(self):
@@ -194,6 +196,8 @@ class FsmConfig:
             temperatura_alerta_c=float((session.get('robot') or {}).get(
                 'temperatura_alerta_c', 68)),
             objetos=list(session.get('objetos') or []),
+            pausa_tras_planes_sin_voz=int((session.get('robot') or {}).get(
+                'pausa_tras_planes_sin_voz', 0)),
         )
 
 
@@ -280,6 +284,7 @@ class SessionFSM:
         self._buffer: list = []             # efectos retenidos durante la pausa
 
         self._ultimo_juicio: Optional[dict] = None  # para corregir veredicto o transcripción
+        self.voz = VozRobot(config.pausa_tras_planes_sin_voz)
 
     # ------------------------------------------------------------------ util
 
@@ -402,6 +407,7 @@ class SessionFSM:
             'sin_registro': sorted(self.sin_registro),
             'pistas': self._pistas_snapshot(),
             'ultimo_juicio': self._juicio_snapshot(),
+            'voz': self.voz.como_dict(),
         }
 
     # [lp:snapshot-consola]
@@ -598,6 +604,21 @@ class SessionFSM:
         return {k: clues[k] for k in ('modelo', 'version_prompt') if k in clues}
 
     # -------------------------------------------------------- planes
+
+    # [lp:resultado-voz]
+    def resultado_voz(self, says: int, fallidos: int, error: Optional[str] = None) -> list:
+        """Lo que dijo el renderer sobre los `say` de un plan, cualquiera que sea (el
+        nodo lo llama con cada plan_done, antes de `plan_done`). Alerta cuando el robot
+        deja de hablar y cuando vuelve; con `pausa_tras_planes_sin_voz`, pausa la
+        sesión, y lo que el plan_done desencadene queda retenido hasta reanudar."""
+        alertas, pausar = self.voz.plan(says, fallidos, error)
+        efectos = [Alerta(m) for m in alertas]
+        if pausar and not self.pausado and self.estado not in (INICIO, FIN_SESION):
+            efectos.append(self._evento('control', cmd='pause', quien='sistema',
+                                        motivo='sin_voz'))
+            self._cmd_pause({})
+        return efectos
+    # [/lp]
 
     # [lp:plan-done]
     def plan_done(self, plan_id: str, ok: bool = True) -> list:
