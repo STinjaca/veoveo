@@ -21,16 +21,17 @@ _ORACION = re.compile(r'[^.!?…]*[.!?…]*')
 _PUNTO_TRAS_CIERRE = re.compile(r'([?!])\s*\.+')
 
 
-def _con_apertura(oracion: str, cierre: str, apertura: str) -> str:
+def _con_apertura(oracion: str, cierre: str, apertura: str, tras_coma: bool) -> str:
     """Pone `apertura` donde empieza la pregunta (o exclamación) de la oración.
 
-    Si ya la tiene, no la toca. Si la oración tiene comas, la pregunta empieza
-    después de la última ("Puesto 3, qué es?" → "Puesto 3, ¿qué es?").
+    Si ya la tiene, no la toca. Con `tras_coma` (preguntas), empieza después de la
+    última coma ("Puesto 3, qué es?" → "Puesto 3, ¿qué es?"); las exclamaciones
+    abren con la oración ("Sí, era el termo!" → "¡Sí, era el termo!").
     """
     if cierre not in oracion or apertura in oracion:
         return oracion
     cuerpo = oracion.rstrip()
-    coma = cuerpo.rfind(',')
+    coma = cuerpo.rfind(',') if tras_coma else -1
     inicio = coma + 1 if coma >= 0 else 0
     # Saltar espacios y etiquetas del TTS al principio del tramo.
     m = re.match(r'(\s*(?:\\[a-z]+=?\d*\\\s*)*)', cuerpo[inicio:])
@@ -49,8 +50,8 @@ def preparar(texto: str, velocidad: int = 100, aperturas: bool = True) -> str:
         for oracion in _ORACION.findall(t):
             if not oracion:
                 continue
-            oracion = _con_apertura(oracion, '?', '¿')
-            oracion = _con_apertura(oracion, '!', '¡')
+            oracion = _con_apertura(oracion, '?', '¿', tras_coma=True)
+            oracion = _con_apertura(oracion, '!', '¡', tras_coma=False)
             partes.append(oracion)
         t = ''.join(partes)
     velocidad = int(velocidad)

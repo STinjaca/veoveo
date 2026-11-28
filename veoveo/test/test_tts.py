@@ -13,6 +13,8 @@ from veoveo.core.tts import preparar
     ('¡Sí, era la taza!', '¡Sí, era la taza!'),
     ('No es eso. Otra pista: es azul.', 'No es eso. Otra pista: es azul.'),
     ('Casi! Sigan intentando.', '¡Casi! Sigan intentando.'),
+    ('Sí, era el termo!', '¡Sí, era el termo!'),
+    ('Bien. Sí, era el termo!', 'Bien. ¡Sí, era el termo!'),
     ('Veo veo,', 'Veo veo,'),
     ('Nadie habló. A ver, puesto 4, qué crees que es?',
      'Nadie habló. A ver, puesto 4, ¿qué crees que es?'),
