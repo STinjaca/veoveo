@@ -48,7 +48,7 @@ respiracion:
 ojos:
   grupo: FaceLeds
   segmentos: [FaceLed0, FaceLed1, FaceLed2, FaceLed3, FaceLed4, FaceLed5, FaceLed6, FaceLed7]
-  periodo_s: 0.12          # un segmento cada 120 ms: una vuelta por segundo. Cada cuadro es
+  periodo_s: 0.09          # un segmento cada 90 ms: una vuelta en ~0,7 s (elegido en Orion). Cada cuadro es
                            # instantáneo (sin fundido), así el giro recorre el círculo completo
   tenue: 0.15              # brillo de los segmentos apagados (fracción del color)
   t_defecto_s: 1.5
