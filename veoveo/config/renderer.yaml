@@ -14,6 +14,11 @@ habla:
   # En Orion, "\rspd=85\¿Qué es?" se entendió completo; sin "¿" la pregunta se corta.
   velocidad: 85            # % de la velocidad del motor (50–400); 100 = sin etiqueta
   aperturas: true
+  # Une oraciones cortas seguidas con comas: cada cierre de oración deja ~1,5 s de pausa.
+  # En Orion, "¡Excelente, qué buen ojo! ¡Sí, era la botella!" bajó de 9,0 a 6,9 s, sin
+  # diferencia audible. \style=joyful\ se probó y no gustó.
+  unir_oraciones: true
+  unir_max_palabras: 16
 
 postura_espera_s: 0.8     # espera después de go_to_posture (Peña)
 

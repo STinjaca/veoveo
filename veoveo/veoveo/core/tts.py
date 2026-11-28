@@ -9,6 +9,12 @@ del `say`, venga del banco, del guion o del LLM. Medido en Orion (nov. 2026):
 - Con la velocidad un poco más baja (`\\rspd=85\\`) la pregunta se entiende
   completa. El valor va en `config/renderer.yaml` › `habla.velocidad`.
 
+- Cada cierre de oración deja una pausa de ~1,5 s (más con "!"): "¡Excelente, qué buen
+  ojo! ¡Sí, era la botella!" duraba 9,0 s y unida en una sola oración, 6,9 s, sin
+  diferencia audible. Por eso las oraciones cortas seguidas se unen con comas
+  (`habla.unir_oraciones` y `habla.unir_max_palabras`). `\\style=joyful\\` se probó y no
+  gustó.
+
 Las etiquetas (`\\rspd=NN\\`, `\\pau=ms\\`) son de ALTextToSpeech: el motor no
 las pronuncia. Si el texto ya trae una etiqueta `\\rspd`, no se agrega otra.
 """
@@ -39,12 +45,55 @@ def _con_apertura(oracion: str, cierre: str, apertura: str, tras_coma: bool) -> 
     return oracion[:inicio] + apertura + oracion[inicio:]
 
 
-def preparar(texto: str, velocidad: int = 100, aperturas: bool = True) -> str:
+_CIERRES = '.!…'
+
+
+def _minuscula(s: str) -> str:
+    return s[:1].lower() + s[1:]
+
+
+def unir(texto: str, max_palabras: int = 16) -> str:
+    """Une oraciones cortas seguidas en una sola, con comas, para quitar las pausas de
+    cierre del TTS. Solo si el total tiene hasta `max_palabras` y ninguna oración, salvo
+    la última, es una pregunta. Si alguna era exclamación, toda queda exclamación.
+    "¡Excelente, qué buen ojo! ¡Sí, era la botella!" → "¡Excelente, qué buen ojo, sí,
+    era la botella!"; "No es eso. Puesto 3, ¿qué es?" → "No es eso, puesto 3, ¿qué es?";
+    "Esa no es. ¡Ánimo!" → "Esa no es, ¡ánimo!". Con una exclamación a mitad de frase y
+    otras que no lo son ("¡Casi! Sigan intentando."), no se une.
+    """
+    oraciones = [o.strip() for o in _ORACION.findall(texto) if o.strip()]
+    if len(oraciones) < 2 or len(texto.split()) > max_palabras:
+        return texto
+    if any('?' in o for o in oraciones[:-1]):
+        return texto
+    exclamaciones = [o.endswith('!') for o in oraciones]
+    todas = all(exclamaciones)
+    if any(exclamaciones[:-1]) and not todas:
+        return texto                 # exclamación a mitad de frase: unirla la cambia
+    partes = []
+    for i, o in enumerate(oraciones):
+        ultima = i == len(oraciones) - 1
+        if todas or not ultima:
+            o = o.lstrip('¡')
+            o = o.rstrip(_CIERRES).rstrip() if (not ultima or todas) else o
+        if i:
+            o = _minuscula(o) if not o.startswith('¡') else '¡' + _minuscula(o[1:])
+        partes.append(o)
+    t = ', '.join(partes)
+    if todas:
+        t = '¡' + t + '!'
+    return t
+
+
+def preparar(texto: str, velocidad: int = 100, aperturas: bool = True,
+             unir_oraciones: bool = False, unir_max_palabras: int = 16) -> str:
     """Texto listo para ALTextToSpeech.say (ver la explicación del módulo)."""
     t = str(texto or '').strip()
     if not t:
         return t
     t = _PUNTO_TRAS_CIERRE.sub(r'\1', t)
+    if unir_oraciones:
+        t = unir(t, unir_max_palabras)
     if aperturas:
         partes = []
         for oracion in _ORACION.findall(t):

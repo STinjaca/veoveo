@@ -330,6 +330,8 @@ class ConfigRenderer:
     margen_habla_s: float = 0.3
     velocidad_tts: int = 100           # \rspd del TTS (core/tts.py); 100 = la del motor
     aperturas_tts: bool = True         # agrega ¿ y ¡ donde falten (core/tts.py)
+    unir_oraciones: bool = False       # une oraciones cortas seguidas (core/tts.py)
+    unir_max_palabras: int = 16
     postura_espera_s: float = 0.8      # Peña: espera después de go_to_posture
     ojos: ConfigOjos = field(default_factory=ConfigOjos)
     respiracion_grupo: str = 'Body'
@@ -348,6 +350,8 @@ class ConfigRenderer:
             margen_habla_s=float(habla.get('margen_s', cls.margen_habla_s)),
             velocidad_tts=int(habla.get('velocidad', cls.velocidad_tts)),
             aperturas_tts=bool(habla.get('aperturas', cls.aperturas_tts)),
+            unir_oraciones=bool(habla.get('unir_oraciones', cls.unir_oraciones)),
+            unir_max_palabras=int(habla.get('unir_max_palabras', cls.unir_max_palabras)),
             postura_espera_s=float(d.get('postura_espera_s', cls.postura_espera_s)),
             ojos=ConfigOjos.desde_dict(d.get('ojos')),
             respiracion_grupo=str((d.get('respiracion') or {}).get('grupo', 'Body')),
@@ -602,7 +606,8 @@ class Renderer:
     # [lp:accion-say]
     def _accion_say(self, action: dict) -> Resultado:
         text = preparar_tts(str(action.get('text', '')), self.cfg.velocidad_tts,
-                            self.cfg.aperturas_tts)
+                            self.cfg.aperturas_tts, self.cfg.unir_oraciones,
+                            self.cfg.unir_max_palabras)
         lang = str(action.get('language', '') or '').lower()
         idioma = 'Spanish' if lang in ('es', 'es-es', 'es_es', 'español', 'spanish', 'spa') else ''
         # `async` del plan se ignora: siempre false; el fin lo decide la estrategia.
