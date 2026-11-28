@@ -138,7 +138,7 @@ Como en Peña, los tópicos llevan JSON dentro de `std_msgs/String`, para iterar
 | `/veoveo/control` | tópico | consola → `game_manager` | `{cmd, args}`: `pause`, `resume`, `repeat`, `skip`, `end`, `fix_transcript`, `fix_verdict`, `veto_clue`, `no_record`, retirado, start (inicia la sesión desde la consola); los argumentos de cada comando están en docs/lp/fase-6.md |
 | `/veoveo/state` | tópico, QoS *transient local* | `game_manager` → consola | Estado, ronda, pista k, intentos, puesto actual, modo, pistas, ultimo\_juicio, sin\_registro, registro, voz ({ok, racha, error}: planes seguidos con algún say fallido) y robot (el último /veoveo/robot, o null). El objeto elegido solo lo ve la vista del operador |
 | `/veoveo/events` | tópico | todos → `event_logger` | Un evento por mensaje (ver Registro de datos) |
-| /veoveo/registro | tópico | event\_logger → game\_manager | Estado del registro: avisa cuando el logger no puede escribir y cuando vuelve |
+| /veoveo/registro | tópico, QoS transient local | event\_logger → game\_manager | Estado del registro `{ok, error, perdidos}`: sale al arrancar y cuando cambia (avisa cuando el logger no puede escribir y cuando vuelve); el `game_manager` lo pone en `/veoveo/state` (`registro`) y alerta al operador |
 | /veoveo/plan\_progress | tópico | behavior\_renderer → game\_manager | {plan\_id, evento: "habla\_inicio"}: avisa cuándo se pide la primera frase del plan, no cuando suena, para medir la latencia: ms\_mute\_a\_voz no incluye el arranque del TTS |
 
 ### `game_manager` (nuevo)
@@ -234,13 +234,13 @@ El fin de la frase está detrás de una interfaz `FinDeHabla` con dos estrategia
 
 **Frases.** El coro dice «Veo veo,» en lugar de «Veo, veo.», porque el TTS recorta la última sílaba cuando hay punto final, y también con «¡…!» o «…». No hay «Mmm», que el TTS deletrea como «eme eme eme»: la muletilla es «Déjame pensar un momento.» y la reacción de pensando, «A ver...».
 
-**Pausa automática sin voz.** `/veoveo/plan_done` informa cuántos `say` fallaron. Si `robot.pausa_tras_planes_sin_voz` vale N > 0 y N planes seguidos tienen algún `say` fallido, la sesión se pausa sola: el reloj de la ronda se detiene, el evento `control` sale con `quien: sistema` y `motivo: sin_voz`, y el operador ve el aviso; reanuda el operador, después de relanzar `make bringup`. La primera falla siempre alerta, aunque N sea 0. El valor del repo es 2 (el coro y la pista 1 sin voz bastan); falta decidir entre 2 y 0 (solo avisar).
+**Pausa automática sin voz.** `/veoveo/plan_done` informa cuántos `say` fallaron. Si `robot.pausa_tras_planes_sin_voz` vale N > 0 y N planes seguidos tienen algún `say` fallido, la sesión se pausa sola: el reloj de la ronda se detiene, el evento `control` sale con `quien: sistema` y `motivo: sin_voz`, y el operador ve el aviso; reanuda el operador, después de relanzar `make bringup`. La primera falla siempre alerta, aunque N sea 0. El valor decidido es 2 (el coro y la pista 1 sin voz bastan): con niños en el salón, la clase no debe quedarse esperando a un robot callado mientras corre el reloj; con 2 el juego se congela solo, el operador relanza el bringup y reanuda.
 
 **Salud del robot.** Cada `salud.periodo_s` (5 s) el renderer revisa las interfaces de `/nao` (los servicios `say`, `go_to_posture` y `point_at`, y los suscriptores de `set_leds` y `joint_trajectory`) y publica en `/veoveo/robot` solo cuando cambia el resultado. El `game_manager` lo guarda en el campo `robot` del estado y avisa al operador.
 
 **`point_at` con la mano abierta.** El renderer abre la mano del brazo que señala (`/nao/set_open_close_hand`) y la cierra antes de bajarlo; se apaga con `point_at.abrir_mano: false`. NAO no tiene dedos independientes, así que la mano se abre completa. El servicio `pointAt` no espera a que termine el gesto (vuelve en unos 0,8 s), por eso el renderer sostiene la pose `point_at.sostener_s`: 2,5 s, en lugar de 1,0 s, con lo que el brazo subía y bajaba al instante. Si la mano falla, queda un aviso y el plan sigue. Falta verificar a ojo en Orion si la mano se abre con el brazo ya estirado, si 2,5 s es el tiempo justo y si bajar el brazo con Stand se ve natural; la primera prueba usó puntos estimados a ojo, sin calibrar.
 
-**Ojos por momento.** Los planes usan momentos con nombre (normal, coro, pista, turno, escucha, pensando, fallo, acierto y revelar) y el color de cada uno sale de `renderer.yaml` › `ojos.colores`. La paleta sigue la experiencia del grupo SinfonIA con Nova (Ramírez Rojas, 2024, tesis de maestría en Estudios Culturales, Universidad de los Andes, pp. 68-70; el rosado, p. 46):
+**Ojos por momento.** Los planes usan momentos con nombre (normal, coro, pista, turno, escucha, pensando, fallo, acierto y revelar) y el color de cada uno sale de `renderer.yaml` › `ojos.colores`. La paleta sigue la experiencia del grupo SinfonIA con Nova (Ramírez Rojas, 2025, pp. 68-70; el rosado, p. 46):
 
 | Momento | Color | Por qué |
 | --- | --- | --- |
@@ -248,9 +248,11 @@ El fin de la frase está detrás de una interfaz `FinDeHabla` con dos estrategia
 | normal, coro, pista, turno | blanco | habla de tú a tú |
 | fallo | blanco | sin color negativo; la frase y el gesto ya lo dicen |
 | acierto | verde | acompaña el gesto de celebración |
-| revelar | rosado | suavidad y calidez |
+| revelar | rosado intenso (#ff1493) | suavidad y calidez |
 
-No se usan amarillo ni rojo: en SinfonIA el amarillo asusta por cómo los mira y el rojo se asocia a emociones negativas, y en Orion el amarillo y el ámbar se vieron tétricos. El giro de pensando pasa de 80 a 200 ms por segmento (`ojos.periodo_s`), porque a 80 ms no se distinguía.
+No se usan amarillo ni rojo: en SinfonIA el amarillo asusta por cómo los mira y el rojo se asocia a emociones negativas, y en Orion el amarillo y el ámbar se vieron tétricos. El giro de pensando avanza un segmento cada 90 ms, una vuelta en unos 0,7 s elegida mirando al robot (`ojos.periodo_s`). Los cuadros del giro van sin fundido: ALLeds.fadeRGB bloquea el nodo de LEDs durante todo el fundido, y con fundidos del largo del periodo los cuadros se encolaban y en Orion el giro cubría solo medio círculo. Por el mismo bloqueo, el fundido al cambiar de color es corto (ojos.fade\_s, 0,15 s). El rosado de revelar es intenso (#ff1493) porque el rosado pálido (255, 191, 204) se ve blanco en los LEDs de NAO.
+
+Referencia: Ramírez Rojas, L. C. (2025). *Robot Nova, de objeto tecnológico a producto cultural: relación humano-robot en el contexto del grupo SinfonIA* \[Tesis de Maestría, Universidad de los Andes\]. <https://hdl.handle.net/1992/75744>
 
 **Medido en Orion (25 nov. 2026).**
 
@@ -260,6 +262,7 @@ No se usan amarillo ni rojo: en SinfonIA el amarillo asusta por cómo los mira y
 - NAOqi puede reiniciarse solo. Si pasa, muere `naoqi_miscellaneous` («Cannot find service ALAutonomousLife») y el bringup no apaga la vida autónoma: la cabeza se va hacia arriba. Remedio: relanzar `make bringup`; la consola lo avisa.
 - LEDs: existen `FaceLeds` y `FaceLed0` a `FaceLed7`.
 - Gemini en AI Studio (nivel gratuito): Flash (`gemini-3.8-flash`) dio 503 y 504 en todos los intentos, sin ningún 429, y sigue sin medirse. Flash-Lite respondió: detección en 1,5 a 2,6 s, juez en 0,8 s y pista 2 en 2,9 s. Vertex sigue sin verificar.
+- `ALLeds.fadeRGB` bloquea el nodo de LEDs durante todo el fundido. Con fundidos del largo del periodo del giro, los cuadros se encolaban y en Orion el giro cubría solo medio círculo; por eso los cuadros del giro van sin fundido (`ojos.periodo_s: 0.09`) y el fundido al cambiar de color es corto (`ojos.fade_s: 0.15`, antes 0,5 s fijo). El rosado pálido (255, 191, 204) se ve blanco en los LEDs de NAO; revelar usa `#ff1493`.
 
 ### `mic_client` (host, adaptado de `speech_2_text_node`)
 
@@ -401,7 +404,8 @@ Claves nuevas de configuración (noviembre de 2026):
 | `renderer.yaml` | `habla.velocidad` | 85 | `\rspd` del TTS (50 a 400; 100 = sin etiqueta) |
 | `renderer.yaml` | `habla.aperturas` | true | agrega «¿» y «¡» donde falten |
 | `renderer.yaml` | `ojos.colores` | ver Ojos por momento | color por momento |
-| `renderer.yaml` | `ojos.periodo_s` | 0.2 | velocidad del giro de los ojos |
+| `renderer.yaml` | `ojos.periodo_s` | 0.09 | velocidad del giro de los ojos |
+| renderer.yaml | ojos.fade\_s | 0.15 | fundido al cambiar de color en set\_leds; corto porque ALLeds.fadeRGB bloquea el nodo de LEDs |
 | `renderer.yaml` | `point_at.abrir_mano` | true | mano abierta al señalar |
 | `renderer.yaml` | `point_at.sostener_s` | 2.5 | cuánto sostiene el gesto |
 | `renderer.yaml` | `salud.{periodo_s, confirmar, servicios, suscriptores}` | 5, 2, … | chequeo de salud de `/nao` |
@@ -500,7 +504,7 @@ Todo evento producido en modo degradado lleva `degradado: true`, y los veredicto
 - [ ] **Equipo de la sesión:** el Mac con Docker o el portátil Ubuntu del laboratorio, que corre ROS 2 sin Docker.
 - [ ] **Repositorio:** decidido: paquetes nuevos `veoveo` y `veoveo_interfaces` en `ros2_naoqi_ws/src/veoveo/`, con git propio. El `behavior_renderer` de Peña se copia con una nota de origen, porque hay que modificarlo; no se hace fork.
 - [ ] **Interacción conversacional (issue #1):** el juez clasificaría la intención (intento, pide\_pista, pregunta, charla, rendirse) como primer paso hacia un ciclo de inferencia. Cambia el protocolo «fijo y determinista» y el estudio, así que se decide en el diseño antes de programarlo.
-- [ ] **Pausa sin voz:** `robot.pausa_tras_planes_sin_voz` en 2 o en 0 (solo avisar).
+- [x] **Pausa sin voz:** `robot.pausa_tras_planes_sin_voz` = 2 (decidido: con niños en el salón, la clase no espera a un robot callado).
 - [ ] **`turn_id` únicos entre sesiones:** incluir la sesión en el id, lo que cambia el contrato de `/veoveo/turn`.
 - [ ] **Proveedor de LLM:** Gemini (Flash saturado en el nivel gratuito) frente a medirlo en Vertex o agregar un proveedor alternativo detrás de las mismas interfaces.
 
