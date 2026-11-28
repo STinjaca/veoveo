@@ -257,6 +257,11 @@
           ? `Logger caído: el registro no se guarda (${st.registro.error || 'error'}).`
           : 'Logger caído: el event_logger no responde.' });
     }
+    if (st && st.robot && st.robot.ok === false) {
+      const faltan = (st.robot.faltan || []).join(', ') || 'interfaces de /nao';
+      out.push({ clave: 'robot', nivel: 'mal',
+        texto: `Robot: falta ${faltan}. Relanza make bringup.` });
+    }
     if (st && st.voz && st.voz.ok === false) {
       out.push({ clave: 'voz', nivel: 'mal',
         texto: `Robot sin voz: falló say en ${st.voz.racha || 1} plan(es) seguidos`

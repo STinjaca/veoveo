@@ -82,6 +82,12 @@ Un `say` fallido no detiene el plan, pero `plan_done` lo dice aparte: `says` (fr
 
 <<<veoveo/veoveo/core/fsm.py#resultado-voz>>>
 
+Un `say` fallido solo se ve cuando el robot intenta hablar. Para enterarse antes de que se caiga una pieza del bringup (NAOqi se reinicia y `naoqi_miscellaneous` muere, o el nodo de voz no vuelve), el nodo revisa cada `salud.periodo_s` de `renderer.yaml` que los servicios de `salud.servicios` estén listos (`service_is_ready`) y que los tópicos de `salud.suscriptores` tengan quien los escuche (`get_subscription_count`). Es una consulta al grafo local de ROS, en su propio timer: no llama al robot ni pasa por la cola de planes, así que no suma nada a la ruta del mute a la voz. La decisión vive en el núcleo: qué falta, cuándo publicar (solo al cambiar, con `salud.confirmar` revisiones malas seguidas para no avisar por el descubrimiento de DDS al arrancar) y el texto de la alerta. El nodo publica `/veoveo/robot {ok, faltan, detalle}` con QoS *transient local*; el `game_manager` lo pone en `/veoveo/state` (`robot`) y emite una `alerta` al caer, al cambiar lo que falta y al volver:
+
+<<<veoveo/veoveo/core/salud_robot.py#salud-robot>>>
+
+Lo que el chequeo no ve es un nodo de voz vivo que perdió su conexión con NAOqi: el servicio está, pero cada `say` responde "Socket is not connected". Ese caso lo cubren los `say_fallidos` de `plan_done`.
+
 La normalización es la de Peña: quita duplicados seguidos, agrega la postura que pide un gesto y colapsa cadenas de posturas. La única diferencia es que compara las posturas sin distinguir mayúsculas, como naoqi_manipulation:
 
 <<<veoveo/veoveo/core/renderer.py#normalizar>>>

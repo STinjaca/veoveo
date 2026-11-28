@@ -1,8 +1,14 @@
 """Salud del robot vista desde el juego (core/salud_robot.py), sin ROS."""
 
+from pathlib import Path
+
 import pytest
 
-from veoveo.core.salud_robot import VozRobot
+from veoveo.core.renderer import cargar_config
+from veoveo.core.salud_robot import (ConfigSalud, MonitorSalud, VozRobot, alerta_robot,
+                                     evaluar_interfaces)
+
+CONFIG = Path(__file__).resolve().parents[1] / 'config'
 
 SOCKET = 'Error in say service: Socket is not connected'
 
@@ -46,3 +52,69 @@ def test_sin_pausa_con_cero_y_error_largo_recortado():
     assert len(v.error) == 200
     with pytest.raises(ValueError):
         VozRobot(pausar_tras=-1)
+
+
+# --- Interfaces de /nao (chequeo del behavior_renderer) ------------------------------
+
+TODO_BIEN = ({'say': True, 'go_to_posture': True, 'point_at': True},
+             {'set_leds': 1, 'joint_trajectory': 1})
+
+
+def test_evaluar_todo_disponible():
+    assert evaluar_interfaces(*TODO_BIEN) == {'ok': True, 'faltan': [], 'detalle': ''}
+
+
+def test_evaluar_dice_que_falta_y_por_que():
+    # naoqi_miscellaneous murió: /nao/set_leds quedó sin suscriptor.
+    e = evaluar_interfaces({'say': False, 'point_at': True}, {'set_leds': 0, 'joint_trajectory': 2},
+                           ns='nao/')
+    assert e['ok'] is False
+    assert e['faltan'] == ['/nao/say', '/nao/set_leds']
+    assert e['detalle'] == 'servicio no disponible: /nao/say; nadie escucha: /nao/set_leds'
+
+
+def test_monitor_publica_solo_al_cambiar_y_confirma_las_fallas():
+    m = MonitorSalud(confirmar=2)
+    bien = evaluar_interfaces(*TODO_BIEN)
+    mal = evaluar_interfaces({'say': True}, {'set_leds': 0})
+    assert m.revisar(bien) == bien                 # el primer estado se publica
+    assert m.revisar(bien) is None
+    assert m.revisar(mal) is None                  # una sola revisión mala: se espera
+    assert m.revisar(mal) == mal                   # confirmada
+    assert m.revisar(mal) is None
+    peor = evaluar_interfaces({'say': False}, {'set_leds': 0})
+    assert m.revisar(peor) == peor                 # cambió lo que falta
+    assert m.revisar(bien) == bien                 # la recuperación sale de inmediato
+
+
+def test_monitor_un_parpadeo_no_avisa():
+    m = MonitorSalud(confirmar=2)
+    bien = evaluar_interfaces(*TODO_BIEN)
+    m.revisar(bien)
+    assert m.revisar(evaluar_interfaces({'say': False}, {})) is None
+    assert m.revisar(bien) is None                 # nunca se publicó la falla
+
+
+def test_alerta_robot_al_caer_al_cambiar_y_al_volver():
+    bien = evaluar_interfaces(*TODO_BIEN)
+    mal = evaluar_interfaces({'say': True}, {'set_leds': 0})
+    assert alerta_robot(None, bien) is None
+    texto = alerta_robot(bien, mal)
+    assert texto.startswith('Robot: nadie escucha: /nao/set_leds') and 'make bringup' in texto
+    assert alerta_robot(None, mal) == texto        # el game_manager arrancó con el robot caído
+    assert alerta_robot(mal, dict(mal)) is None
+    assert alerta_robot(mal, bien) == 'Robot: volvieron todas las interfaces de /nao.'
+    assert alerta_robot(bien, None) is None
+
+
+def test_config_salud_del_renderer_yaml():
+    s = cargar_config(CONFIG / 'renderer.yaml').salud
+    assert s.periodo_s == 5 and s.confirmar == 2
+    assert s.servicios == ['say', 'go_to_posture', 'point_at']
+    assert s.suscriptores == ['set_leds', 'joint_trajectory']
+    assert ConfigSalud.desde_dict(None) == ConfigSalud()
+    assert ConfigSalud.desde_dict({'periodo_s': 0}).periodo_s == 0
+    for malo in ({'servicios': ['bailar']}, {'suscriptores': ['speech']}, {'periodo_s': -1},
+                 {'confirmar': 0}):
+        with pytest.raises(ValueError):
+            ConfigSalud.desde_dict(malo)

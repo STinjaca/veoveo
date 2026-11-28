@@ -46,6 +46,8 @@ from abc import ABC, abstractmethod
 from dataclasses import dataclass, field
 from typing import Callable, Optional
 
+from veoveo.core.salud_robot import ConfigSalud
+
 FINES_DE_HABLA = ('bloqueante', 'duracion')
 MAX_ERROR = 200          # largo máximo del mensaje de error que viaja en plan_done
 
@@ -318,6 +320,7 @@ class ConfigRenderer:
     cabeza: ConfigCabeza = field(default_factory=ConfigCabeza)
     point_at: ConfigPointAt = field(default_factory=ConfigPointAt)
     animaciones: dict = field(default_factory=dict)
+    salud: ConfigSalud = field(default_factory=ConfigSalud)
 
     @classmethod
     def desde_dict(cls, d: Optional[dict]) -> 'ConfigRenderer':
@@ -333,6 +336,7 @@ class ConfigRenderer:
             cabeza=ConfigCabeza.desde_dict(d.get('cabeza')),
             point_at=ConfigPointAt.desde_dict(d.get('point_at')),
             animaciones=_animaciones(d.get('animaciones')),
+            salud=ConfigSalud.desde_dict(d.get('salud')),
         )
         cfg.validar()
         return cfg

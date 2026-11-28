@@ -278,6 +278,17 @@ test('alerta del sistema si el robot no habla (say fallido en /veoveo/state)', (
     null, CONECTADO), []);
 });
 
+test('alerta del sistema si faltan interfaces del robot (/veoveo/robot en el estado)', () => {
+  const caido = estado({ robot: { ok: false, faltan: ['/nao/set_leds'],
+    detalle: 'nadie escucha: /nao/set_leds' } });
+  const a = L.alertasSistema(caido, null, CONECTADO);
+  assert.deepEqual(a.map((x) => [x.clave, x.nivel]), [['robot', 'mal']]);
+  assert.equal(a[0].texto, 'Robot: falta /nao/set_leds. Relanza make bringup.');
+  assert.deepEqual(L.alertasSistema(estado({ robot: { ok: true, faltan: [], detalle: '' } }),
+    null, CONECTADO), []);
+  assert.deepEqual(L.alertasSistema(estado({ robot: null }), null, CONECTADO), []);
+});
+
 test('latencia de mute a voz del último intento, marcada si pasa de 3 s', () => {
   assert.deepEqual(L.latenciaTexto(null), { texto: '—', alta: false });
   const m = L.registrarEvento(null, { tipo: 'latencia', turn_id: 't1', ms_mute_a_voz: 1240,

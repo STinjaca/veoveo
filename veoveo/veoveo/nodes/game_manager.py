@@ -45,6 +45,7 @@ from veoveo.core.temperatura import FUENTES as FUENTES_TEMPERATURA
 from veoveo.core.temperatura import LectorDiagnostics, MockTemperatura
 from veoveo.core.plans import PlanBuilder
 from veoveo.core.providers import load_session, make_providers
+from veoveo.core.salud_robot import alerta_robot
 from veoveo.core.vision import Detection
 
 QOS_STATE = QoSProfile(depth=1, reliability=ReliabilityPolicy.RELIABLE,
@@ -142,6 +143,9 @@ class GameManager(Node):
         # Estado del event_logger: si no escribe, alerta y queda en /veoveo/state.
         self._registro = None
         self.create_subscription(String, '/veoveo/registro', self._on_registro, QOS_STATE)
+        # Salud de las interfaces de /nao, del behavior_renderer: alerta y /veoveo/state.
+        self._robot = None
+        self.create_subscription(String, '/veoveo/robot', self._on_robot, QOS_STATE)
         self.latencia = MedidorLatencia(time.monotonic)
         self.temperatura = self._fuente_temperatura(session.get('robot') or {})
         self.cli_detect = self.create_client(Detect, '/veoveo/detect')
@@ -316,12 +320,25 @@ class GameManager(Node):
             self._publicar_estado(forzar=True)
     # [/lp]
 
+    @con_lock
+    def _on_robot(self, msg: String):
+        d = self._json(msg, '/veoveo/robot')
+        if d is None:
+            return
+        antes, self._robot = self._robot, d
+        mensaje = alerta_robot(antes, d)
+        if mensaje:
+            self._run([Alerta(mensaje)])
+        else:
+            self._publicar_estado(forzar=True)
+
     def _publicar_evento(self, datos: dict):
         self.pub_events.publish(dumps({'ts': iso_now(), **datos}))
 
     def _publicar_estado(self, forzar: bool = False):
         snap = self.fsm.snapshot()
         snap['registro'] = self._registro
+        snap['robot'] = self._robot
         clave = {k: v for k, v in snap.items() if k != 'tiempo_restante_s'}
         ahora = time.monotonic()
         if forzar or clave != self._estado_publicado or ahora - self._ultimo_state_t >= 1.0:

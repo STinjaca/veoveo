@@ -118,3 +118,17 @@ def test_renderer_completo_sobre_mocks():
     assert [r.posture_name for r in cli['go_to_posture'].reqs] == ['Stand', 'Stand']
     assert cli['point_at'].reqs[0].effector_name == 'LArm'
     assert cab.msgs and leds.msgs[-1].green == 255
+
+
+def test_interfaces_para_el_chequeo_de_salud():
+    from veoveo.core.salud_robot import SERVICIOS_CONOCIDOS, TOPICOS_CONOCIDOS, evaluar_interfaces
+    assert set(SERVICIOS_CONOCIDOS) == set(SERVICIOS)     # el core sabe qué puede pedir
+    robot, cab, leds, cli = hacer()
+    cli['say'].service_is_ready = lambda: False
+    cli['go_to_posture'].service_is_ready = lambda: True
+    cab.get_subscription_count = lambda: 1
+    leds.get_subscription_count = lambda: 0
+    servicios, subs = robot.interfaces(['say', 'go_to_posture'], list(TOPICOS_CONOCIDOS))
+    assert servicios == {'say': False, 'go_to_posture': True}
+    assert subs == {'set_leds': 0, 'joint_trajectory': 1}
+    assert evaluar_interfaces(servicios, subs)['faltan'] == ['/nao/say', '/nao/set_leds']

@@ -4,8 +4,13 @@
   `say_error` de `/veoveo/plan_done`). Avisa al operador cuando el robot deja de
   hablar y cuando vuelve, y pide pausar la sesión tras N planes seguidos sin voz.
   Lo usa la máquina de estados (`SessionFSM.resultado_voz`).
+- `evaluar_interfaces` y `MonitorSalud`: el `behavior_renderer` revisa cada
+  `salud.periodo_s` (renderer.yaml) que estén los servicios y los suscriptores de
+  `/nao` que usa, y publica `/veoveo/robot {ok, faltan, detalle}` cuando cambia.
+  `alerta_robot` arma el texto que el `game_manager` le muestra al operador.
 """
 
+from dataclasses import dataclass, field
 from typing import Optional
 
 MAX_ERROR = 200
@@ -51,4 +56,100 @@ class VozRobot:
             alertas.append(f'Sesión en pausa: {self.racha} planes seguidos sin voz. '
                            f'{REMEDIO} Después, Reanudar.')
         return alertas, pausar
+# [/lp]
+
+
+# ------------------------------------------------- interfaces de /nao (bringup)
+
+# Lo que el behavior_renderer sabe consultar: los servicios para los que tiene
+# cliente y los tópicos que publica (nodes/behavior_renderer.py).
+SERVICIOS_CONOCIDOS = ('say', 'go_to_posture', 'play_animation', 'toggle_breathing',
+                       'point_at', 'set_open_close_hand')
+TOPICOS_CONOCIDOS = ('set_leds', 'joint_trajectory')
+
+
+@dataclass
+class ConfigSalud:
+    """`salud` de renderer.yaml: qué se revisa y cada cuánto."""
+    periodo_s: float = 5.0           # 0 = sin chequeo
+    confirmar: int = 2               # revisiones malas seguidas antes de avisar
+    servicios: list = field(default_factory=lambda: ['say', 'go_to_posture', 'point_at'])
+    suscriptores: list = field(default_factory=lambda: list(TOPICOS_CONOCIDOS))
+
+    @classmethod
+    def desde_dict(cls, d: Optional[dict]) -> 'ConfigSalud':
+        d = d or {}
+        base = cls()
+        cfg = cls(periodo_s=float(d.get('periodo_s', base.periodo_s)),
+                  confirmar=int(d.get('confirmar', base.confirmar)),
+                  servicios=list(d.get('servicios', base.servicios) or []),
+                  suscriptores=list(d.get('suscriptores', base.suscriptores) or []))
+        cfg.validar()
+        return cfg
+
+    def validar(self) -> None:
+        if self.periodo_s < 0:
+            raise ValueError('salud.periodo_s debe ser >= 0')
+        if self.confirmar < 1:
+            raise ValueError('salud.confirmar debe ser >= 1')
+        malos = [s for s in self.servicios if s not in SERVICIOS_CONOCIDOS]
+        if malos:
+            raise ValueError(f'salud.servicios: {malos} no son de {SERVICIOS_CONOCIDOS}')
+        malos = [t for t in self.suscriptores if t not in TOPICOS_CONOCIDOS]
+        if malos:
+            raise ValueError(f'salud.suscriptores: {malos} no son de {TOPICOS_CONOCIDOS}')
+
+
+# [lp:salud-robot]
+def evaluar_interfaces(servicios: dict, suscriptores: dict, ns: str = '/nao') -> dict:
+    """{ok, faltan, detalle} a partir de lo que vio el nodo: `servicios` es
+    {nombre: disponible} y `suscriptores` es {tópico: cuántos suscriptores}."""
+    ns = '/' + ns.strip('/') if ns.strip('/') else ''
+    sin_servicio = [f'{ns}/{s}' for s, listo in servicios.items() if not listo]
+    sin_suscriptor = [f'{ns}/{t}' for t, n in suscriptores.items() if not n]
+    partes = []
+    if sin_servicio:
+        partes.append('servicio no disponible: ' + ', '.join(sin_servicio))
+    if sin_suscriptor:
+        partes.append('nadie escucha: ' + ', '.join(sin_suscriptor))
+    faltan = sin_servicio + sin_suscriptor
+    return {'ok': not faltan, 'faltan': faltan, 'detalle': '; '.join(partes)}
+
+
+class MonitorSalud:
+    """Decide cuándo publicar el estado del robot: solo cuando cambia. Una revisión
+    mala se confirma `confirmar` veces seguidas antes de avisar (al arrancar, el
+    descubrimiento de DDS tarda); la recuperación se avisa de inmediato."""
+
+    def __init__(self, confirmar: int = 2):
+        self.confirmar = max(1, int(confirmar))
+        self.publicado: Optional[dict] = None
+        self._malas = 0
+
+    def revisar(self, estado: dict) -> Optional[dict]:
+        """El estado a publicar si cambió; None si no hay nada que publicar."""
+        if estado['ok']:
+            self._malas = 0
+        else:
+            self._malas += 1
+            if self._malas < self.confirmar:
+                return None
+        p = self.publicado
+        if p is not None and p['ok'] == estado['ok'] and p['faltan'] == estado['faltan']:
+            return None
+        self.publicado = dict(estado)
+        return self.publicado
+
+
+def alerta_robot(antes: Optional[dict], nuevo: Optional[dict]) -> Optional[str]:
+    """Texto de la alerta al operador cuando cambia /veoveo/robot; None si no hace falta."""
+    if not nuevo:
+        return None
+    if nuevo.get('ok') is False:
+        if antes and antes.get('ok') is False and antes.get('faltan') == nuevo.get('faltan'):
+            return None
+        return f'Robot: {nuevo.get("detalle") or "faltan interfaces de /nao"}. {REMEDIO}'
+    if antes and antes.get('ok') is False:
+        return 'Robot: volvieron todas las interfaces de /nao.'
+    return None
 # [/lp]
