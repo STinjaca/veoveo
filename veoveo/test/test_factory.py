@@ -53,8 +53,8 @@ def test_provider_name(session, nombre):
 
 
 def test_provider_desconocido_falla():
-    with pytest.raises(ProviderError, match='openai'):
-        provider_name({'modelos': {'provider': 'openai'}})
+    with pytest.raises(ProviderError, match='ninguno'):
+        provider_name({'modelos': {'provider': 'ninguno'}})
 
 
 def test_genai_sin_modelos_no_cae_en_mock():
