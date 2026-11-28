@@ -8,6 +8,10 @@
   `modelos.razonamiento.<interfaz>`. Si falta un modelo o una credencial, falla de
   forma explícita en lugar de caer en el mock, para que una sesión nunca use
   pistas falsas sin darse cuenta.
+- `openai`: cualquier backend OpenAI-compatible (Ollama, Docker Model Runner, LM
+  Studio, vLLM…) en `modelos.base_url` o VEOVEO_LLM_BASE_URL. Mismos puertos, prompts,
+  plazos y reintentos que `genai`; solo cambia el transporte (core/openai_compat.py).
+  Es para desarrollo y pruebas locales, no un proveedor del estudio (issue #3).
 """
 
 from dataclasses import dataclass
@@ -22,7 +26,7 @@ from veoveo.core.judge_llm import JudgeLLM, MockJudgeLLM
 from veoveo.core.prompts import load_prompts
 from veoveo.core.vision import MockVisionProvider, VisionProvider
 
-PROVIDERS = ('mock', 'genai')
+PROVIDERS = ('mock', 'genai', 'openai')
 DEFAULT_PROVIDER = 'mock'
 # Una clave de modelo por interfaz: detección, pista 1, pista 2 (ClueLLM) y juez.
 INTERFACES = ('vision', 'pista1', 'pista2', 'juez')
@@ -101,19 +105,27 @@ def make_providers(session: dict, config_dir, catalog: Catalog = None,
                                     version_deteccion=prompts['deteccion'].version)
         clue = MockClueLLM(version_prompt=prompts['pista2'].version)
         return Providers(nombre, vision, llm, clue)
-    return _make_genai(session, config_dir, transporte)
+    return _make_genai(session, config_dir, transporte, nombre)
 
 
-def _make_genai(session: dict, config_dir: Path, transporte=None) -> Providers:
+def _make_genai(session: dict, config_dir: Path, transporte=None,
+                nombre: str = 'genai') -> Providers:
     from veoveo.core.genai_provider import (ClienteGemini, GenaiClueLLM, GenaiError,
                                             GenaiJudgeLLM, GenaiVisionProvider)
     modelos = modelos_por_interfaz(session)
     prompts = load_prompts(config_dir)
     timeout = float((session.get('juez') or {}).get('llm_timeout_s', 2.0))
     try:
-        cliente = ClienteGemini(timeout_s=timeout, transporte=transporte)
+        if nombre == 'openai':
+            import os
+            from veoveo.core.openai_compat import ENV_API_KEY, TransporteOpenAI, base_url_de
+            transporte = transporte or TransporteOpenAI(base_url_de(session),
+                                                        os.environ.get(ENV_API_KEY))
+            cliente = ClienteGemini(timeout_s=timeout, transporte=transporte, backend='openai')
+        else:
+            cliente = ClienteGemini(timeout_s=timeout, transporte=transporte)
     except GenaiError as e:
-        raise ProviderError(f'provider genai: {e}') from None
+        raise ProviderError(f'provider {nombre}: {e}') from None
     vision = GenaiVisionProvider(cliente, modelos['vision'][0], prompts['deteccion'],
                                  modelos['pista1'][0], prompts['pista1'],
                                  razonamiento_deteccion=modelos['vision'][1],
@@ -124,5 +136,5 @@ def _make_genai(session: dict, config_dir: Path, transporte=None) -> Providers:
                          razonamiento=modelos['juez'][1])
     clue = GenaiClueLLM(cliente, modelos['pista2'][0], prompts['pista2'],
                         razonamiento=modelos['pista2'][1])
-    return Providers('genai', vision, juez, clue)
+    return Providers(nombre, vision, juez, clue)
 # [/lp]

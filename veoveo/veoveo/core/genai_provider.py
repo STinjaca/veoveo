@@ -199,9 +199,11 @@ class ClienteGemini:
     """
 
     def __init__(self, timeout_s: float = 2.0, transporte=None, env=None,
-                 reloj=time.monotonic, dormir=time.sleep):
+                 reloj=time.monotonic, dormir=time.sleep, backend: Optional[str] = None):
         self.env = os.environ if env is None else env
-        self.backend = backend_desde_entorno(self.env)
+        # Con un transporte que no es el del SDK de Google (p. ej. openai_compat), el
+        # backend se pasa explícito y no se exigen credenciales de Google.
+        self.backend = backend or backend_desde_entorno(self.env)
         self.timeout_s = timeout_s
         self._transporte = transporte
         self.reloj = reloj

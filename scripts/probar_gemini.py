@@ -195,6 +195,10 @@ def resumen_casos(intentos: list) -> str:
 def main(argv=None):
     p = argparse.ArgumentParser(description=__doc__.split('\n\n')[0])
     p.add_argument('--sesion', type=Path, default=CONFIG / 'session.yaml')
+    p.add_argument('--provider', default='genai', choices=('genai', 'openai'),
+                   help='openai = backend OpenAI-compatible (Ollama, Docker Model Runner…)')
+    p.add_argument('--base-url', help='endpoint del provider openai (p. ej. '
+                   'http://host.docker.internal:11434/v1)')
     p.add_argument('--repeticiones', type=int, default=5)
     p.add_argument('--timeout', type=float, help='plazo por llamada (por defecto juez.llm_timeout_s)')
     p.add_argument('--modelo', action='append', help='interfaz=modelo, p. ej. juez=gemini-3.8-flash')
@@ -212,7 +216,9 @@ def main(argv=None):
 
     sesion = copy.deepcopy(load_session(a.sesion))
     modelos = sesion.setdefault('modelos', {})
-    modelos['provider'] = 'genai'
+    modelos['provider'] = a.provider
+    if a.base_url:
+        modelos['base_url'] = a.base_url
     modelos.update(pares(a.modelo, 'modelo'))
     razon = dict(modelos.get('razonamiento') or {})
     razon.update(pares(a.razonamiento, 'razonamiento'))
