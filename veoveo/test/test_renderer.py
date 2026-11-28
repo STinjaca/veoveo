@@ -581,3 +581,19 @@ def test_los_momentos_toman_su_color_de_la_config():
                       {'type': 'set_leds', 'color': 'fallo'}, {'type': 'set_leds', 'color': 'verde'}))
     rend.paso()
     assert [d['rgb'] for d in robot.datos('leds')][:3] == [(0, 255, 255), (255, 160, 0), (0, 255, 0)]
+
+
+def test_giro_sin_fundido_para_no_bloquear_el_nodo_de_leds():
+    """ALLeds.fadeRGB bloquea durante el fundido: con fundidos el giro se encolaba."""
+    fundidos = []
+    giro = GiroOjos(lambda n, r, g, b, d: fundidos.append(d), 'FaceLeds', ['L0', 'L1'], 0.005, 0.5)
+    giro.iniciar((0, 0, 200), 0.05)
+    giro._hilo.join(timeout=2)
+    assert fundidos and set(fundidos) == {0.0}
+
+
+def test_set_leds_usa_el_fundido_de_la_config():
+    rend, robot, *_ = hacer({'ojos': {'fade_s': 0.15}})
+    rend.recibir(plan('p', {'type': 'set_leds', 'color': 'azul'}))
+    rend.paso()
+    assert robot.datos('leds')[0]['duracion'] == 0.15
