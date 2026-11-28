@@ -48,20 +48,26 @@ respiracion:
 ojos:
   grupo: FaceLeds
   segmentos: [FaceLed0, FaceLed1, FaceLed2, FaceLed3, FaceLed4, FaceLed5, FaceLed6, FaceLed7]
-  periodo_s: 0.08          # un segmento cada 80 ms
+  periodo_s: 0.2           # un segmento cada 200 ms (una vuelta en 1,6 s; a 80 ms no se distinguía en Orion)
   tenue: 0.15              # brillo de los segmentos apagados (fracción del color)
   t_defecto_s: 1.5
   # Color de los ojos por momento del juego (los planes usan estos nombres). Nombre,
-  # #rrggbb o [r, g, b]. Sin rojo para los fallos: con niños, ámbar.
+  # #rrggbb o [r, g, b]. Paleta según la experiencia del grupo SinfonIA con Nova
+  # (Ramírez Rojas, 2024, "Robot Nova, de objeto tecnológico a producto cultural",
+  # tesis de maestría, Uniandes, pp. 68-70): azul = escucha atenta y "el color que menos
+  # causa miedo"; blanco = habla de tú a tú; verde = cuando hace un movimiento; rojo,
+  # emociones negativas; amarillo, en el lab "da miedo la forma en la que los mira".
+  # En Orion (nov. 2026) el amarillo y el ámbar se vieron tétricos: no se usan.
+  # Rosado: suavidad y calidez (misma tesis, p. 46).
   colores:
     normal:   blanco
-    coro:     amarillo
-    pista:    cian
+    coro:     blanco
+    pista:    blanco
     turno:    blanco
     escucha:  azul
-    pensando: violeta
-    fallo:    "#ffa000"
-    acierto:  verde
+    pensando: azul         # giro lento: sigue "escuchando" mientras decide
+    fallo:    blanco       # sin color negativo: la frase y el gesto ya dicen que no
+    acierto:  verde        # acompaña el gesto de celebración
     revelar:  rosado
 
 # play_animation {nombre}: servicio /nao/play_animation (naoqi_manipulation), que
