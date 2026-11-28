@@ -306,6 +306,51 @@ def test_en_pausa_los_planes_se_retienen_hasta_reanudar(catalogo_real):
     assert plan(eff).tipo == 'pista'
 
 
+# --- Voz del robot (say fallidos en plan_done) ---------------------------------
+
+SOCKET = 'Error in say service: Socket is not connected'
+
+
+def test_say_fallido_alerta_y_queda_en_el_estado(catalogo_real):
+    m, _ = make(catalogo_real)
+    eff = m.start()
+    eff = m.barrido_listo(ve('taza'))
+    alerta = m.resultado_voz(1, 1, SOCKET)
+    assert [a.mensaje for a in of(alerta, Alerta)][0].startswith('El robot no está hablando')
+    assert m.snapshot()['voz'] == {'ok': False, 'racha': 1, 'error': SOCKET}
+    assert not m.pausado                         # sin pausa configurada
+    assert plan(done(m, eff)).tipo == 'pista'    # la ronda sigue
+    assert of(m.resultado_voz(1, 0), Alerta)     # volvió a hablar
+    assert m.snapshot()['voz']['ok'] is True
+
+
+def test_n_planes_sin_voz_pausan_y_retienen_el_siguiente_plan(catalogo_real):
+    m, _ = make(catalogo_real, pausa_tras_planes_sin_voz=2)
+    eff = m.start()
+    eff = m.barrido_listo(ve('taza'))
+    assert m.resultado_voz(1, 1, SOCKET) and not m.pausado
+    eff = done(m, eff)                           # coro mudo → pista 1
+    efectos = m.resultado_voz(1, 1, SOCKET)      # pista 1 muda: pausa
+    assert m.pausado
+    ctl, = events(efectos, 'control')
+    assert (ctl['cmd'], ctl['quien'], ctl['motivo']) == ('pause', 'sistema', 'sin_voz')
+    assert 'Sesión en pausa' in of(efectos, Alerta)[-1].mensaje
+    assert of(done(m, eff), Plan) == []          # lo que sigue espera a reanudar
+    assert plan(m.control('resume')).tipo == 'turno'
+
+
+def test_sin_voz_no_pausa_antes_de_iniciar(catalogo_real):
+    m, _ = make(catalogo_real, pausa_tras_planes_sin_voz=1)
+    m.resultado_voz(1, 1, SOCKET)
+    assert not m.pausado and m.estado == F.INICIO
+
+
+def test_pausa_sin_voz_desde_session_yaml():
+    cfg = FsmConfig.from_session({'robot': {'pausa_tras_planes_sin_voz': 3}})
+    assert cfg.pausa_tras_planes_sin_voz == 3
+    assert FsmConfig.from_session({}).pausa_tras_planes_sin_voz == 0
+
+
 # --- Rendición y otros objetos -------------------------------------------------
 
 def test_rendicion_revela(catalogo_real):

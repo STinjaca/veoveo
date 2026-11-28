@@ -54,6 +54,20 @@ ojos:
 # lanzarlo (0 = el gesto acompaña lo que sigue, por ejemplo la frase del coro).
 # Por verificar en Orion: que existan, cuánto duran y que ninguno señale con el brazo.
 animaciones:
-  coro:    {behavior: Stand/Gestures/Enthusiastic_4, s: 0.0}
+  coro:  {behavior: Stand/Gestures/Enthusiastic_4, s: 0.0}
   anuncio: {behavior: Stand/Gestures/Explain_1, s: 0.0}
   acierto: {behavior: Stand/Emotions/Positive/Happy_4, s: 2.5}
+
+# Salud del robot: cada `periodo_s` el renderer revisa que estén los servicios de
+# /nao que usa y que alguien escuche los tópicos que publica (set_leds lo atiende
+# naoqi_miscellaneous; joint_trajectory, naoqi_driver). Si falta algo `confirmar`
+# veces seguidas, publica /veoveo/robot {ok: false, faltan, detalle} y el operador
+# ve el aviso; el remedio es relanzar make bringup. Es una consulta local al grafo
+# de ROS (sin llamadas al robot) y no toca la ruta mute → voz. 0 = sin chequeo.
+# No detecta un nodo de voz vivo pero sin NAOqi: eso lo dicen los say fallidos de
+# plan_done (session.yaml › robot.pausa_tras_planes_sin_voz).
+salud:
+  periodo_s: 5
+  confirmar: 2
+  servicios: [say, go_to_posture, point_at]
+  suscriptores: [set_leds, joint_trajectory]

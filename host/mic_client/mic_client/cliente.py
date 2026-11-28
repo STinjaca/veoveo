@@ -163,8 +163,10 @@ class MicClient:
             if trabajo is None:
                 return
             with self.lock:
-                if trabajo.turn_id in self.gestor.cerrados:
-                    continue                 # se cerró antes de empezar a transcribir
+                motivo = self.gestor.descarte(trabajo)
+            if motivo:                       # se cerró antes de empezar a transcribir
+                log.warning('asr %s descartado antes de transcribir: %s', trabajo.turn_id, motivo)
+                continue
             t0 = time.monotonic()
             try:
                 audio = a_float(trabajo.bloques)
@@ -175,7 +177,12 @@ class MicClient:
                 texto = ''
             stt_ms = round((time.monotonic() - t0) * 1000)
             with self.lock:
+                motivo = self.gestor.descarte(trabajo)
                 self._aplicar(self.gestor.transcripcion_lista(trabajo, texto, stt_ms))
+            if motivo:
+                log.warning('asr %s descartado tras transcribir (%d ms): %s', trabajo.turn_id,
+                            stt_ms, motivo)
+                continue
             log.info('asr %s: %d caracteres en %d ms%s', trabajo.turn_id, len(texto), stt_ms,
                      f' ({texto!r})' if self.verbose else '')
     # [/lp]

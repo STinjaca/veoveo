@@ -96,6 +96,32 @@ def test_un_turno_nuevo_reemplaza_al_anterior():
     assert g.transcripcion_lista(trabajo, 'x', 1) == []     # t1 ya no es el turno
 
 
+def test_reabrir_un_turn_id_cerrado_es_un_turno_nuevo():
+    # Al reiniciar el game_manager los turn_id vuelven a empezar: r1-t1 se cerró en la
+    # sesión anterior y se abre otra vez. Su intento nuevo sí se publica.
+    g = GestorTurnos()
+    g.mensaje_turno({'turn_id': 'r1-t1', 'seat': 1})
+    g.mensaje_turno({'turn_id': 'r1-t1', 'cerrar': True})
+    g.mensaje_turno({'turn_id': 'r1-t1', 'seat': 2})
+    assert 'r1-t1' not in g.cerrados
+    assert publicados(g.unmute(1.0), MIC_EVENT)
+    trabajo = [e for e in g.mute(2.0) if isinstance(e, Transcribir)][0]
+    assert g.descarte(trabajo) is None
+    asr, = publicados(g.transcripcion_lista(trabajo, 'la taza', 100), ASR)
+    assert asr['turn_id'] == 'r1-t1' and asr['seat'] == 2
+
+
+def test_trabajo_de_una_apertura_cerrada_se_descarta_aunque_se_reabra():
+    g = GestorTurnos()
+    g.mensaje_turno({'turn_id': 'r1-t1', 'seat': 1})
+    g.unmute(1.0)
+    viejo = [e for e in g.mute(2.0) if isinstance(e, Transcribir)][0]
+    g.mensaje_turno({'turn_id': 'r1-t1', 'cerrar': True})
+    assert g.descarte(viejo) == 'el turno se cerró'
+    g.mensaje_turno({'turn_id': 'r1-t1', 'seat': 1})     # se reabre el mismo id
+    assert g.transcripcion_lista(viejo, 'x', 1) == []    # el trabajo viejo sigue fuera
+
+
 def test_intento_demasiado_largo_se_cierra_solo():
     g = GestorTurnos(max_s=0.5)
     g.mensaje_turno({'turn_id': 't1', 'seat': 1})
@@ -238,6 +264,34 @@ def test_cliente_respeta_cerrar_durante_la_transcripcion(cliente):
     t.recibir('/veoveo/turn', {'turn_id': 'r1-t1', 'cerrar': True})
     time.sleep(0.8)
     assert not any(tp == ASR for tp, _ in t.salida)
+
+
+def test_cliente_publica_un_turn_id_repetido_tras_reiniciar_el_juego(cliente, caplog):
+    c, t, fuente = cliente(['la taza', 'el dado'])
+    t.recibir('/veoveo/turn', {'turn_id': 'r1-t1', 'seat': 1})
+    fuente.decir(voz(300))
+    t.esperar(lambda s: sum(tp == ASR for tp, _ in s) == 1)
+    t.recibir('/veoveo/turn', {'turn_id': 'r1-t1', 'cerrar': True})
+    # El game_manager se reinicia y vuelve a abrir r1-t1.
+    t.recibir('/veoveo/turn', {'turn_id': 'r1-t1', 'seat': 3})
+    fuente.decir(voz(300))
+    t.esperar(lambda s: sum(tp == ASR for tp, _ in s) == 2)
+    assert t.salida[-1][1]['turn_id'] == 'r1-t1' and t.salida[-1][1]['seat'] == 3
+
+
+def test_cliente_loguea_la_transcripcion_descartada(cliente, caplog):
+    c, t, fuente = cliente(['la gorra'], demora=0.5)
+    t.recibir('/veoveo/turn', {'turn_id': 'r4-t2', 'seat': 1})
+    fuente.decir(voz(300))
+    t.esperar(lambda s: any(d.get('evento') == 'mute' for _, d in s))
+    with caplog.at_level('WARNING', logger='mic_client'):
+        t.recibir('/veoveo/turn', {'turn_id': 'r4-t2', 'cerrar': True})
+        fin = time.monotonic() + 3
+        while not caplog.records and time.monotonic() < fin:
+            time.sleep(0.05)
+    assert not any(tp == ASR for tp, _ in t.salida)
+    msg = ' '.join(r.getMessage() for r in caplog.records)
+    assert 'r4-t2' in msg and 'descartado' in msg and 'se cerró' in msg
 
 
 def test_cliente_sin_turno_no_publica(cliente):

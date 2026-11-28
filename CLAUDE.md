@@ -52,11 +52,12 @@ Los tópicos llevan JSON dentro de `std_msgs/String`, igual que en Peña. La ún
 | `/veoveo/asr` | tópico | mic → gm | `{turn_id, seat, text, t_unmute, t_mute, stt_ms}` |
 | `/veoveo/detect` | servicio `Detect` | gm → vision | req: `zone, catalog_ids[], target_id` (vacío = solo detectar); resp: `ok, detections_json, clues_json, error` |
 | `/veoveo/plan` | tópico | gm → renderer | `{meta:{plan_id}, actions:[…]}` |
-| `/veoveo/plan_done` | tópico | renderer → gm | `{plan_id, ok, ms}` |
+| `/veoveo/plan_done` | tópico | renderer → gm | `{plan_id, ok, ms, says, say_fallidos, say_error}`; con say fallidos el gm alerta, pone `voz` en `/veoveo/state` y puede pausar (`robot.pausa_tras_planes_sin_voz`) |
 | `/veoveo/control` | tópico | consola → gm | `{cmd, args}`: pause, resume, repeat, skip, end, fix_transcript, fix_verdict, veto_clue, no_record |
 | `/veoveo/state` | tópico, QoS transient local | gm → consola | Estado, ronda, modo, k, intentos y puesto actual |
 | `/veoveo/events` | tópico | todos → logger | Un evento por mensaje |
 | `/veoveo/registro` | tópico, QoS transient local | logger → gm | `{ok, error, perdidos}` al arrancar y cuando cambia; el gm lo pone en `/veoveo/state` (`registro`) y alerta al operador |
+| `/veoveo/robot` | tópico, QoS transient local | renderer → gm | `{ok, faltan[], detalle}` cuando cambia la salud de las interfaces de `/nao` (`renderer.yaml` › `salud`); el gm lo pone en `/veoveo/state` (`robot`) y alerta al operador |
 
 ### Estados de la ronda (game_manager)
 
@@ -109,7 +110,7 @@ Todo vive en `ros2_naoqi_ws/src/veoveo/`. colcon encuentra los dos paquetes ROS 
 ```
 ros2_naoqi_ws/src/veoveo/  # raíz del repo git, aquí va este CLAUDE.md
 veoveo/                    # ament_python
-  veoveo/core/             # fsm.py, judge.py, determinista.py, judge_llm.py, guion.py, clue_llm.py, catalog.py, plans.py, renderer.py, reacciones.py, frases.py, prompts.py, latencia.py, event_log.py, providers.py, genai_provider.py, temperatura.py, calibracion.py, text.py, vision.py (sin ROS)
+  veoveo/core/             # fsm.py, judge.py, determinista.py, judge_llm.py, guion.py, clue_llm.py, catalog.py, plans.py, renderer.py, reacciones.py, frases.py, prompts.py, latencia.py, event_log.py, providers.py, genai_provider.py, temperatura.py, salud_robot.py, calibracion.py, text.py, vision.py (sin ROS)
   veoveo/nodes/            # game_manager.py, vision_node.py, behavior_renderer.py, event_logger.py, fake_renderer.py, calibrar.py, fake_joint_states.py
   config/                  # catalog.yaml, calibration.yaml, session.yaml, renderer.yaml, frases.yaml, filtros.yaml, mock_vision.yaml, prompts/ (deteccion, pista1, pista2, juez)
   requirements-genai.txt   # google-genai con versión fija
