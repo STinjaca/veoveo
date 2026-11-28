@@ -38,3 +38,24 @@ def test_sin_aperturas_ni_velocidad_no_cambia():
 
 def test_vacio():
     assert preparar('') == '' and preparar(None) == ''
+
+
+@pytest.mark.parametrize('entra, sale', [
+    ('¡Excelente, qué buen ojo! ¡Sí, era la botella!', '¡Excelente, qué buen ojo, sí, era la botella!'),
+    ('Esa no es. ¡Ánimo!', 'Esa no es, ¡ánimo!'),
+    ('No es eso. Puesto 3, ¿qué es?', 'No es eso, puesto 3, ¿qué es?'),
+    ('¡Casi! Sigan intentando.', '¡Casi! Sigan intentando.'),     # exclamación a mitad: no
+    ('¿Listos? ¡Aquí vamos!', '¿Listos? ¡Aquí vamos!'),           # pregunta a mitad: no
+    ('Era la sombrilla.', 'Era la sombrilla.'),
+])
+def test_une_oraciones_cortas(entra, sale):
+    assert preparar(entra, unir_oraciones=True) == sale
+
+
+def test_no_une_frases_largas():
+    largo = 'Esta es una frase bastante larga para el robot. Y esta otra también lo es bastante.'
+    assert preparar(largo, unir_oraciones=True, unir_max_palabras=10) == largo
+
+
+def test_unir_esta_apagado_por_defecto():
+    assert preparar('Esa no es. ¡Ánimo!') == 'Esa no es. ¡Ánimo!'
