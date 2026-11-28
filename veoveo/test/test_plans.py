@@ -39,9 +39,10 @@ def dichos(plan):
 def test_formato_de_pena_y_say_bloqueante(pb):
     p = pb.build(Plan('r1-p1', 'turno', {'seat': 7, 'tras_fallo': False}))
     assert p['meta'] == {'plan_id': 'r1-p1', 'tipo': 'turno'}
-    assert p['actions'][1] == {'type': 'say', 'text': 'Puesto 7, ¿qué es?', 'language': 'es',
+    assert p['actions'][0] == {'type': 'set_leds', 'color': 'turno'}
+    assert p['actions'][2] == {'type': 'say', 'text': 'Puesto 7, ¿qué es?', 'language': 'es',
                                'animated': False, 'async': False}
-    assert tipos(p) == ['play_animation', 'say', 'breathing']
+    assert tipos(p) == ['set_leds', 'play_animation', 'say', 'breathing']
 
 
 def test_coro(pb):
@@ -87,14 +88,15 @@ def test_revelar_acierto_mira_senala_con_brazo_izquierdo_y_leds_verdes(pb):
     assert p['actions'][2] == {'type': 'look_at', 'yaw': 0.72, 'pitch': 0.15, 't': 0.8}
     assert p['actions'][3] == {'type': 'point_at', 'x': 1.2, 'y': 0.9, 'z': -0.1,
                                'effector': 'LArm', 'frame': 'TORSO'}
-    assert p['actions'][4] == {'type': 'set_leds', 'color': 'verde'}
+    assert p['actions'][4] == {'type': 'set_leds', 'color': 'acierto'}
 
 
 def test_revelar_sin_acierto_brazo_derecho_y_sin_leds_verdes(pb):
     p = pb.build(Plan('x', 'revelar', {'objeto': 'zapato', 'acierto': False, 'motivo': '9_fallos'}))
     assert dichos(p) == ['Era el zapato.']
-    assert tipos(p) == ['breathing', 'say', 'look_at', 'point_at', 'breathing']
-    assert p['actions'][3]['effector'] == 'RArm'
+    assert tipos(p) == ['breathing', 'set_leds', 'say', 'look_at', 'point_at', 'breathing']
+    assert p['actions'][1] == {'type': 'set_leds', 'color': 'revelar'}
+    assert p['actions'][4]['effector'] == 'RArm'
 
 
 @pytest.mark.parametrize('motivo, texto', [
@@ -114,7 +116,7 @@ def test_revelar_tras_correccion_pide_perdon(pb):
 
 def test_revelar_objeto_sin_calibrar_solo_habla(pb):
     p = pb.build(Plan('x', 'revelar', {'objeto': 'jarra', 'acierto': False, 'motivo': 'rendicion'}))
-    assert tipos(p) == ['breathing', 'say', 'breathing'] and dichos(p) == ['Era la jarra.']
+    assert tipos(p) == ['breathing', 'set_leds', 'say', 'breathing'] and dichos(p) == ['Era la jarra.']
 
 
 def test_correcciones(pb):
@@ -202,3 +204,15 @@ def test_textos_de_la_maquina_de_estados_mandan(pb):
     no = pb.build(Plan('x', 'revelar', {'objeto': 'taza', 'acierto': False, 'motivo': 'tiempo',
                                         'reaccion': '¡Bravo!'}))
     assert dichos(no) == ['Se acabó el tiempo. Era la taza.']
+
+
+def test_turno_tras_fallo_pone_los_ojos_en_color_de_fallo(pb):
+    p = pb.build(Plan('x', 'turno', {'seat': 2, 'tras_fallo': True}))
+    assert p['actions'][0] == {'type': 'set_leds', 'color': 'fallo'}
+
+
+def test_coro_y_pista_tienen_su_color(pb):
+    coro = pb.build(Plan('c', 'coro', {}))
+    pista = pb.build(Plan('x', 'pista', {'k': 1, 'tipo': 'color', 'texto': 'roja'}))
+    assert {'type': 'set_leds', 'color': 'coro'} in coro['actions']
+    assert {'type': 'set_leds', 'color': 'pista'} in pista['actions']

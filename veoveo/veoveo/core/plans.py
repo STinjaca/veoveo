@@ -35,9 +35,17 @@ from veoveo.core.catalog import Catalog, CatalogObject
 from veoveo.core.fsm import Plan
 
 LOOK_T = 0.8          # s que tarda el giro de cabeza
-LED_NORMAL = 'blanco'
-LED_ACIERTO = 'verde'
-LED_ESCUCHA = 'azul'
+# Ojos por momento del juego: nombres lógicos; el color de cada uno va en
+# config/renderer.yaml › ojos.colores (si falta, el renderer usa blanco).
+LED_NORMAL = 'normal'
+LED_CORO = 'coro'
+LED_PISTA = 'pista'
+LED_TURNO = 'turno'
+LED_ESCUCHA = 'escucha'
+LED_PENSANDO = 'pensando'
+LED_FALLO = 'fallo'
+LED_ACIERTO = 'acierto'
+LED_REVELAR = 'revelar'
 EYES_SPIN_S = 1.5
 ESCUCHA_PITCH = 0.12  # rad que inclina la cabeza (hacia abajo) al escuchar, sobre la pose de la clase
 
@@ -154,7 +162,7 @@ class PlanBuilder:
     def _coro(self, d: dict) -> list:
         pausa = d.get('pausa_s', 2.0)
         intro = [say(d['intro'])] if d.get('intro') else []
-        return [breathing(False), leds(LED_NORMAL), *look_at(_pose_clase(self.cal)), *intro,
+        return [breathing(False), leds(LED_CORO), *look_at(_pose_clase(self.cal)), *intro,
                 animation('coro'), say(FRASES['veo_veo']), wait(pausa),
                 animation('coro'), say(FRASES['una_cosita']), wait(pausa)]
 
@@ -169,7 +177,7 @@ class PlanBuilder:
         if d['k'] > 1:
             prefijo += FRASES['otra_pista']
             texto = texto[0].lower() + texto[1:]
-        return [breathing(False), leds(LED_NORMAL), *look_at(_pose_clase(self.cal)),
+        return [breathing(False), leds(LED_PISTA), *look_at(_pose_clase(self.cal)),
                 say(prefijo + texto)]
 
     def _turno(self, d: dict) -> list:
@@ -179,7 +187,8 @@ class PlanBuilder:
             prefijo = FRASES['no_es'] if d.get('tras_fallo') else ''
         anuncio = d.get('anuncio') or FRASES['turno'].format(seat=d['seat'])
         # Gesto abierto hacia la clase; nunca señala a un estudiante. Luego espera respirando.
-        return [animation('anuncio'), say(prefijo + anuncio), breathing(True)]
+        color = LED_FALLO if (d.get('tras_fallo') or d.get('reaccion')) else LED_TURNO
+        return [leds(color), animation('anuncio'), say(prefijo + anuncio), breathing(True)]
 
     # [lp:plan-escuchando]
     def _escuchando(self, d: dict) -> list:
@@ -191,7 +200,7 @@ class PlanBuilder:
     def _pensando(self, d: dict) -> list:
         """Mute: ojos girando mientras el juez decide; disimula su latencia."""
         frase = [say(d['frase'])] if d.get('frase') else []
-        return [eyes_spin(), *frase, breathing(True)]
+        return [eyes_spin(LED_PENSANDO), *frase, breathing(True)]
     # [/lp]
 
     # [lp:plan-revelar]
@@ -211,6 +220,8 @@ class PlanBuilder:
                    *look_at(cal_obj.get('mirar')), *point_at(cal_obj.get('punto'))]
         if d.get('acierto'):
             actions += [leds(LED_ACIERTO), animation('acierto')]
+        else:
+            actions.insert(1, leds(LED_REVELAR))
         return actions + [breathing(True)]
     # [/lp]
 

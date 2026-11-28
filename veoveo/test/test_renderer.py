@@ -483,7 +483,7 @@ def test_giro_real_detenido_no_restaura_el_color():
 
 def test_plan_pensando_usa_t():
     from veoveo.core.plans import eyes_spin
-    assert eyes_spin() == {'type': 'eyes_spin', 'color': 'blanco', 't': 1.5}
+    assert eyes_spin() == {'type': 'eyes_spin', 'color': 'normal', 't': 1.5}
 
 
 # ----------------------------------------------------------- play_animation
@@ -533,3 +533,32 @@ def test_renderer_yaml_resuelve_todos_los_gestos_de_los_planes():
     assert set(ANIMACIONES) <= set(cfg.animaciones)
     for a in cfg.animaciones.values():
         assert not a.behavior.startswith('animations/') and a.behavior.startswith('Stand/')
+
+
+# ------------------------------------------------------------- TTS y ojos
+
+def test_say_pasa_por_el_preparador_del_tts():
+    rend, robot, *_ = hacer({'habla': {'velocidad': 85}})
+    rend.recibir(plan('p', say('Puesto 3, qué es?')))
+    rend.paso()
+    assert robot.datos('say')[0]['texto'] == '\\rspd=85\\Puesto 3, ¿qué es?'
+
+
+def test_velocidad_100_no_agrega_etiqueta():
+    rend, robot, *_ = hacer({'habla': {'velocidad': 100}})
+    rend.recibir(plan('p', say('¿Qué es?')))
+    rend.paso()
+    assert robot.datos('say')[0]['texto'] == '¿Qué es?'
+
+
+def test_velocidad_fuera_de_rango_falla_al_cargar():
+    with pytest.raises(ValueError, match='habla.velocidad'):
+        ConfigRenderer.desde_dict({'habla': {'velocidad': 20}})
+
+
+def test_los_momentos_toman_su_color_de_la_config():
+    rend, robot, *_ = hacer({'ojos': {'colores': {'pista': 'cian', 'fallo': '#ffa000'}}})
+    rend.recibir(plan('p', {'type': 'set_leds', 'color': 'pista'},
+                      {'type': 'set_leds', 'color': 'fallo'}, {'type': 'set_leds', 'color': 'verde'}))
+    rend.paso()
+    assert [d['rgb'] for d in robot.datos('leds')][:3] == [(0, 255, 255), (255, 160, 0), (0, 255, 0)]

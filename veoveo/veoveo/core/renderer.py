@@ -46,6 +46,8 @@ from abc import ABC, abstractmethod
 from dataclasses import dataclass, field
 from typing import Callable, Optional
 
+from veoveo.core.tts import preparar as preparar_tts
+
 FINES_DE_HABLA = ('bloqueante', 'duracion')
 
 
@@ -272,6 +274,7 @@ class ConfigOjos:
     periodo_s: float = 0.08
     tenue: float = 0.15
     t_defecto_s: float = 1.5
+    colores: dict = field(default_factory=dict)   # momento del juego -> color
 
     @classmethod
     def desde_dict(cls, d: Optional[dict]) -> 'ConfigOjos':
@@ -282,7 +285,14 @@ class ConfigOjos:
         return cls(grupo=str(d.get('grupo', cls.grupo)), segmentos=segs,
                    periodo_s=float(d.get('periodo_s', cls.periodo_s)),
                    tenue=float(d.get('tenue', cls.tenue)),
-                   t_defecto_s=float(d.get('t_defecto_s', cls.t_defecto_s)))
+                   t_defecto_s=float(d.get('t_defecto_s', cls.t_defecto_s)),
+                   colores={str(k): v for k, v in (d.get('colores') or {}).items()})
+
+    def color(self, valor):
+        """RGB de un momento del juego (`colores` en renderer.yaml) o de un color directo."""
+        if isinstance(valor, str) and valor in self.colores:
+            valor = self.colores[valor]
+        return _parse_color(valor)
 
 
 @dataclass
@@ -311,6 +321,8 @@ class ConfigRenderer:
     fin_de_habla: str = 'bloqueante'
     palabras_por_s: float = 2.5
     margen_habla_s: float = 0.3
+    velocidad_tts: int = 100           # \rspd del TTS (core/tts.py); 100 = la del motor
+    aperturas_tts: bool = True         # agrega ¿ y ¡ donde falten (core/tts.py)
     postura_espera_s: float = 0.8      # Peña: espera después de go_to_posture
     ojos: ConfigOjos = field(default_factory=ConfigOjos)
     respiracion_grupo: str = 'Body'
@@ -326,6 +338,8 @@ class ConfigRenderer:
             fin_de_habla=str(d.get('fin_de_habla', cls.fin_de_habla)),
             palabras_por_s=float(habla.get('palabras_por_s', cls.palabras_por_s)),
             margen_habla_s=float(habla.get('margen_s', cls.margen_habla_s)),
+            velocidad_tts=int(habla.get('velocidad', cls.velocidad_tts)),
+            aperturas_tts=bool(habla.get('aperturas', cls.aperturas_tts)),
             postura_espera_s=float(d.get('postura_espera_s', cls.postura_espera_s)),
             ojos=ConfigOjos.desde_dict(d.get('ojos')),
             respiracion_grupo=str((d.get('respiracion') or {}).get('grupo', 'Body')),
@@ -342,6 +356,8 @@ class ConfigRenderer:
                              f'no {self.fin_de_habla!r}')
         if self.palabras_por_s <= 0:
             raise ValueError('habla.palabras_por_s debe ser positivo')
+        if not 50 <= self.velocidad_tts <= 400:
+            raise ValueError('habla.velocidad va de 50 a 400 (% de la del motor)')
 
     def estrategia_fin(self) -> FinDeHabla:
         if self.fin_de_habla == 'duracion':
@@ -565,7 +581,8 @@ class Renderer:
 
     # [lp:accion-say]
     def _accion_say(self, action: dict) -> Resultado:
-        text = str(action.get('text', ''))
+        text = preparar_tts(str(action.get('text', '')), self.cfg.velocidad_tts,
+                            self.cfg.aperturas_tts)
         lang = str(action.get('language', '') or '').lower()
         idioma = 'Spanish' if lang in ('es', 'es-es', 'es_es', 'español', 'spanish', 'spa') else ''
         # `async` del plan se ignora: siempre false; el fin lo decide la estrategia.
@@ -578,7 +595,7 @@ class Renderer:
 
     def _accion_set_leds(self, action: dict) -> Resultado:
         name = str(action.get('name', '') or self.cfg.ojos.grupo)
-        r, g, b = _parse_color(action.get('color'))
+        r, g, b = self.cfg.ojos.color(action.get('color'))
         for k in ('red', 'green', 'blue'):
             if k in action:
                 if k == 'red':
@@ -708,7 +725,7 @@ class Renderer:
             t = float(action.get('t') or self.cfg.ojos.t_defecto_s)
         except (TypeError, ValueError):
             t = self.cfg.ojos.t_defecto_s
-        self.giro.iniciar(_parse_color(action.get('color')), t)
+        self.giro.iniciar(self.cfg.ojos.color(action.get('color')), t)
         return Resultado(True)
     # [/lp]
 

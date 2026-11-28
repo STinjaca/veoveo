@@ -10,6 +10,10 @@ fin_de_habla: bloqueante
 habla:
   palabras_por_s: 2.5
   margen_s: 0.3
+  # Antes de cada say (core/tts.py): agrega ¿ y ¡ donde falten y antepone \rspd=velocidad\.
+  # En Orion, "\rspd=85\¿Qué es?" se entendió completo; sin "¿" la pregunta se corta.
+  velocidad: 85            # % de la velocidad del motor (50–400); 100 = sin etiqueta
+  aperturas: true
 
 postura_espera_s: 0.8     # espera después de go_to_posture (Peña)
 
@@ -47,6 +51,18 @@ ojos:
   periodo_s: 0.08          # un segmento cada 80 ms
   tenue: 0.15              # brillo de los segmentos apagados (fracción del color)
   t_defecto_s: 1.5
+  # Color de los ojos por momento del juego (los planes usan estos nombres). Nombre,
+  # #rrggbb o [r, g, b]. Sin rojo para los fallos: con niños, ámbar.
+  colores:
+    normal:   blanco
+    coro:     amarillo
+    pista:    cian
+    turno:    blanco
+    escucha:  azul
+    pensando: violeta
+    fallo:    "#ffa000"
+    acierto:  verde
+    revelar:  rosado
 
 # play_animation {nombre}: servicio /nao/play_animation (naoqi_manipulation), que
 # antepone "animations/" y lanza el gesto sin esperar a que termine. Los planes usan
