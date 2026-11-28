@@ -55,12 +55,16 @@ ojos:
   fade_s: 0.15             # fundido al cambiar de color; ALLeds lo bloquea, así que corto
   # Color de los ojos por momento del juego (los planes usan estos nombres). Nombre,
   # #rrggbb o [r, g, b]. Paleta según la experiencia del grupo SinfonIA con Nova
-  # (Ramírez Rojas, 2024, "Robot Nova, de objeto tecnológico a producto cultural",
-  # tesis de maestría, Uniandes, pp. 68-70): azul = escucha atenta y "el color que menos
+  # (Ramírez Rojas, 2025, pp. 68-70): azul = escucha atenta y "el color que menos
   # causa miedo"; blanco = habla de tú a tú; verde = cuando hace un movimiento; rojo,
   # emociones negativas; amarillo, en el lab "da miedo la forma en la que los mira".
   # En Orion (nov. 2026) el amarillo y el ámbar se vieron tétricos: no se usan.
-  # Rosado: suavidad y calidez (misma tesis, p. 46).
+  # Rosado al revelar: extrapolación nuestra de la p. 46, donde el rosado es el fondo
+  # de una imagen promocional de Pepper (suavidad y calidez), no un color de ojos. El
+  # tono #ff1493 es decisión nuestra en Orion: el rosado pálido se ve blanco en los LEDs.
+  # Referencia: Ramírez Rojas, L. C. (2025). Robot Nova, de objeto tecnológico a producto
+  # cultural: relación humano-robot en el contexto del grupo SinfonIA [Tesis de Maestría,
+  # Universidad de los Andes]. https://hdl.handle.net/1992/75744
   colores:
     normal:   blanco
     coro:     blanco
