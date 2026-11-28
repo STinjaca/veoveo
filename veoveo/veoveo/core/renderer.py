@@ -213,7 +213,10 @@ class GiroOjos:
 
     def _girar(self, rgb: tuple, t: float, parar: threading.Event) -> None:
         cuadros = cuadros_giro(rgb, self.segmentos, self.tenue)
-        fade = max(0.05, self.periodo_s)
+        # Sin fundido: ALLeds.fadeRGB bloquea al nodo de LEDs durante el fundido, y con
+        # fundidos del largo del periodo los cuadros se encolaban (en Orion el giro
+        # cubría medio círculo). Cada cuadro es instantáneo.
+        fade = 0.0
         self.leds(self.grupo, *(int(c * self.tenue) for c in rgb), fade)
         fin = time.monotonic() + t
         i = 0
@@ -276,6 +279,7 @@ class ConfigOjos:
     periodo_s: float = 0.08
     tenue: float = 0.15
     t_defecto_s: float = 1.5
+    fade_s: float = 0.5        # fundido de set_leds (ALLeds.fadeRGB bloquea ese tiempo)
     colores: dict = field(default_factory=dict)   # momento del juego -> color
 
     @classmethod
@@ -288,6 +292,7 @@ class ConfigOjos:
                    periodo_s=float(d.get('periodo_s', cls.periodo_s)),
                    tenue=float(d.get('tenue', cls.tenue)),
                    t_defecto_s=float(d.get('t_defecto_s', cls.t_defecto_s)),
+                   fade_s=float(d.get('fade_s', cls.fade_s)),
                    colores={str(k): v for k, v in (d.get('colores') or {}).items()})
 
     def color(self, valor):
@@ -620,9 +625,9 @@ class Renderer:
                 if k == 'blue':
                     b = int(action['blue'])
         try:
-            duration = float(action.get('duration', 0.5))
+            duration = float(action.get('duration', self.cfg.ojos.fade_s))
         except (TypeError, ValueError):
-            duration = 0.5
+            duration = self.cfg.ojos.fade_s
         self._leds(name, r, g, b, duration)
         return Resultado(True)
 

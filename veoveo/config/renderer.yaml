@@ -48,9 +48,11 @@ respiracion:
 ojos:
   grupo: FaceLeds
   segmentos: [FaceLed0, FaceLed1, FaceLed2, FaceLed3, FaceLed4, FaceLed5, FaceLed6, FaceLed7]
-  periodo_s: 0.2           # un segmento cada 200 ms (una vuelta en 1,6 s; a 80 ms no se distinguía en Orion)
+  periodo_s: 0.09          # un segmento cada 90 ms: una vuelta en ~0,7 s (elegido en Orion). Cada cuadro es
+                           # instantáneo (sin fundido), así el giro recorre el círculo completo
   tenue: 0.15              # brillo de los segmentos apagados (fracción del color)
   t_defecto_s: 1.5
+  fade_s: 0.15             # fundido al cambiar de color; ALLeds lo bloquea, así que corto
   # Color de los ojos por momento del juego (los planes usan estos nombres). Nombre,
   # #rrggbb o [r, g, b]. Paleta según la experiencia del grupo SinfonIA con Nova
   # (Ramírez Rojas, 2024, "Robot Nova, de objeto tecnológico a producto cultural",
@@ -68,7 +70,7 @@ ojos:
     pensando: azul         # giro lento: sigue "escuchando" mientras decide
     fallo:    blanco       # sin color negativo: la frase y el gesto ya dicen que no
     acierto:  verde        # acompaña el gesto de celebración
-    revelar:  rosado
+    revelar:  "#ff1493"    # rosado intenso: el pálido (255,191,204) se ve blanco en los LEDs de NAO
 
 # play_animation {nombre}: servicio /nao/play_animation (naoqi_manipulation), que
 # antepone "animations/" y lanza el gesto sin esperar a que termine. Los planes usan
