@@ -98,9 +98,10 @@ El juez es **híbrido**, con la comparación local como respaldo del LLM:
 - Cada evento se emite con los campos comunes `ts, sesion, curso, ronda, modo, estado, tipo`. Los tipos están en `docs/diseno.md` § Registro de datos.
 - Credenciales de Gemini solo por variables de entorno, en `.env` (ver `.env.example` y `docs/gcp.md`). Nunca en el repo, en logs ni en eventos: los errores pasan por `sanear`.
 - Los modelos de Gemini son configuración, no código: `modelos.vision`, `modelos.pista1`, `modelos.pista2` y `modelos.juez`, más `modelos.razonamiento.<interfaz>` (thinking level).
-- **Proveedores intercambiables.** `core/` define tres interfaces: `VisionProvider` (detect, clues), `JudgeLLM` (resolve) y `ClueLLM` (generar, la pista 2). `config/session.yaml` elige la implementación con `provider: mock | genai`:
+- **Proveedores intercambiables.** `core/` define tres interfaces: `VisionProvider` (detect, clues), `JudgeLLM` (resolve) y `ClueLLM` (generar, la pista 2). `config/session.yaml` elige la implementación con `provider: mock | genai | openai`:
   - `mock`: detecciones y pistas desde `config/mock_vision.yaml`; el juez LLM decide con el juez determinista y reacciona con el banco, y ClueLLM arma la pista 2 con un rasgo que la pista 1 no usó. Todos aceptan fallas inyectadas (es el modo sin red, RNF3).
   - `genai` (`core/genai_provider.py`): SDK `google-genai`. El backend sale del entorno: AI Studio con `GOOGLE_API_KEY` en desarrollo, o Vertex AI con `GOOGLE_GENAI_USE_ENTERPRISE=true`, `GOOGLE_CLOUD_PROJECT`, `GOOGLE_CLOUD_LOCATION` y ADC en sesión. Cada llamada pide JSON con esquema, temperatura 0 y el plazo `juez.llm_timeout_s`; los 503 y 504 se reintentan dentro de ese plazo.
+  - `openai` (`core/openai_compat.py`): cualquier backend OpenAI-compatible (Ollama, Docker Model Runner, LM Studio, vLLM) en `modelos.base_url` o `VEOVEO_LLM_BASE_URL`. Mismo puerto (`transporte.generar`), mismos prompts, plazos y reintentos que `genai`; no pide credenciales de Google. **Solo para desarrollo y pruebas locales**, no es un proveedor del estudio (issue #3, guía en `docs/llm_local.md`).
   - Los tests normales usan `mock` y nunca llaman a la red. Las pruebas reales llevan la marca `gemini` (`make test-gemini`). No se meten imágenes del salón ni de estudiantes en AI Studio.
 
 ## Estructura propuesta
