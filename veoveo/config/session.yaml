@@ -50,3 +50,19 @@ juez:
 vision:
   timeout_s: 6              # detección y pista 1 (Barrido y Elección, fuera de la ruta crítica). En Orion,
                             # Flash-Lite tardó 1,5–3,4 s; con el plazo del juez (2–3 s) vencía. Sin esta clave, usa llm_timeout_s
+# Cámara de Orion en la vista del operador (nunca en la del tallerista ni en el celular):
+# miniaturas del último barrido con las cajas detectadas (/veoveo/barrido), vista en vivo
+# bajo demanda (/veoveo/camara_vista) y los comandos mirar_zona y probar_deteccion para
+# calibrar antes de la sesión. Las imágenes viajan solo en memoria: ningún nodo las escribe
+# a disco, el event_logger no se suscribe a estos tópicos y el navegador usa data URLs
+# (RNF4). camara: false apaga todo esto, por ejemplo si el comité de ética no lo aprueba o
+# si la consola se abre en un equipo compartido: el juego sigue igual.
+consola:
+  camara: true
+  miniatura_px: 480         # lado mayor de las miniaturas del barrido
+  vista_px: 320             # lado mayor de la vista en vivo
+  vista_fps: 2              # cuadros por segundo de la vista en vivo (baja frecuencia)
+  vista_renovar_s: 45       # si la consola deja de renovarla este tiempo, se apaga sola
+  vista_max_s: 300          # tope desde que se enciende, aunque la consola la renueve
+  calidad_jpeg: 70
+  prueba_intervalo_s: 10    # mínimo entre dos pruebas de detección: cada una es una llamada a Gemini
