@@ -472,7 +472,10 @@ class Renderer:
             try:
                 r = self.ejecutar_accion(act)
             except Exception as e:  # noqa: BLE001 — como Peña: se registra y se sigue
-                self.log('error', f'Error ejecutando acción {act}: {e}')
+                # Sin el texto del say: en modo nombres lleva el nombre de alguien, y el
+                # log de ROS se escribe a disco.
+                resumen = {k: v for k, v in act.items() if k != 'text'}
+                self.log('error', f'Error ejecutando acción {resumen}: {e}')
                 r = Resultado(False, str(e))
             ok = ok and r.ok
             if es_say:

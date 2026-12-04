@@ -1,0 +1,11 @@
+# Precarga de la lista del modo nombres (opcional). Copia este archivo a
+# participantes.local.yaml, en esta misma carpeta: ese nombre está en .gitignore porque
+# lleva nombres reales y nunca va al repo. El game_manager lo lee al arrancar y la vista
+# del operador lo ofrece para llenar la lista antes de iniciar; nunca se registra.
+# Este ejemplo no se carga: solo muestra el formato (sin nombres).
+participantes:
+  - nombre: "<NOMBRE>"
+  - nombre: "<NOMBRE>"
+    pronunciacion: "<COMO LO DICE EL ROBOT>"   # opcional
+  - nombre: "<NOMBRE>"
+    sin_registro: true                          # opcional: sin autorización

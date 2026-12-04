@@ -264,8 +264,12 @@ def leer_precarga(path) -> list:
     p = Path(path)
     if not p.is_file():
         return []
-    with open(p, encoding='utf-8') as f:
-        d = yaml.safe_load(f) or {}
+    try:
+        with open(p, encoding='utf-8') as f:
+            d = yaml.safe_load(f) or {}
+    except yaml.YAMLError:
+        # Sin el detalle del parser: citaría líneas del archivo, con nombres.
+        raise ParticipantesError(f'{p.name} no es un YAML válido') from None
     datos = d.get('participantes') if isinstance(d, dict) else None
     if not datos:
         return []

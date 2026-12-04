@@ -597,3 +597,18 @@ def test_set_leds_usa_el_fundido_de_la_config():
     rend.recibir(plan('p', {'type': 'set_leds', 'color': 'azul'}))
     rend.paso()
     assert robot.datos('leds')[0]['duracion'] == 0.15
+
+
+def test_el_log_de_un_say_que_explota_no_copia_el_texto():
+    """En modo nombres el say lleva el nombre de alguien; el log de ROS va a disco."""
+    reloj = RelojFalso()
+
+    class RobotQueExplota(RobotFalso):
+        def say(self, texto, idioma, animado, asincrono):
+            raise RuntimeError('sin conexión')
+
+    logs = []
+    rend = Renderer(RobotQueExplota(reloj), ConfigRenderer.desde_dict({}), reloj=reloj,
+                    log=lambda nivel, texto: logs.append(texto), giro=GiroFalso(RobotFalso(reloj)))
+    rend.ejecutar('p1', [say('Zoraida, ¿qué es?')])
+    assert logs and 'sin conexión' in logs[0] and 'Zoraida' not in ' '.join(logs)

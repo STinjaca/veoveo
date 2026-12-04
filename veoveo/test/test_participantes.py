@@ -148,3 +148,11 @@ def test_precarga_desde_un_archivo_local(tmp_path):
     f.write_text('participantes:\n  - nombre: ""\n', encoding='utf-8')
     with pytest.raises(ParticipantesError):
         leer_precarga(f)
+
+
+def test_precarga_con_yaml_roto_no_cita_el_archivo(tmp_path):
+    f = tmp_path / 'participantes.local.yaml'
+    f.write_text('participantes:\n  - nombre: [Zoraida\n', encoding='utf-8')
+    with pytest.raises(ParticipantesError) as e:
+        leer_precarga(f)
+    assert 'Zoraida' not in str(e.value) and 'YAML' in str(e.value)
