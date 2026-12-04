@@ -385,3 +385,70 @@ def test_el_plazo_lo_impone_el_cliente_aunque_la_peticion_siga():
     assert time.monotonic() - t0 < 1.0
     assert registro[0]['codigo'] == 'timeout'
     soltar.set()
+
+
+# ------------------------------------------------------- respaldo ante un 429
+
+def _con_respaldo(respuestas, respaldos, timeout_s=2.0, costo_s=0.1):
+    reloj = Reloj()
+    t = Transporte(respuestas, reloj, costo_s)
+    c = ClienteGemini(timeout_s, transporte=t, env=ENV, reloj=reloj, dormir=reloj.dormir,
+                      respaldos=respaldos)
+    return c, t
+
+
+def test_un_429_pasa_al_modelo_de_respaldo_sin_esperar():
+    c, t = _con_respaldo([ErrorApi(429), '{"ok": true}'], {'lite-3.5': 'lite-3.1'})
+    registro = []
+    assert c.json('lite-3.5', ['x'], {}, registro=registro)[0] == '{"ok": true}'
+    assert [l['modelo'] for l in t.llamadas] == ['lite-3.5', 'lite-3.1']
+    assert [r['codigo'] for r in registro] == [429, None]
+    assert [r['modelo'] for r in registro] == ['lite-3.5', 'lite-3.1']
+    assert c.modelo_usado() == 'lite-3.1'
+
+
+def test_la_cadena_de_respaldo_sigue_y_no_repite_modelos():
+    c, t = _con_respaldo([ErrorApi(429)],
+                         {'flash': 'lite-3.5', 'lite-3.5': 'lite-3.1', 'lite-3.1': 'flash'})
+    with pytest.raises(GenaiError, match='429'):
+        c.json('flash', ['x'], {})
+    assert [l['modelo'] for l in t.llamadas] == ['flash', 'lite-3.5', 'lite-3.1']
+
+
+def test_sin_respaldo_un_429_falla_sin_reintentar():
+    c, t = _con_respaldo([ErrorApi(429)], {})
+    with pytest.raises(GenaiError, match='429'):
+        c.json('lite-3.5', ['x'], {})
+    assert len(t.llamadas) == 1
+
+
+def test_el_respaldo_respeta_el_plazo():
+    c, t = _con_respaldo([ErrorApi(429)], {'a': 'b'}, timeout_s=0.5, costo_s=0.4)
+    with pytest.raises(GenaiError):
+        c.json('a', ['x'], {})
+    assert len(t.llamadas) == 1     # tras 0,4 s no quedan los 0,3 s mínimos para otro intento
+
+
+def test_un_503_no_cambia_de_modelo():
+    c, t = _con_respaldo([ErrorApi(503), '{"ok": true}'], {'a': 'b'})
+    c.json('a', ['x'], {})
+    assert [l['modelo'] for l in t.llamadas] == ['a', 'a']
+
+
+def test_respaldos_de_la_sesion_se_validan():
+    from veoveo.core.providers import respaldos_de
+    assert respaldos_de({'modelos': {'respaldo': {'a ': ' b'}}}) == {'a': 'b'}
+    assert respaldos_de({}) == {}
+    with pytest.raises(ProviderError, match='sí mismo'):
+        respaldos_de({'modelos': {'respaldo': {'a': 'a'}}})
+    with pytest.raises(ProviderError, match='respaldo'):
+        respaldos_de({'modelos': {'respaldo': ['a', 'b']}})
+
+
+def test_el_juez_registra_el_modelo_que_respondio(monkeypatch):
+    monkeypatch.setenv('GOOGLE_API_KEY', KEY)
+    sesion = {**SESION, 'modelos': {**SESION['modelos'], 'respaldo': {'j': 'j2'}}}
+    resp = json.dumps({'objeto': None, 'ambiguo': False, 'reaccion': 'Sigue intentando.'})
+    p = make_providers(sesion, CONFIG, transporte=Transporte([ErrorApi(429), resp]))
+    p.judge_llm.resolve('algo', 'taza', {'taza': ['taza'], 'pelota': ['pelota']})
+    assert p.judge_llm.ultimo_modelo == 'j2'

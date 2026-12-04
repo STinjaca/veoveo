@@ -83,6 +83,19 @@ def modelos_por_interfaz(session: dict) -> dict:
 # [/lp]
 
 
+def respaldos_de(session: dict) -> dict:
+    """`modelos.respaldo`: {modelo: modelo de respaldo ante un 429}. Falla si no es un mapa
+    de textos o si un modelo se respalda a sí mismo."""
+    r = (session.get('modelos') or {}).get('respaldo') or {}
+    if not isinstance(r, dict) or not all(isinstance(k, str) and isinstance(v, str)
+                                          for k, v in r.items()):
+        raise ProviderError('modelos.respaldo debe ser {modelo: modelo de respaldo}')
+    propios = [k for k, v in r.items() if k.strip() == v.strip()]
+    if propios:
+        raise ProviderError(f'modelos.respaldo: {propios[0]} se respalda a sí mismo')
+    return {k.strip(): v.strip() for k, v in r.items()}
+
+
 # [lp:make-providers]
 def make_providers(session: dict, config_dir, catalog: Catalog = None,
                    banco: BancoFrases = None, transporte=None) -> Providers:
@@ -121,9 +134,11 @@ def _make_genai(session: dict, config_dir: Path, transporte=None,
             from veoveo.core.openai_compat import ENV_API_KEY, TransporteOpenAI, base_url_de
             transporte = transporte or TransporteOpenAI(base_url_de(session),
                                                         os.environ.get(ENV_API_KEY))
-            cliente = ClienteGemini(timeout_s=timeout, transporte=transporte, backend='openai')
+            cliente = ClienteGemini(timeout_s=timeout, transporte=transporte, backend='openai',
+                                    respaldos=respaldos_de(session))
         else:
-            cliente = ClienteGemini(timeout_s=timeout, transporte=transporte)
+            cliente = ClienteGemini(timeout_s=timeout, transporte=transporte,
+                                    respaldos=respaldos_de(session))
     except GenaiError as e:
         raise ProviderError(f'provider {nombre}: {e}') from None
     vision = GenaiVisionProvider(cliente, modelos['vision'][0], prompts['deteccion'],

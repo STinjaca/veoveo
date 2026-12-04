@@ -23,6 +23,13 @@ modelos:
     pista1: low
     pista2: minimal
     juez: minimal
+  # Respaldo ante un 429 (cuota agotada, que en AI Studio es por modelo): se prueba el
+  # modelo de respaldo dentro del mismo plazo y en cadena; si todos fallan, decide el
+  # respaldo determinista (degradado: true). En el nivel gratuito de AI Studio (dic. 2026)
+  # Flash tiene 20 solicitudes por día y Flash-Lite 500, con cuota aparte por modelo.
+  respaldo:
+    gemini-3.8-flash: gemini-3.5-flash-lite
+    gemini-3.5-flash-lite: gemini-3.1-flash-lite
   stt: mlx-small            # mlx-small en el Mac, faster-base en Ubuntu; se revisa con voces reales
 # Objetos que están hoy en el salón (ids de catalog.yaml), incluida la reserva. Vacío =
 # todo el catálogo. La calibración se da por completa con estos; make preflight dice qué
