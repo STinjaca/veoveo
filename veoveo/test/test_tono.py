@@ -52,7 +52,7 @@ def test_todas_las_frases_del_banco_pasan_el_filtro_de_tono(filtro):
     guion, banco = load_frases(os.path.join(CONFIG, 'frases.yaml'), 0)
     for momento, frases in banco.frases.items():
         for f in frases:
-            assert filtro.revisar(f.format(seat=1))[1] != MOTIVO_TONO, f
+            assert filtro.revisar(f.format(seat=1, nombre='Zoraida'))[1] != MOTIVO_TONO, f
 
 
 def test_reaccion_con_palabra_prohibida_sale_del_banco(filtro, banco):

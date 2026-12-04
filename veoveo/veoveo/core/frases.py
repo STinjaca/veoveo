@@ -16,6 +16,23 @@ from typing import Optional
 import yaml
 
 MOMENTOS = ('coro', 'anuncio', 'pensando', 'fallo', 'acierto', 'ambiguo', 'timeout')
+# Momentos opcionales en frases.yaml, con su frase por defecto. `anuncio_nombre` es el
+# anuncio del modo nombres: lleva el marcador {nombre}, que el FSM deja tal cual (así se
+# registra) y que plans.py reemplaza en memoria por el nombre al armar el plan.
+MARCA_NOMBRE = '{nombre}'
+OPCIONALES = {'anuncio_nombre': ['{nombre}, ¿qué es?']}
+
+
+def _opcionales(frases: dict, como_lista: bool) -> dict:
+    out = {}
+    for m, defecto in OPCIONALES.items():
+        valor = frases.get(m) or (defecto if como_lista else defecto[0])
+        lista = valor if como_lista else [valor]
+        if not isinstance(lista, list) or not all(isinstance(t, str) and MARCA_NOMBRE in t
+                                                  for t in lista):
+            raise BancoError(f'frases: cada frase de {m} debe llevar {MARCA_NOMBRE}')
+        out[m] = list(lista) if como_lista else valor
+    return out
 
 
 class BancoError(ValueError):
@@ -29,6 +46,7 @@ class BancoFrases:
         if faltan:
             raise BancoError(f'banco de frases: faltan frases para {faltan}')
         self.frases = {m: list(frases[m]) for m in MOMENTOS}
+        self.frases.update(_opcionales(frases, como_lista=True))
         self.semilla = semilla if semilla is not None else random.SystemRandom().randrange(2**31)
         self._rng = random.Random(self.semilla)
 
@@ -47,6 +65,7 @@ class Guion:
         if faltan:
             raise BancoError(f'guion de frases: falta una frase fija para {faltan}')
         self.frases = {m: frases[m] for m in MOMENTOS}
+        self.frases.update(_opcionales(frases, como_lista=False))
 
     def texto(self, momento: str, **fmt) -> str:
         return self.frases[momento].format(**fmt)

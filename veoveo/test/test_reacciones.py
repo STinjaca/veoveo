@@ -3,7 +3,8 @@ import os
 import pytest
 import yaml
 
-from veoveo.core.frases import MOMENTOS, BancoError, BancoFrases, Guion, load_banco, load_frases
+from veoveo.core.frases import (MOMENTOS, OPCIONALES, BancoError, BancoFrases, Guion, load_banco,
+                                load_frases)
 from veoveo.core.reacciones import FiltroReacciones, Reacciones
 
 CONFIG = os.path.join(os.path.dirname(__file__), '..', 'config')
@@ -48,11 +49,11 @@ def test_todas_las_frases_del_guion_y_del_banco_pasan_el_filtro(filtro):
     for frase in frases['muletillas']:
         assert filtro.revisar(frase) == (True, None), ('muletillas', frase)
     for momento, frase in frases['guion'].items():
-        assert filtro.revisar(frase.format(seat=7)) == (True, None), ('guion', momento, frase)
+        assert filtro.revisar(frase.format(seat=7, nombre='Zoraida')) == (True, None), ('guion', momento, frase)
         revisadas += 1
     for momento, lista in frases['banco'].items():
         for frase in lista:
-            assert filtro.revisar(frase.format(seat=7)) == (True, None), ('banco', momento, frase)
+            assert filtro.revisar(frase.format(seat=7, nombre='Zoraida')) == (True, None), ('banco', momento, frase)
             revisadas += 1
     assert revisadas >= 2 * len(MOMENTOS)
 
@@ -61,7 +62,7 @@ def test_todas_las_frases_del_guion_y_del_banco_pasan_el_filtro(filtro):
 
 def test_frases_reales_guion_fijo_y_banco_con_varias():
     guion, b = load_frases(os.path.join(CONFIG, 'frases.yaml'), semilla=3)
-    assert set(guion.frases) == set(MOMENTOS)
+    assert set(guion.frases) == set(MOMENTOS) | set(OPCIONALES)
     assert all(isinstance(t, str) for t in guion.frases.values())
     assert load_banco(os.path.join(CONFIG, 'frases.yaml'), 3).frases == b.frases
     for m in MOMENTOS:
@@ -119,3 +120,18 @@ def test_en_guion_la_frase_es_fija_y_se_ignora_el_llm(filtro, banco):
         'texto': 'fija fallo', 'fuente': 'guion', 'filtrada': False, 'momento': 'fallo'}
     assert r.para('anuncio', modo='guion', seat=9)['texto'] == 'fija anuncio 9'
     assert [r.para('acierto', modo='guion')['texto'] for _ in range(5)] == ['fija acierto'] * 5
+
+
+def test_anuncio_nombre_es_opcional_y_siempre_lleva_el_marcador():
+    """Sin `anuncio_nombre` en el yaml se usa la frase por defecto; con él, cada frase
+    debe tener {nombre}, que plans.py reemplaza en memoria."""
+    base = {m: [f'{m} x'] for m in MOMENTOS}
+    assert BancoFrases(base, 1).frases['anuncio_nombre'] == OPCIONALES['anuncio_nombre']
+    assert Guion({m: f'{m} x' for m in MOMENTOS}).texto(
+        'anuncio_nombre', nombre='{nombre}') == '{nombre}, ¿qué es?'
+    with pytest.raises(BancoError, match='nombre'):
+        BancoFrases({**base, 'anuncio_nombre': ['Te toca, puesto {seat}.']}, 1)
+    _, b = load_frases(os.path.join(CONFIG, 'frases.yaml'), semilla=3)
+    assert len(b.frases['anuncio_nombre']) >= 2
+    texto, _ = b.elegir('anuncio_nombre', nombre='{nombre}')
+    assert '{nombre}' in texto
