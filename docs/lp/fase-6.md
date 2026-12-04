@@ -40,6 +40,9 @@ El contrato está en `docs/diseno.md` § Consola web, § Interfaces (`/veoveo/co
 | Si el operador movió la cabeza en pausa, al reanudar la cabeza vuelve a la clase antes que los planes retenidos | El renderer ejecuta los planes en orden. Sin esto, un turno abierto en la pausa seguiría con el robot mirando una zona |
 | Una prueba de detección cada `consola.prueba_intervalo_s` (10 s), en el `game_manager` y también en la página | Cada prueba es una llamada a Gemini y el nivel gratis tiene cuota diaria. La página avisa del gasto y deshabilita los botones mientras corre la espera |
 | `consola.camara: false` apaga todo: el `vision_node` no publica imágenes, el `game_manager` rechaza los comandos y la página oculta la sección (`/veoveo/state` lleva `camara`) | Si el comité o la institución no aprueba ver la cámara en la consola, o la consola se abre en un equipo compartido, el juego sigue igual |
+| La tarjeta de participantes (modo nombres) también vive en sus propios archivos (`participantes.js` con la lógica, `participantes-ui.js` con el DOM y su conexión a rosbridge, `participantes.css`); `consola.js` solo le pide los `args` de `start` | El modo se elige antes de iniciar, y el botón Iniciar sigue siendo uno solo. El resto de la consola no sabe de listas: solo muestra "Ana" en lugar de "Puesto 3" con `quienTurno` |
+| La lista se escribe en la página y viaja en `start`; no se guarda en el navegador (ni `localStorage`) | Los nombres solo viven en memoria. Para no escribirlos en cada sesión hay una precarga opcional en un archivo local ignorado por git (`config/participantes.local.yaml`), que el `game_manager` ofrece en `/veoveo/state` mientras la sesión no inicia |
+| En vivo, la lista se redibuja solo si cambió y nadie está escribiendo en ella; nombre y pronunciación se mandan al salir del campo o con Enter | `/veoveo/state` llega al menos una vez por segundo: redibujar en cada mensaje borraría lo que el operador está escribiendo |
 | El juego y rosbridge corren en el mismo contenedor (`bridge:=true` en el launch) | Así no depende del descubrimiento de DDS (*Data Distribution Service*) entre contenedores. `make ros-bridge` sigue disponible para un juego que corre en otro lado |
 
 ## Recorrido por el código
@@ -120,6 +123,18 @@ El interruptor de la vista en vivo se apaga si el `vision_node` avisa que la apa
 
 <<<host/console/camara-logica.js#interruptor-js>>>
 
+### Participantes
+
+Antes de iniciar, el operador elige si el robot llama por número de puesto o por nombre. Por nombre, escribe la lista (o la pega, un nombre por línea, o la toma de la precarga): una fila por participante, con pronunciación opcional y la marca de sin registro. Las reglas son las de `core/participantes.py`, repetidas en la página para avisar antes de mandar; la máquina de estados vuelve a validar y, si rechaza, alerta con el motivo:
+
+<<<host/console/participantes.js#consola-participantes-validar>>>
+
+Con la sesión en curso la tarjeta muestra la lista que trae `/veoveo/state`, con el id de cada participante (lo único que queda en el registro), quién tiene el turno y quién ya participó en la vuelta, y permite editarla con el comando `participantes`. En modo nombres la cuadrícula de puestos se oculta:
+
+<<<host/console/participantes.js#consola-participantes-vista>>>
+
+<<<host/console/participantes-ui.js#consola-participantes-render>>>
+
 ## Cómo se prueba
 
 | Prueba | Qué cubre |
@@ -128,6 +143,7 @@ El interruptor de la vista en vivo se apaga si el `vision_node` avisa que la apa
 | `test_fsm.py`, estado para la consola | Pistas y último juicio en el estado, la corrección del operador reflejada en el estado y el texto oculto de un puesto sin registro |
 | `veoveo/test/test_camara.py` | Configuración, tamaño de la miniatura, cajas válidas y recortadas, mensajes del barrido y de la vista en vivo, la frecuencia de la vista en vivo y su apagado sin renovación y por tope (reloj falso), el límite de frecuencia de las pruebas, los permisos en cada estado con y sin pausa, y `ControlCamara`: planes solo de cabeza, rechazos con motivo, uno a la vez, vencimiento y volver a la clase al reanudar |
 | `host/console/test/camara-logica.test.js` | Los mismos permisos en la página, el mensaje de cada comando, la espera entre pruebas, cajas a porcentajes, la última miniatura por zona, la renovación del interruptor y su apagado |
+| `host/console/test/participantes.test.js` | Los `args` de `start` en cada modo y sus rechazos, las ediciones en caliente, el borrador (precarga, pegar, editar y quitar), la tarjeta en cada estado, y el nombre de quien tiene el turno en las dos vistas |
 | `make cierre-fase6` (`scripts/cierre_fase6.mjs`) | La consola real en Chrome sin ventana contra el juego completo |
 
 La prueba de cierre lanza el juego con rosbridge en el contenedor, con una sesión de prueba en modo llm (práctica y 3 rondas), y abre las dos vistas con playwright-core sobre el Chrome instalado. El script hace de tallerista y de operador con clics en los botones, y de clase por rosbridge, como lo hará el `mic_client`, con frases inventadas:
@@ -149,7 +165,7 @@ Luego verifica el JSONL (*JSON Lines*, un evento por línea) del `event_logger`:
 
 Durante el juego también revisa que la vista del tallerista nunca muestre el nombre del objeto y que la del operador sí lo muestre. La prueba pasa con distintas semillas. Falla si se altera el JSONL (quitar un veto, cambiar quién pausó, agregar un turno durante la pausa, guardar el texto del puesto sin registro, quitar la corrección del operador o la ronda saltada) y si la vista del tallerista muestra el objeto.
 
-No cubre la apariencia en una tableta real ni el uso con dos dispositivos en la red del salón. La sección de cámara no entra en la prueba de cierre: el `vision_node` y el `game_manager` solo se compilaron (`py_compile`), y la página se revisó en Chrome con un roslibjs falso que inyecta mensajes.
+No cubre la apariencia en una tableta real ni el uso con dos dispositivos en la red del salón. La tarjeta de participantes tampoco entra en la prueba de cierre: se revisó en Chrome sin ventana con un roslibjs falso (elegir nombres, precarga, pegar, iniciar, y en vivo marcar ausente, renombrar, agregar y quitar con confirmación). La sección de cámara no entra en la prueba de cierre: el `vision_node` y el `game_manager` solo se compilaron (`py_compile`), y la página se revisó en Chrome con un roslibjs falso que inyecta mensajes.
 
 ## Estado
 
@@ -159,6 +175,7 @@ No cubre la apariencia en una tableta real ni el uso con dos dispositivos en la 
 
 - La prueba de cierre en Orion: pausar, corregir un veredicto y vetar una pista en plena ronda con el robot real.
 - Si el micrófono no entrega el mute por software, el respaldo es un botón de turno en la consola del operador. Depende del micrófono (fase 5).
+- El modo nombres de punta a punta en el salón: la consola, el celular y la voz de Orion con una lista real.
 - La cámara en la consola, en Orion: el tamaño real del frame, cuánto pesan las miniaturas por rosbridge, si la vista en vivo a 2 fps se ve fluida y si los botones llevan la cabeza a las poses de la calibración.
 
 **Riesgos abiertos:**

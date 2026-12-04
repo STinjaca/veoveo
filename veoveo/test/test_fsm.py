@@ -1093,7 +1093,7 @@ def test_snapshot_lleva_puestos_pistas_y_ultimo_juicio(catalogo_real):
     assert ver['turn_id'] == turno
     j = m.snapshot()['ultimo_juicio']
     assert j == {'turn_id': turno, 'seat': seat, 'resultado': 'fallo', 'metodo': ver['metodo'],
-                 'revision': ver['revision'], 'texto': 'la gorra'}
+                 'revision': ver['revision'], 'texto': 'la gorra', 'nombre': None}
     m.control('fix_verdict', {'resultado': 'acierto', 'quien': 'operador'})
     j = m.snapshot()['ultimo_juicio']
     assert (j['resultado'], j['metodo'], j['revision']) == ('acierto', 'operador', False)

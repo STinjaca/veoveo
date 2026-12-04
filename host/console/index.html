@@ -6,6 +6,7 @@
   <title>Consola Veo veo</title>
   <link rel="stylesheet" href="consola.css">
   <link rel="stylesheet" href="camara.css">
+  <link rel="stylesheet" href="participantes.css">
 </head>
 <body>
   <header class="barra">
@@ -127,6 +128,42 @@
           <div id="o-puestos" class="puestos"></div>
         </div>
 
+        <!-- Participantes (participantes-ui.js): modo de turnos y lista del modo nombres.
+             Los nombres solo viven en memoria: no se registran ni se guardan en el navegador. -->
+        <div id="o-participantes" class="tarjeta ancha participantes">
+          <h2>Participantes</h2>
+          <fieldset id="o-part-modo" class="p-modo">
+            <legend>¿Cómo llama el robot a cada quien? Se elige antes de iniciar.</legend>
+            <label><input type="radio" name="o-part-turnos" value="puestos" checked> Por número de puesto</label>
+            <label><input type="radio" name="o-part-turnos" value="nombres"> Por nombre</label>
+          </fieldset>
+          <div id="o-part-borrador" hidden>
+            <p class="nota">Una fila por participante: la cantidad de filas es la cantidad de participantes. La pronunciación es opcional: lo que dice el robot en vez del nombre escrito. Sin registro: no tiene autorización; su intento nunca va al LLM ni se guarda su texto.</p>
+            <ol id="o-part-borrador-lista" class="p-lista"></ol>
+            <div class="botones">
+              <button id="o-part-agregar-fila" type="button">Agregar fila</button>
+              <button id="o-part-precarga" type="button" hidden></button>
+            </div>
+            <label for="o-part-pegar">Pegar varios nombres, uno por línea</label>
+            <div class="fila">
+              <textarea id="o-part-pegar" rows="3" autocomplete="off" spellcheck="false"></textarea>
+              <button id="o-part-pegar-btn" type="button">Agregar a la lista</button>
+            </div>
+          </div>
+          <div id="o-part-vivo" hidden>
+            <p class="nota">Los cambios valen desde el próximo turno. El número es el id del participante: es lo único que queda en el registro.</p>
+            <ol id="o-part-lista" class="p-lista"></ol>
+            <div class="fila p-nuevo">
+              <input id="o-part-nuevo-nombre" type="text" placeholder="Nombre" autocomplete="off" spellcheck="false">
+              <input id="o-part-nuevo-pron" type="text" placeholder="Cómo lo dice el robot (opcional)" autocomplete="off" spellcheck="false">
+              <label class="p-casilla"><input id="o-part-nuevo-sinreg" type="checkbox"> sin registro</label>
+              <button id="o-part-nuevo-btn" type="button">Agregar</button>
+            </div>
+          </div>
+          <p id="o-part-resumen" class="destacado" aria-live="polite"></p>
+          <p id="o-part-error" class="p-error" role="alert" hidden></p>
+        </div>
+
         <!-- Cámara de Orion (camara.js): solo en esta vista; las imágenes no se guardan. -->
         <div id="o-camara" class="tarjeta ancha camara">
           <h2>Cámara de Orion</h2>
@@ -174,5 +211,7 @@
   <script src="consola.js"></script>
   <script src="camara-logica.js"></script>
   <script src="camara.js"></script>
+  <script src="participantes.js"></script>
+  <script src="participantes-ui.js"></script>
 </body>
 </html>

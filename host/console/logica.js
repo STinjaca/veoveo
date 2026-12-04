@@ -41,6 +41,7 @@
     fix_verdict: ['operador'],
     veto_clue: ['operador'],
     no_record: ['operador'],
+    participantes: ['operador'],   // edición en caliente de la lista (modo nombres)
   };
   // Los que no se pueden deshacer piden confirmación en la página.
   const CON_CONFIRMACION = ['skip', 'end', 'no_record'];
@@ -97,6 +98,7 @@
     h.fix_transcript = h.fix_verdict;
     h.veto_clue = activo && (st.pistas || []).some((p) => p.fuente === 'llm');
     h.no_record = st.estado !== 'fin_sesion';
+    h.participantes = activo && st.turnos === 'nombres';
     return h;
   }
   // [/lp]
@@ -145,6 +147,15 @@
   const FALLOS_POR_RONDA = 9;
   const FUENTES = { ficha: 'ficha', regla: 'regla del guion', llm: 'LLM' };
 
+  /** Quién tiene el turno: el nombre en modo nombres (solo en memoria, de /veoveo/state),
+   *  si no "Puesto N". null si nadie. */
+  function quienTurno(st) {
+    if (!st || st.seat === null || st.seat === undefined) {
+      return null;
+    }
+    return st.turnos === 'nombres' && st.nombre ? st.nombre : `Puesto ${st.seat}`;
+  }
+
   /** Qué tiene que hacer el tallerista ahora, en una frase para leer de lejos. */
   function accionTallerista(st) {
     if (!st) {
@@ -154,6 +165,7 @@
       return 'Juego en pausa. Toca Reanudar para seguir.';
     }
     const puesto = st.seat === null || st.seat === undefined ? null : st.seat;
+    const nombre = st.turnos === 'nombres' && st.nombre ? st.nombre : null;
     switch (st.estado) {
       case 'inicio':
         return 'Espera a que el operador inicie la sesión.';
@@ -165,9 +177,15 @@
       case 'pista':
         return 'Que la clase escuche la pista del robot.';
       case 'espera_intento':
+        if (nombre) {
+          return `Pásale el celular a ${nombre}: que mantenga el botón y diga su intento.`;
+        }
         return puesto === null ? 'Espera a que el robot diga qué puesto sigue.'
           : `Pide a la persona del puesto ${puesto} que mantenga el botón y diga su intento.`;
       case 'juicio':
+        if (nombre) {
+          return `El robot está pensando la respuesta de ${nombre}.`;
+        }
         return puesto === null ? 'El robot está pensando la respuesta.'
           : `El robot está pensando la respuesta del puesto ${puesto}.`;
       case 'revelar':
@@ -205,18 +223,19 @@
       ronda = st.practica ? 'Práctica' : `Ronda ${st.ronda}`;
     }
     const puesto = st.seat === null || st.seat === undefined ? '—' : String(st.seat);
+    const quien = quienTurno(st);
     return {
       estado: ESTADOS[st.estado] || st.estado,
       ronda,
       modo: MODOS[st.modo] || st.modo || '—',
       pista: st.k ? `${st.k} de 3` : '—',
-      puesto,
+      puesto: st.turnos === 'nombres' && quien ? `${quien} (id ${puesto})` : puesto,
       intentos: `${st.intentos_en_pista || 0} en esta pista · ${st.fallos || 0} fallos`,
       tiempo: mmss(st.tiempo_restante_s),
       pausado: Boolean(st.pausado),
       registro: avisoRegistro(st),
       accion: accionTallerista(st),
-      turno: puesto === '—' ? '—' : `Puesto ${puesto}`,
+      turno: quien || '—',
       quedan: intentosQuedan(st).texto,
     };
   }
@@ -308,7 +327,9 @@
     const sinReg = new Set(st.sin_registro || []);
     const fallidos = m.fallidos || {};
     const puestos = [];
-    for (let s = 1; s <= (st.n_puestos || 0); s += 1) {
+    // En modo nombres la cuadrícula de puestos no aplica: la lista va en su propia tarjeta.
+    const n = st.turnos === 'nombres' ? 0 : (st.n_puestos || 0);
+    for (let s = 1; s <= n; s += 1) {
       puestos.push({ seat: s, sinRegistro: sinReg.has(s), actual: s === st.seat,
         fallidos: fallidos[s] || 0 });
     }
@@ -319,7 +340,8 @@
     let juicio = st.ultimo_juicio || null;
     if (juicio) {
       const ev = (m.veredictos || {})[juicio.turn_id] || {};
-      juicio = Object.assign({}, juicio, { via: ev.via, degradado: Boolean(ev.degradado) });
+      juicio = Object.assign({}, juicio, { via: ev.via, degradado: Boolean(ev.degradado),
+        quien: juicio.nombre || `Puesto ${juicio.seat}` });
       juicio.metodoTexto = metodoJuicio(juicio);
     }
     return Object.assign(v, comun, {
@@ -421,6 +443,6 @@
     ESTADOS, COMANDOS, CON_CONFIRMACION, RESULTADOS,
     comando, opciones, loggerVivo, habilitados, micManual, habilitadosMic, mmss,
     vistaTallerista, vistaOperador, registrarEvento, avisoRegistro,
-    accionTallerista, intentosQuedan, metodoJuicio, alertasSistema, latenciaTexto,
+    accionTallerista, intentosQuedan, metodoJuicio, alertasSistema, latenciaTexto, quienTurno,
   };
 }));

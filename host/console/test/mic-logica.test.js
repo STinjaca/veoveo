@@ -96,6 +96,25 @@ test('la última frase transcrita, sin mostrar la de un puesto sin registro', ()
   assert.equal(M.vista({ ...base, ultima: null }, CON_AUDIO).ultima, '');
 });
 
+test('modo nombres: el celular dice a quién le toca y a quién pasárselo (nombres inventados)', () => {
+  const turno = { turn_id: 'r1-t3', seat: 2, usado: false, nombre: 'Gumersindo' };
+  assert.equal(M.vista({ ...base, turno }, CON_AUDIO).puesto, 'Gumersindo: tu turno');
+  const piensa = M.vista({ ...base, pensando: true, turno: { ...turno, usado: true } }, CON_AUDIO);
+  assert.equal(piensa.puesto, 'Gumersindo');
+  assert.match(piensa.detalle, /a quien siga/);
+  const sigue = M.vista({ ...base, juego: 'espera_intento', turno: { ...turno, usado: true },
+    siguiente: { seat: 4, nombre: 'Eufrasio' } }, CON_AUDIO);
+  assert.equal(sigue.puesto, 'Sigue Eufrasio: pásale el celular');
+  assert.match(sigue.detalle, /a quién le toca/);
+  assert.equal(M.vista({ ...base, ultima: { seat: 2, texto: 'la taza', nombre: 'Gumersindo' } },
+    CON_AUDIO).ultima, 'Gumersindo dijo: “la taza”');
+  assert.equal(M.vista({ ...base, ultima: { seat: 2, texto: null, nombre: 'Gumersindo' } },
+    CON_AUDIO).ultima, 'Gumersindo: intento recibido (sin registro)');
+  // Modo puestos, igual que antes.
+  assert.equal(M.puestoTexto({ turno: { seat: 7, usado: true } }), 'Puesto 7');
+  assert.equal(M.puestoTexto({ turno: null }), 'Espera tu turno');
+});
+
 test('nivel: silencio es 0, voz normal se ve y nunca pasa de 1', () => {
   assert.equal(M.nivel(new Float32Array(512)), 0);
   assert.equal(M.nivel(null), 0);

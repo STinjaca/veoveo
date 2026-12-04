@@ -2,12 +2,15 @@
 # Reglas para todas: cortas (máx. 12 palabras), cálidas y naturales para adolescentes,
 # y NUNCA nombres, sinónimos, colores, formas, materiales ni letras de objetos del
 # catálogo (test_reacciones.py lo verifica). {seat} = número de puesto.
+# {nombre} (anuncio_nombre, modo nombres): se reemplaza en memoria al armar el plan por
+# el nombre o la pronunciación del participante; en el registro queda el marcador.
 
 # Modo guion (solo desarrollo sin red): una frase fija por momento, siempre la misma. Un
 # fallo que comparte color, forma o material con el objeto usa la plantilla de core/guion.py.
 guion:
   coro: "¡Atentos todos!"
   anuncio: "Puesto {seat}, ¿qué es?"
+  anuncio_nombre: "{nombre}, ¿qué es?"
   pensando: "A ver..."
   fallo: "No es eso. Sigamos."
   acierto: "¡Muy bien!"
@@ -26,6 +29,10 @@ banco:
     - "Puesto {seat}, ¿qué es?"
     - "Puesto {seat}, tu turno."
     - "A ver, puesto {seat}, ¿qué crees que es?"
+  anuncio_nombre:
+    - "{nombre}, ¿qué es?"
+    - "{nombre}, tu turno."
+    - "A ver, {nombre}, ¿qué crees que es?"
   pensando:
     - "A ver..."
     - "Déjame pensar..."

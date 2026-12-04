@@ -45,6 +45,7 @@ from veoveo.core.fsm import (AbrirTurno, Alerta, Barrer, CerrarTurno, Evento, Fs
                              GenerarPista2, Juzgar, MedirTemperatura, PedirPistas, Plan,
                              SessionFSM)
 from veoveo.core.judge import Judge
+from veoveo.core.participantes import ParticipantesError, leer_precarga
 from veoveo.core.latencia import MedidorLatencia
 from veoveo.core.temperatura import FUENTES as FUENTES_TEMPERATURA
 from veoveo.core.temperatura import LectorDiagnostics, MockTemperatura
@@ -84,6 +85,9 @@ class GameManager(Node):
         # Calibración del salón; vacío = VEOVEO_CALIBRATION o calibration.local.yaml
         # junto a la configuración, y si no hay, el ejemplo del repo (con alerta).
         self.declare_parameter('calibration_file', '')
+        # Lista para precargar en la consola (modo nombres); vacío = participantes.local.yaml
+        # junto a la configuración, ignorado por git. Si no existe, no hay precarga.
+        self.declare_parameter('participantes_file', '')
         self.declare_parameter('seed', -1)
         self.declare_parameter('autostart', False)   # solo para pruebas; en sesión, cmd start
         self.declare_parameter('autostart_delay_s', 1.0)
@@ -110,6 +114,8 @@ class GameManager(Node):
         llm_timeout = float(juez.get('llm_timeout_s', 2.0))
         seed = self.get_parameter('seed').value
         rng = random.Random(None if seed < 0 else seed)
+        # Orden de los turnos del modo nombres: su propio generador, derivado de la semilla.
+        rng_participantes = random.Random(None if seed < 0 else f'participantes-{seed}')
         zonas_objetos = {i: o.get('zona') for i, o in (calibration.get('objetos') or {}).items()}
 
         self.providers = providers
@@ -125,13 +131,17 @@ class GameManager(Node):
         muletillas = load_muletillas(cfg_dir / 'frases.yaml', banco.semilla)
         self.fsm = SessionFSM(catalog, judge, FsmConfig.from_session(session),
                               clock=time.monotonic, rng=rng, zonas_objetos=zonas_objetos,
-                              reacciones=reacciones, muletillas=muletillas)
+                              reacciones=reacciones, muletillas=muletillas,
+                              rng_participantes=rng_participantes)
+        self.fsm.precarga = self._load_precarga(cfg_dir)
         self._aplicar_falla_mock(self.get_parameter('mock_llm_falla').value)
         self._aplicar_falla_mock(self.get_parameter('mock_clue_falla').value, 'clue_llm')
         self.add_on_set_parameters_callback(self._on_set_parameters)
         self.catalog = catalog
         self.cal = calibration
-        self.plans = PlanBuilder(catalog, calibration)
+        # Los nombres se ponen en la frase aquí, en memoria (el plan de la FSM trae el id).
+        self.plans = PlanBuilder(catalog, calibration,
+                                 voz_participante=lambda pid: self.fsm.participantes.voz(pid))
         self.detect_timeout = float(self.get_parameter('detect_timeout_s').value)
         self.camara = camara.ControlCamara(camara.ConfigCamara.from_session(session),
                                            calibration, time.monotonic)
@@ -214,6 +224,20 @@ class GameManager(Node):
             self._alertas_config.insert(0, aviso)
         return cal
 
+    def _load_precarga(self, cfg_dir: Path) -> list:
+        """Lista local de participantes para la consola. Nunca se registra: solo viaja en
+        /veoveo/state mientras la sesión no inicia. Los errores no llevan nombres."""
+        path = Path(self.get_parameter('participantes_file').value
+                    or cfg_dir / 'participantes.local.yaml')
+        try:
+            lista = leer_precarga(path)
+        except (ParticipantesError, OSError, ValueError) as e:
+            self._alertas_config.append(f'Precarga de participantes ignorada: {e}')
+            return []
+        if lista:
+            self.get_logger().info(f'precarga: {len(lista)} participantes')
+        return lista
+
     def _aplicar_falla_mock(self, falla: str, cual: str = 'judge_llm'):
         if self.providers.nombre != 'mock':
             return False
@@ -293,8 +317,11 @@ class GameManager(Node):
             elif isinstance(e, Evento):
                 self._publicar_evento(e.datos)
             elif isinstance(e, AbrirTurno):
-                self.pub_turn.publish(dumps({'turn_id': e.turn_id, 'seat': e.seat,
-                                             'hints': e.hints, 'sin_registro': e.sin_registro}))
+                turno = {'turn_id': e.turn_id, 'seat': e.seat, 'hints': e.hints,
+                         'sin_registro': e.sin_registro}
+                if e.nombre:          # modo nombres: el celular muestra a quién pasárselo
+                    turno['nombre'] = e.nombre
+                self.pub_turn.publish(dumps(turno))
             elif isinstance(e, CerrarTurno):
                 self.pub_turn.publish(dumps({'turn_id': e.turn_id, 'cerrar': True}))
             elif isinstance(e, Barrer):
@@ -539,7 +566,9 @@ class GameManager(Node):
                 raise ValueError('no es un objeto JSON')
             return data
         except ValueError as e:
-            self.get_logger().warning(f'{topic}: JSON inválido ({e}): {msg.data[:200]}')
+            # /veoveo/control puede traer nombres (modo nombres): no se copian al log.
+            muestra = '' if topic == '/veoveo/control' else f': {msg.data[:200]}'
+            self.get_logger().warning(f'{topic}: JSON inválido ({e}){muestra}')
             return None
 
     @con_lock

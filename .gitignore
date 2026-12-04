@@ -6,6 +6,8 @@
 **/config/local.yaml
 # Calibración real del salón (make calibrar) y su respaldo
 **/config/calibration.local.yaml*
+# Lista local de participantes del modo nombres (nombres reales: nunca al repo)
+**/config/participantes.local.yaml
 .secrets/
 # Certificado local de la app del micrófono (make mic-cert)
 host/mic_client/.certs/

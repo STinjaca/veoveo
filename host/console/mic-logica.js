@@ -110,7 +110,8 @@
     }
     if (st.pensando) {
       return Object.assign(base, { clase: 'procesando', estado: 'Procesando',
-        detalle: 'El robot está pensando tu respuesta. Pasa el celular al siguiente puesto.',
+        detalle: porNombres(st) ? 'El robot está pensando tu respuesta. Pasa el celular a quien siga.'
+          : 'El robot está pensando tu respuesta. Pasa el celular al siguiente puesto.',
         boton: { texto: 'Procesando tu intento…', activo: false } });
     }
     if (st.turno && !st.turno.usado) {
@@ -120,7 +121,8 @@
     }
     if (ROBOT_HABLA.includes(st.juego)) {
       return Object.assign(base, { clase: 'robot', estado: 'Hablando el robot',
-        detalle: 'Escucha al robot: dirá qué puesto sigue.',
+        detalle: porNombres(st) ? 'Escucha al robot: dirá a quién le toca.'
+          : 'Escucha al robot: dirá qué puesto sigue.',
         boton: { texto: 'Espera: habla el robot', activo: false } });
     }
     return Object.assign(base, { clase: 'espera', estado: 'Listo',
@@ -129,11 +131,27 @@
       boton: c.audio ? { texto: 'Espera tu turno', activo: false } : sinAudio });
   }
 
+  // Modo nombres: el turno trae `nombre` (de /veoveo/turn) y `siguiente` dice a quién le
+  // toca apenas el juego lo elige, para pasarle el celular. Los nombres solo se muestran.
+  function porNombres(st) {
+    return Boolean(st && ((st.turno && st.turno.nombre) || st.siguiente));
+  }
+
+  function quien(t) {
+    return t.nombre ? t.nombre : `Puesto ${t.seat}`;
+  }
+
   function puestoTexto(st) {
+    if (st && st.turno && !st.turno.usado) {
+      return `${quien(st.turno)}: tu turno`;
+    }
+    if (st && st.siguiente && st.siguiente.nombre) {
+      return `Sigue ${st.siguiente.nombre}: pásale el celular`;
+    }
     if (!st || !st.turno) {
       return 'Espera tu turno';
     }
-    return st.turno.usado ? `Puesto ${st.turno.seat}` : `Puesto ${st.turno.seat}: tu turno`;
+    return quien(st.turno);
   }
 
   function ultimaTexto(st) {
@@ -142,10 +160,11 @@
       return '';
     }
     if (u.texto === null || u.texto === undefined) {
-      return `Puesto ${u.seat}: intento recibido (puesto sin registro)`;
+      return u.nombre ? `${u.nombre}: intento recibido (sin registro)`
+        : `Puesto ${u.seat}: intento recibido (puesto sin registro)`;
     }
-    return u.texto.trim() ? `Puesto ${u.seat} dijo: “${u.texto.trim()}”`
-      : `Puesto ${u.seat}: no se entendió el audio`;
+    return u.texto.trim() ? `${quien(u)} dijo: “${u.texto.trim()}”`
+      : `${quien(u)}: no se entendió el audio`;
   }
   // [/lp]
 
@@ -166,5 +185,5 @@
     return Math.max(0, Math.min(1, (db + 60) / 50));
   }
 
-  return { TASA, ERRORES, unir, remuestrear, aInt16, vista, nivel };
+  return { TASA, ERRORES, unir, remuestrear, aInt16, vista, nivel, puestoTexto };
 }));

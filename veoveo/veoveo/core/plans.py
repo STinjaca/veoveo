@@ -26,12 +26,19 @@ esperando (turno abierto, juez pensando, Retiro).
 `calibration` es el contenido de `config/calibration.yaml`. Si falta la pose de
 un objeto (por ejemplo, el de reserva sin calibrar), el plan omite el `look_at`
 o el `point_at` en lugar de fallar.
+
+Modo nombres: el plan de la FSM trae `participante` (un id), nunca el nombre. El
+`PlanBuilder` lo resuelve con `voz_participante` (en memoria, la lista de la FSM) y lo
+pone en la frase aquí, después de los filtros de pistas y reacciones: el LLM y el
+registro nunca lo ven. Solo el plan JSON para el renderer lleva el nombre.
 """
 
-from typing import Optional
+import re
+from typing import Callable, Optional
 
 from veoveo.core.guion import articulo  # noqa: F401 — lo usan las plantillas
 from veoveo.core.catalog import Catalog, CatalogObject
+from veoveo.core.frases import MARCA_NOMBRE
 from veoveo.core.fsm import Plan
 
 LOOK_T = 0.8          # s que tarda el giro de cabeza
@@ -64,6 +71,8 @@ FRASES = {
     'otra_pista': 'Otra pista: ',
     'no_es': 'No es eso. ',
     'turno': 'Puesto {seat}, ¿qué es?',
+    'turno_sin_nombre': 'Te toca, ¿qué es?',   # modo nombres, si el id ya no está en la lista
+    'muy_bien': '¡Muy bien!',
     'revelar_acierto': '¡Sí, era {articulo} {nombre}!',
     'revelar': 'Era {articulo} {nombre}.',
     'revelar_tiempo': 'Se acabó el tiempo. Era {articulo} {nombre}.',
@@ -141,11 +150,38 @@ def _texto_pista(tipo: str, texto: str) -> str:
     return FRASES[f'pista_{tipo}'].format(valor=texto)
 
 
+# [lp:nombre-en-frase]
+def vocativo(frase: str, voz: str) -> str:
+    """Pone el nombre antes de la puntuación final: '¡Muy bien!' → '¡Muy bien, Ana!'."""
+    f = frase.rstrip()
+    m = re.search(r'[.!?…]+$', f)
+    if not m:
+        return f'{f}, {voz}.'
+    return f'{f[:m.start()].rstrip(" ,")}, {voz}{m.group(0)}'
+# [/lp]
+
+
 class PlanBuilder:
 
-    def __init__(self, catalog: Catalog, calibration: Optional[dict] = None):
+    def __init__(self, catalog: Catalog, calibration: Optional[dict] = None,
+                 voz_participante: Optional[Callable[[int], Optional[str]]] = None):
         self.catalog = catalog
         self.cal = calibration or {}
+        # Modo nombres: id → lo que dice el TTS (pronunciación o nombre). Solo en memoria.
+        self.voz_participante = voz_participante or (lambda _pid: None)
+
+    # [lp:anuncio-nombre]
+    def _voz(self, d: dict) -> Optional[str]:
+        pid = d.get('participante')
+        return None if pid is None else self.voz_participante(pid)
+
+    def _anuncio(self, d: dict) -> str:
+        anuncio = d.get('anuncio') or FRASES['turno'].format(seat=d['seat'])
+        if MARCA_NOMBRE not in anuncio:
+            return anuncio
+        voz = self._voz(d)
+        return anuncio.replace(MARCA_NOMBRE, voz) if voz else FRASES['turno_sin_nombre']
+    # [/lp]
 
     def build(self, plan: Plan) -> dict:
         actions = getattr(self, f'_{plan.tipo}')(plan.datos)
@@ -185,7 +221,7 @@ class PlanBuilder:
             prefijo = d['reaccion'].rstrip() + ' '
         else:
             prefijo = FRASES['no_es'] if d.get('tras_fallo') else ''
-        anuncio = d.get('anuncio') or FRASES['turno'].format(seat=d['seat'])
+        anuncio = self._anuncio(d)
         # Gesto abierto hacia la clase; nunca señala a un estudiante. Luego espera respirando.
         color = LED_FALLO if (d.get('tras_fallo') or d.get('reaccion')) else LED_TURNO
         return [leds(color), animation('anuncio'), say(prefijo + anuncio), breathing(True)]
@@ -215,6 +251,9 @@ class PlanBuilder:
         else:
             frase = FRASES['revelar']
         celebra = (d['reaccion'].rstrip() + ' ') if d.get('acierto') and d.get('reaccion') else ''
+        voz = self._voz(d) if d.get('acierto') else None
+        if voz:   # modo nombres: "¡Muy bien, Ana!"
+            celebra = vocativo(celebra or FRASES['muy_bien'], voz) + ' '
         texto = (FRASES['perdon'] if d.get('correccion') else '') + celebra + frase.format(**nombre)
         cal_obj = (self.cal.get('objetos') or {}).get(obj.id) or {}
         senalar = [*look_at(cal_obj.get('mirar')), *point_at(cal_obj.get('punto'))]

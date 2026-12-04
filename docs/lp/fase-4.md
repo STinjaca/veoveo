@@ -43,6 +43,9 @@ Las decisiones que siguen son solo de implementación:
 | Antes de aplicar un veredicto se guarda una copia profunda de la ronda y del índice de rotación | Corregir antes de Revelar es restaurar la copia y aplicar el veredicto correcto |
 | El `rng` de la elección se inyecta (`seed` en el nodo) | Elección reproducible en tests y en la prueba de cierre |
 | Las alertas de configuración (calibración faltante, no calibrada, incompleta o con valores fuera de rango) se emiten al iniciar la sesión, no al construir el nodo | Al construir el nodo nadie está suscrito a `/veoveo/events` |
+| Los turnos por nombre viven en un módulo aparte (`core/participantes.py`) que la máquina de estados consulta en dos puntos: quién sigue (`_siguiente_seat`) y si es sin registro (`_es_sin_registro`) | El resto de la ronda no cambia: `seat` sigue siendo un número (el id del participante), así que juez, eventos y consola funcionan igual en los dos modos |
+| El nombre no lo pone la máquina de estados sino `plans.py`, al armar el plan JSON: la frase elegida conserva el marcador `{nombre}` y el plan solo trae `participante` (el id) | Ni el LLM ni los eventos ven nunca un nombre; la frase registrada es la misma plantilla para todos |
+| El orden del modo nombres usa su propio generador (`rng_participantes`, derivado de `seed`) | Agregar el modo no cambia la elección de objetos de una semilla dada, y el orden de los turnos es reproducible |
 | La elección pide `Detect` al `vision_node` real, con el proveedor de la fábrica | La prueba de cierre usa la arquitectura real; con `provider: mock` el nodo ignora la cámara (la cámara y `genai` están en `docs/lp/fase-2.md`) |
 
 ### Eventos propios de esta fase
@@ -52,6 +55,8 @@ Además de los campos comunes (`ts`, `sesion`, `curso`, `ronda`, `modo`, `estado
 | `tipo` | Campos propios |
 |---|---|
 | `ronda_saltada` | `objeto` (id), `intentos` (intentos juzgados antes de saltar), `pistas` (k de la última pista dicha, 0 si no se dijo ninguna), `ms_desde_pista1` (null si no se llegó a la Pista 1) |
+| `participantes` | Modo nombres. `accion` (`inicio`, `agregar`, `editar` o `quitar`) e `id`; en `inicio`, `turnos`, `ids` y `sin_registro` (ids); en `editar`, `campos` (qué cambió, sin los valores de texto), `sin_registro` y `ausente`. Nunca lleva nombres ni pronunciaciones |
+| `turno` | Además de `seat`, `turn_id` y `sin_registro`: `turnos` (`puestos` o `nombres`) y, en modo nombres, `vuelta`. En modo nombres `seat` es el id del participante |
 | `alerta` | `mensaje` (texto para el operador). Se emite si el barrido no ve ningún objeto disponible (se usa la reserva) y, al iniciar la sesión, si falta `calibration.yaml`, tiene `calibrado: false`, dice `calibrado: true` pero está incompleto o tiene valores inválidos |
 
 ## Recorrido por el código
@@ -106,6 +111,36 @@ Saltar ronda va a Retiro sin revelar y deja la ronda registrada:
 
 <<<veoveo/veoveo/core/fsm.py#skip>>>
 
+### Turnos por puesto o por nombre
+
+El operador elige el modo en `start`. Por puestos (el de siempre, y el que se usa si `start` no trae `args`), el robot llama "Puesto 3" y la rotación recorre 1..`n_puestos` sin cortar entre rondas. Por nombres, `start` trae la lista; la máquina de estados la valida completa antes de cambiar nada, y si no sirve no inicia y alerta con el motivo (posiciones e ids, nunca nombres):
+
+<<<veoveo/veoveo/core/fsm.py#start-turnos>>>
+
+La lista y su rotación están en `core/participantes.py`. Cada participante recibe un id que no se reutiliza, aunque se quite a alguien o dos personas se llamen igual. En cada vuelta pasa cada presente una vez, en orden al azar; la vuelta cruza las rondas, la de práctica incluida, así que nadie repite antes de que todos hayan pasado, y quien cerró una vuelta no abre la siguiente. Un intento ambiguo repite a la misma persona sin gastar su vuelta, y corregir un veredicto restaura la rotación junto con la ronda (`rotacion` y `restaurar`):
+
+<<<veoveo/veoveo/core/participantes.py#participantes>>>
+
+La máquina de estados solo pregunta quién sigue y si es sin registro. La semántica de sin registro es la misma en los dos modos: el intento nunca va al LLM (`Juzgar.solo_local`) y su texto no se guarda:
+
+<<<veoveo/veoveo/core/fsm.py#turnos-nombres>>>
+
+La lista se edita durante la sesión con el comando `participantes`. Un cambio vale desde el próximo turno: quien tiene el turno lo conserva aunque lo marquen ausente o lo quiten. La edición no deja la sesión sin nadie presente:
+
+<<<veoveo/veoveo/core/fsm.py#cmd-participantes>>>
+
+El nombre se pone en la frase en `plans.py`, después de los filtros de pistas y reacciones. El `game_manager` le pasa al `PlanBuilder` una función que busca la pronunciación (o, si no hay, el nombre) en la lista en memoria de la máquina de estados:
+
+<<<veoveo/veoveo/core/plans.py#anuncio-nombre>>>
+
+Al acertar, el robot felicita por el nombre ("¡Muy bien, Ana!"): el nombre va antes de la puntuación final de la reacción:
+
+<<<veoveo/veoveo/core/plans.py#nombre-en-frase>>>
+
+Los nombres solo viajan en memoria: en `start` y `participantes` (`/veoveo/control`), en `/veoveo/state` (la lista, quién tiene el turno y quién ya participó) y en `/veoveo/turn` (para el celular). El `event_logger` solo se suscribe a `/veoveo/events`. Ni el log de ROS del `game_manager` (un JSON inválido en `/veoveo/control` no se copia) ni el del renderer (una acción que falla se registra sin su `text`) los escriben. La precarga opcional es un archivo local, `config/participantes.local.yaml`, ignorado por git (formato en `participantes.example.yaml`); viaja en `/veoveo/state` solo mientras la sesión no inicia:
+
+<<<veoveo/veoveo/core/fsm.py#snapshot-participantes>>>
+
 ### Los planes
 
 Cada `Plan` de la máquina de estados se convierte en el plan JSON (*JavaScript Object Notation*) de Peña. Revelar es la plantilla más completa: frase según el motivo, mirar el objeto, señalarlo y los LED (diodos de los ojos) en verde si acertaron:
@@ -145,6 +180,8 @@ La calibración se carga con la misma función que usa el script `calibrar` para
 | Archivo | Qué cubre |
 |---|---|
 | `test_fsm.py` | Todos los estados, 3 × 3 y 9 fallos, rotación de puestos, `start`, 30 s sin unmute, 3,5 min (con intento en curso, durante un plan, desde la Pista 1), pausa, rendición, correcciones, elección, reserva, práctica, veto, sin registro, repetir, saltar y terminar |
+| `test_participantes.py` | La lista: ids estables y no reutilizados, edición y sus rechazos sin nombres, ausentes, vueltas al azar reproducibles, restaurar la rotación y la precarga |
+| `test_participantes_fsm.py` | El modo nombres en la máquina de estados: `start` con y sin lista, vueltas que cruzan la práctica, ambiguo, sin registro, felicitación y corrección, edición en caliente y, sobre todo, una sesión completa en la que ningún evento ni alerta contiene un nombre o una pronunciación (y los planes sí) |
 | `test_plans.py` | Cada plantilla, brazo según `y`, objeto sin calibrar, artículos y una sesión completa de la máquina de estados a planes |
 | `test_catalog.py` | Las cuatro reglas (casos que fallan), la comparación de colores sin género y el catálogo real |
 | `test_factory.py`, `test_providers.py` | Fábrica de proveedores y mocks |
@@ -163,6 +200,7 @@ La verificación revisa los campos comunes y el `ts` de cada evento, el modo y e
 
 - Tiempos reales del robot: `fake_renderer` estima la duración y en la prueba corre en modo inmediato.
 - Los 3,5 min de punta a punta: están probados en la máquina de estados con reloj falso, no en la prueba de cierre.
+- El modo nombres no está en la prueba de cierre: se prueba en la máquina de estados, en los planes y en la consola con un estado simulado.
 - `repeat` y `no_record` solo se prueban en la máquina de estados; el vencimiento de `Detect` en el nodo no se prueba.
 - No hay tests unitarios de los nodos; se prueban a través de la prueba de cierre.
 - RNF1 (latencia de mute a voz): necesita el micrófono real (fase 5).
@@ -185,3 +223,4 @@ La verificación revisa los campos comunes y el `ts` de cada evento, el modo y e
 
 - Si `say` no bloquea, `plan_done` llega antes de tiempo y se pisan las frases (checklist del lab, punto 1).
 - La heurística del artículo falla con nombres como "mapa"; el campo `articulo` lo corrige.
+- Modo nombres: falta oír en Orion cómo pronuncia el TTS los nombres (para eso está `pronunciacion`) y cómo suena el vocativo con las reacciones del LLM.
