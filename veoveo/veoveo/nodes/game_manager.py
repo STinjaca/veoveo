@@ -8,6 +8,10 @@ de la FSM y ejecuta los efectos que devuelve:
 
 El barrido (look_at a cada zona + Detect) lo orquesta el nodo, porque mezcla
 planes y llamadas de servicio; el resultado entra a la FSM con `barrido_listo`.
+
+Los comandos de cámara de la consola (`mirar_zona`, `probar_deteccion`) no entran
+a la FSM: los valida `core/camara.py` (solo fuera de una ronda) y el nodo responde
+en `/veoveo/camara_resp`.
 """
 
 import datetime
@@ -29,6 +33,7 @@ from rclpy.qos import DurabilityPolicy, QoSProfile, ReliabilityPolicy
 from std_msgs.msg import String
 from veoveo_interfaces.srv import Detect
 
+from veoveo.core import camara
 from veoveo.core.calibracion import (cargar_calibracion, objetos_de_sesion,
                                      resolver_calibracion)
 from veoveo.core.catalog import load_catalog
@@ -128,6 +133,8 @@ class GameManager(Node):
         self.cal = calibration
         self.plans = PlanBuilder(catalog, calibration)
         self.detect_timeout = float(self.get_parameter('detect_timeout_s').value)
+        self.camara = camara.ControlCamara(camara.ConfigCamara.from_session(session),
+                                           calibration, time.monotonic)
         self.get_logger().info(
             f'config={cfg_dir} provider={providers.nombre} umbral={umbral} seed={seed}')
 
@@ -135,6 +142,7 @@ class GameManager(Node):
         self.pub_turn = self.create_publisher(String, '/veoveo/turn', 10)
         self.pub_events = self.create_publisher(String, '/veoveo/events', 100)
         self.pub_state = self.create_publisher(String, '/veoveo/state', QOS_STATE)
+        self.pub_camara = self.create_publisher(String, '/veoveo/camara_resp', 10)
         self.create_subscription(String, '/veoveo/plan_done', self._on_plan_done, 10)
         self.create_subscription(String, '/veoveo/asr', self._on_asr, 10)
         self.create_subscription(String, '/veoveo/mic_event', self._on_mic_event, 10)
@@ -339,6 +347,7 @@ class GameManager(Node):
         snap = self.fsm.snapshot()
         snap['registro'] = self._registro
         snap['robot'] = self._robot
+        snap['camara'] = self.camara.cfg.habilitada
         clave = {k: v for k, v in snap.items() if k != 'tiempo_restante_s'}
         ahora = time.monotonic()
         if forzar or clave != self._estado_publicado or ahora - self._ultimo_state_t >= 1.0:
@@ -460,6 +469,67 @@ class GameManager(Node):
             self.get_logger().warning(f'Pistas de visión fallaron: {error}')
         self._run(self.fsm.pistas_listas(clues, error=error, ms=ms))
 
+    # ------------------------------------------------------------ cámara (consola)
+
+    # [lp:gm-camara]
+    def _on_camara(self, cmd: str, args: dict):
+        """`mirar_zona` y `probar_deteccion` del operador: solo fuera de una ronda.
+        Se registran como `control` (con `ok` y `motivo`), pero no pasan por la FSM."""
+        zona = args.get('zona')
+        dec = self.camara.pedir(cmd, zona, self.fsm.estado, self.fsm.pausado,
+                                quien=args.get('quien'))
+        self._publicar_evento(self.fsm.evento('control', cmd=cmd, quien=args.get('quien'),
+                                              zona=zona, ok=dec.ok, motivo=dec.motivo).datos)
+        if not dec.ok:
+            self._camara_responder(cmd, zona, False, dec.motivo)
+            return
+        self.pub_plan.publish(dumps(camara.plan_camara(dec.pedido, dec.pose)))
+
+    def _camara_plan_done(self, plan_id: str) -> bool:
+        pedido = self.camara.plan_terminado(plan_id)
+        if pedido is None:
+            return str(plan_id or '').startswith('camara-')   # p. ej. el de volver a la clase
+        if pedido.cmd == camara.CMD_MIRAR:
+            self._camara_responder(pedido.cmd, pedido.zona, True, None)
+        elif not self.cli_detect.service_is_ready():
+            self.camara.deteccion_terminada()
+            self._camara_responder(pedido.cmd, pedido.zona, False,
+                                   'Servicio /veoveo/detect no disponible.')
+        else:
+            # El vision_node publica la miniatura con las cajas en /veoveo/barrido.
+            req = Detect.Request(zone=pedido.zona, catalog_ids=self.catalog.ids, target_id='')
+            t0 = time.monotonic()
+            self.cli_detect.call_async(req).add_done_callback(
+                lambda f: self._on_camara_detect(f, round((time.monotonic() - t0) * 1000)))
+        return True
+
+    @con_lock
+    def _on_camara_detect(self, fut, ms: int):
+        pedido = self.camara.deteccion_terminada()
+        if pedido is None:              # venció antes: ya se respondió
+            return
+        try:
+            resp = fut.result()
+            if not resp.ok:
+                raise RuntimeError(resp.error)
+            dets = json.loads(resp.detections_json or '[]')
+        except Exception as e:  # noqa: BLE001 — se informa al operador
+            self._camara_responder(pedido.cmd, pedido.zona, False, f'La detección falló: {e}', ms=ms)
+            return
+        vistos = [d['id'] for d in dets if d.get('visible')]
+        self._camara_responder(pedido.cmd, pedido.zona, True, None, ms=ms, detectados=vistos)
+
+    def _camara_volver(self):
+        """Al reanudar, si el operador movió la cabeza en pausa, vuelve a la clase
+        antes que los planes retenidos (el renderer los ejecuta en orden)."""
+        pose = self.camara.al_reanudar()
+        if pose:
+            self.pub_plan.publish(dumps(camara.plan_volver('camara-volver', pose)))
+
+    def _camara_responder(self, cmd: str, zona, ok: bool, motivo, **extra):
+        self.pub_camara.publish(dumps(camara.respuesta(cmd, zona, ok, motivo, iso_now(), **extra)))
+    # [/lp]
+
     # ------------------------------------------------------------ entradas
 
     def _json(self, msg: String, topic: str):
@@ -483,6 +553,8 @@ class GameManager(Node):
                                          d.get('say_error')))
         if self._barrido is not None and pid == self._barrido['plan_id']:
             self._barrido_plan_done()
+            return
+        if self._camara_plan_done(pid):
             return
         self._run(self.fsm.plan_done(pid, bool(d.get('ok', True))))
 
@@ -514,6 +586,11 @@ class GameManager(Node):
     @con_lock
     def _on_control(self, msg: String):
         d = self._json(msg, '/veoveo/control')
+        if d and d.get('cmd') in camara.COMANDOS:
+            self._on_camara(str(d['cmd']), d.get('args') or {})
+            return
+        if d and d.get('cmd') == 'resume' and self.fsm.pausado:
+            self._camara_volver()
         if d and d.get('cmd'):
             if d['cmd'] == 'start' and self.fsm.estado == 'inicio':
                 self._run(self._preflight())
@@ -533,6 +610,10 @@ class GameManager(Node):
                     b['fallidas'][zona] = f'sin respuesta en {self.detect_timeout} s'
                     b['ms'][zona] = round((ahora - t0) * 1000)
             self._barrido_quizas_terminar()
+        vencido = self.camara.vencido()
+        if vencido:
+            self._camara_responder(vencido.cmd, vencido.zona, False,
+                                   'El robot no confirmó el movimiento a tiempo.')
         for turn_id, ms in self.latencia.muletillas_vencidas(self.fsm.cfg.muletilla_s):
             efectos = list(efectos) + self.fsm.muletilla(turn_id, ms)
         if efectos:
