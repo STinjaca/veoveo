@@ -128,7 +128,7 @@ def test_estado_para_la_pagina():
     c, t = cliente_web()
     e = c.estado_web()
     assert e == {'conectado': True, 'pausado': False, 'juego': None, 'ultima': None,
-                 'turno': None, 'grabando': False, 'pensando': False}
+                 'turno': None, 'siguiente': None, 'grabando': False, 'pensando': False}
     abrir_turno(t, seat=5)
     assert c.estado_web()['turno'] == {'turn_id': 'r1-t1', 'seat': 5, 'usado': False}
     c.presionar('r1-t1')
@@ -157,6 +157,32 @@ def test_la_pagina_ve_el_estado_del_juego_y_la_ultima_frase():
     c.soltar('r1-t2', lambda: pcm(0.2))
     t.esperar(lambda s: len([1 for tp, _ in s if tp == ASR]) == 2)
     assert c.estado_web()['ultima'] == {'seat': 7, 'texto': None}
+    c.detener()
+
+
+
+def test_modo_nombres_la_pagina_sabe_a_quien_pasarle_el_celular():
+    """Nombres inventados. Llegan por /veoveo/state (quién sigue) y /veoveo/turn (el turno)."""
+    c, t = cliente_web(['es la taza'])
+    t.recibir('/veoveo/state', {'estado': 'espera_intento', 'pausado': False,
+                                'turnos': 'nombres', 'seat': 2, 'nombre': 'Gumersindo'})
+    assert c.estado_web()['siguiente'] == {'seat': 2, 'nombre': 'Gumersindo'}
+    t.recibir('/veoveo/turn', {'turn_id': 'r1-t1', 'seat': 2, 'hints': [],
+                               'nombre': 'Gumersindo'})
+    assert c.estado_web()['turno'] == {'turn_id': 'r1-t1', 'seat': 2, 'usado': False,
+                                       'nombre': 'Gumersindo'}
+    c.presionar('r1-t1')
+    c.soltar('r1-t1', lambda: pcm(0.2))
+    t.esperar(lambda s: any(tp == ASR for tp, _ in s))
+    assert c.estado_web()['ultima'] == {'seat': 2, 'texto': 'es la taza', 'nombre': 'Gumersindo'}
+    # El asr que va al juego no lleva el nombre.
+    asr, = [d for tp, d in t.salida if tp == ASR]
+    assert 'nombre' not in asr
+    t.recibir('/veoveo/state', {'estado': 'juicio', 'turnos': 'nombres', 'seat': 2,
+                                'nombre': 'Gumersindo'})
+    assert c.estado_web()['siguiente'] is None
+    t.recibir('/veoveo/state', {'estado': 'espera_intento', 'seat': 3})   # modo puestos
+    assert c.estado_web()['siguiente'] is None
     c.detener()
 
 

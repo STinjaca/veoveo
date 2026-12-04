@@ -104,6 +104,9 @@ class MicClient:
         self.juego = {}                                # último /veoveo/state (modo web)
         self.ultima = None             # {seat, texto} del último intento transcrito
         self._sin_registro = set()     # turnos cuyo texto no se muestra en la página
+        # Modo nombres: turn_id -> nombre de quien tiene el turno, para pasarle el celular.
+        # Solo en memoria: nunca va al log del mic_client.
+        self._nombres = {}
         self.trabajos = queue.Queue()
         self.publicados = []          # (topic, datos), para pruebas y diagnóstico
         transporte.suscribir('/veoveo/turn', self._on_turn)
@@ -122,6 +125,10 @@ class MicClient:
         with self.lock:
             if d.get('sin_registro') and d.get('turn_id'):
                 self._sin_registro.add(d['turn_id'])
+            if d.get('nombre') and d.get('turn_id') and not d.get('cerrar'):
+                self._nombres[d['turn_id']] = str(d['nombre'])
+                while len(self._nombres) > 3:     # el vigente y los que aún se transcriben
+                    self._nombres.pop(next(iter(self._nombres)))
             self._aplicar(self.gestor.mensaje_turno(d))
             self._marcar()
         log.info('turno %s %s', d.get('turn_id'), 'cerrado' if d.get('cerrar') else 'abierto')
@@ -129,7 +136,7 @@ class MicClient:
     def _on_state(self, d: dict):
         with self.lock:
             cambio = (bool(d.get('pausado')) != bool(self.juego.get('pausado'))
-                      or d.get('estado') != self.juego.get('estado'))
+                      or any(d.get(k) != self.juego.get(k) for k in ('estado', 'seat', 'nombre')))
             self.juego = d
             if cambio:
                 self._marcar()
@@ -204,11 +211,27 @@ class MicClient:
                 # robot; y la última frase transcrita (nunca la de un puesto sin registro).
                 'juego': self.juego.get('estado'),
                 'ultima': self.ultima,
-                'turno': {'turn_id': tu.turn_id, 'seat': tu.seat, 'usado': tu.usado} if tu else None,
+                'turno': self._turno_web(tu),
+                # Modo nombres: quién sigue, apenas el juego lo elige (antes de abrir el turno).
+                'siguiente': self._siguiente_web(),
                 'grabando': bool(tu and tu.grabando),
                 # Pensando: ya habló y el juego todavía espera o juzga su intento.
                 'pensando': bool(tu and tu.usado and not tu.grabando
                                  and self.juego.get('estado', 'juicio') in ESPERANDO_JUICIO)}
+
+    def _turno_web(self, tu):
+        if not tu:
+            return None
+        d = {'turn_id': tu.turn_id, 'seat': tu.seat, 'usado': tu.usado}
+        if self._nombres.get(tu.turn_id):
+            d['nombre'] = self._nombres[tu.turn_id]
+        return d
+
+    def _siguiente_web(self):
+        j = self.juego
+        if j.get('turnos') != 'nombres' or j.get('estado') != 'espera_intento' or not j.get('nombre'):
+            return None
+        return {'seat': j.get('seat'), 'nombre': j.get('nombre')}
     # [/lp]
 
     def esperar_cambio(self, version, timeout: float) -> tuple:
@@ -272,6 +295,8 @@ class MicClient:
                     sin_reg = e.datos.get('turn_id') in self._sin_registro
                     self.ultima = {'seat': e.datos.get('seat'),
                                    'texto': None if sin_reg else e.datos.get('text')}
+                    if self._nombres.get(e.datos.get('turn_id')):
+                        self.ultima['nombre'] = self._nombres[e.datos['turn_id']]
                     self._marcar()
                 if e.topic == '/veoveo/mic_event':
                     log.info('%s %s', e.datos['evento'], e.datos['turn_id'])
