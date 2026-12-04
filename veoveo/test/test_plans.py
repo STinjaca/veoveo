@@ -217,3 +217,19 @@ def test_coro_y_pista_tienen_su_color(pb):
     pista = pb.build(Plan('x', 'pista', {'k': 1, 'tipo': 'color', 'texto': 'roja'}))
     assert {'type': 'set_leds', 'color': 'coro'} in coro['actions']
     assert {'type': 'set_leds', 'color': 'pista'} in pista['actions']
+
+
+def test_el_barrido_espera_a_que_la_cabeza_llegue_antes_de_la_foto(catalogo_real):
+    plan = PlanBuilder(catalogo_real, CAL, asentar_s=1.5).mirar('b-1', 'izquierda')
+    assert tipos(plan) == ['breathing', 'look_at', 'wait']
+    assert plan['actions'][-1] == {'type': 'wait', 's': 1.5}
+
+
+def test_sin_asentar_el_barrido_no_espera(catalogo_real):
+    assert tipos(PlanBuilder(catalogo_real, CAL, asentar_s=0).mirar('b-1', 'centro')) == \
+        ['breathing', 'look_at']
+
+
+def test_las_pistas_no_llevan_la_espera_de_la_foto(pb):
+    p = pb.build(Plan('x', 'pista', {'k': 1, 'tipo': 'color', 'texto': 'roja'}))
+    assert 'wait' not in tipos(p)

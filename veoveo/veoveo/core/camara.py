@@ -20,7 +20,7 @@ import base64
 from dataclasses import dataclass
 from typing import Callable, Optional
 
-from veoveo.core.plans import breathing, look_at
+from veoveo.core.plans import asentar, breathing, look_at
 
 ZONAS_CAMARA = ('izquierda', 'centro', 'derecha')
 DESTINOS_MIRAR = ZONAS_CAMARA + ('clase',)
@@ -358,10 +358,14 @@ class ControlCamara:
 # [/lp]
 
 
-def plan_camara(pedido: Pedido, pose: dict) -> dict:
+def plan_camara(pedido: Pedido, pose: dict, asentar_s: float = 0.0) -> dict:
     """Plan del renderer para un pedido. `mirar_zona` solo mueve la cabeza; la prueba
-    apaga además la respiración, como el barrido, para que el frame salga quieto."""
-    acciones = ([breathing(False)] if pedido.cmd == CMD_PROBAR else []) + look_at(pose)
+    apaga además la respiración, como el barrido, y espera `asentar_s` a que la cabeza
+    llegue antes de la foto (plans.ASENTAR_S)."""
+    if pedido.cmd == CMD_PROBAR:
+        acciones = [breathing(False)] + look_at(pose) + asentar(asentar_s)
+    else:
+        acciones = look_at(pose)
     return {'meta': {'plan_id': pedido.plan_id, 'tipo': 'camara', 'zona': pedido.zona},
             'actions': acciones}
 

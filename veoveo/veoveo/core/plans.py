@@ -95,6 +95,20 @@ def wait(s: float) -> dict:
     return {'type': 'wait', 's': float(s)}
 
 
+# [lp:asentar]
+# En Orion la cabeza empieza a moverse ~0,9 s después de la orden (0,7–1,1 s) y llega a
+# los ~1,8–2 s, pero el renderer da el look_at por hecho a los `t` segundos (0,8 s): sin
+# esta espera, la foto del barrido salía de la zona anterior. Solo los planes que
+# terminan en una foto la llevan; las pistas no, porque están en la ruta mute → voz.
+ASENTAR_S = 1.5
+
+
+def asentar(s: float) -> list:
+    """La espera para que la cabeza llegue y la cámara entregue un frame nuevo."""
+    return [wait(s)] if s > 0 else []
+# [/lp]
+
+
 def breathing(enabled: bool) -> dict:
     return {'type': 'breathing', 'enabled': bool(enabled)}
 
@@ -164,8 +178,11 @@ def vocativo(frase: str, voz: str) -> str:
 class PlanBuilder:
 
     def __init__(self, catalog: Catalog, calibration: Optional[dict] = None,
-                 voz_participante: Optional[Callable[[int], Optional[str]]] = None):
+                 voz_participante: Optional[Callable[[int], Optional[str]]] = None,
+                 asentar_s: float = ASENTAR_S):
         self.catalog = catalog
+        # Espera tras el look_at de una foto (vision.asentar_s): ver ASENTAR_S.
+        self.asentar_s = max(0.0, float(asentar_s))
         self.cal = calibration or {}
         # Modo nombres: id → lo que dice el TTS (pronunciación o nombre). Solo en memoria.
         self.voz_participante = voz_participante or (lambda _pid: None)
@@ -191,7 +208,7 @@ class PlanBuilder:
         """Plan de una pose del barrido (lo arma el nodo, que orquesta el barrido)."""
         pose = (self.cal.get('zonas') or {}).get(zona)
         return {'meta': {'plan_id': plan_id, 'tipo': 'mirar', 'zona': zona},
-                'actions': [breathing(False), *look_at(pose)]}
+                'actions': [breathing(False), *look_at(pose), *asentar(self.asentar_s)]}
 
     # --- plantillas -----------------------------------------------------------
 
