@@ -158,7 +158,8 @@ class Judge:
             error = f'{type(e).__name__}: {e}'
         # [/lp]
 
-        info = {'modelo': self.llm.modelo, 'version_prompt': self.llm.version_prompt,
+        modelo = getattr(self.llm, 'ultimo_modelo', None) or self.llm.modelo   # el que respondió
+        info = {'modelo': modelo, 'version_prompt': self.llm.version_prompt,
                 'respuesta_cruda': None if error else resp.crudo, 'ms': round(ms(), 1),
                 'ambiguo': None if error else resp.ambiguo,
                 'veredicto_determinista': det.como_dict(), 'acuerdo': None,

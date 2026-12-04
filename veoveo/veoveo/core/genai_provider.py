@@ -20,6 +20,7 @@ mock no lo necesiten.
 
 import json
 import os
+import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
 from concurrent.futures import TimeoutError as FutureTimeout
@@ -178,6 +179,7 @@ class TransporteGenai:
 
 
 SATURACION = (503, 504)   # el servicio está saturado o venció su plazo: se reintenta
+CUOTA = 429               # cuota agotada (por modelo): se pasa al modelo de respaldo
 MIN_INTENTO_S = 0.3       # no vale la pena un intento con menos tiempo que esto
 ESPERA_S = 0.1            # pausa antes de reintentar
 
@@ -199,8 +201,13 @@ class ClienteGemini:
     """
 
     def __init__(self, timeout_s: float = 2.0, transporte=None, env=None,
-                 reloj=time.monotonic, dormir=time.sleep, backend: Optional[str] = None):
+                 reloj=time.monotonic, dormir=time.sleep, backend: Optional[str] = None,
+                 respaldos: Optional[dict] = None):
         self.env = os.environ if env is None else env
+        # modelos.respaldo: {modelo: modelo de respaldo}. Ante un 429 (cuota agotada, que
+        # en AI Studio es por modelo) se prueba el respaldo dentro del mismo plazo.
+        self.respaldos = dict(respaldos or {})
+        self._local = threading.local()     # modelo que respondió, por hilo
         # Con un transporte que no es el del SDK de Google (p. ej. openai_compat), el
         # backend se pasa explícito y no se exigen credenciales de Google.
         self.backend = backend or backend_desde_entorno(self.env)
@@ -233,13 +240,16 @@ class ClienteGemini:
         (juez.llm_timeout_s): cada intento corre en un hilo y se espera solo el tiempo
         que queda. Si no alcanza, la llamada falla y el llamador usa el respaldo
         (degradado: true).
-        `registro`, si se pasa, recibe un {codigo, ms} por intento. `timeout_s` reemplaza
-        el plazo del cliente en esta llamada (la visión usa `vision.timeout_s`).
+        `registro`, si se pasa, recibe un {codigo, ms, modelo} por intento. `timeout_s`
+        reemplaza el plazo del cliente en esta llamada (la visión usa `vision.timeout_s`).
+        Un 429 pasa al modelo de respaldo (`respaldos`), sin espera y en cadena, sin
+        repetir modelos; `modelo_usado()` dice cuál respondió.
         """
         plazo = self.timeout_s if timeout_s is None else float(timeout_s)
         t0 = self.reloj()
         fin = t0 + plazo
         intentos = 0
+        usados = {modelo}
         while True:
             restante = fin - self.reloj()
             intentos += 1
@@ -249,21 +259,29 @@ class ClienteGemini:
             try:
                 crudo = fut.result(timeout=max(0.0, restante))
                 if registro is not None:
-                    registro.append({'codigo': None, 'ms': round((self.reloj() - ti) * 1000, 1)})
+                    registro.append({'codigo': None, 'ms': round((self.reloj() - ti) * 1000, 1),
+                                 'modelo': modelo})
+                self._local.modelo = modelo
                 return crudo, round((self.reloj() - t0) * 1000, 1)
             except GenaiError:
                 raise
             except FutureTimeout:
                 if registro is not None:
                     registro.append({'codigo': 'timeout',
-                                     'ms': round((self.reloj() - ti) * 1000, 1)})
+                                     'ms': round((self.reloj() - ti) * 1000, 1), 'modelo': modelo})
                 raise GenaiError(f'sin respuesta en {plazo} s ({intentos} intento'
                                  f'{"s" if intentos > 1 else ""})') from None
             except Exception as e:  # noqa: BLE001 — el llamador decide el respaldo (RNF3)
                 codigo = codigo_error(e)
                 if registro is not None:
                     registro.append({'codigo': codigo,
-                                     'ms': round((self.reloj() - ti) * 1000, 1)})
+                                     'ms': round((self.reloj() - ti) * 1000, 1), 'modelo': modelo})
+                respaldo = self.respaldos.get(modelo)
+                if (codigo == CUOTA and respaldo and respaldo not in usados
+                        and fin - self.reloj() >= MIN_INTENTO_S):
+                    usados.add(respaldo)
+                    modelo = respaldo          # otra cuota: sin espera
+                    continue
                 quedan = fin - self.reloj() - ESPERA_S
                 if codigo in SATURACION and quedan >= MIN_INTENTO_S:
                     self.dormir(ESPERA_S)
@@ -274,6 +292,10 @@ class ClienteGemini:
                                         f'{"s" if intentos > 1 else ""} en {ms} ms)',
                                         self.env)) from None
     # [/lp]
+
+    def modelo_usado(self) -> Optional[str]:
+        """El modelo que respondió la última llamada exitosa de este hilo."""
+        return getattr(self._local, 'modelo', None)
 
     def preflight(self, modelo: str, razonamiento: Optional[str] = None) -> tuple:
         """Llamada real mínima con el modelo de un servicio: (ok, detalle)."""
@@ -344,8 +366,10 @@ class GenaiJudgeLLM(JudgeLLM):
     def resolve(self, text, target_id, candidates) -> LLMRespuesta:
         texto = self.prompt.render(texto=text, id_elegido=target_id,
                                    objetos=objetos_para_prompt(candidates))
+        self.ultimo_modelo = None
         crudo, _ = self.cliente.json(self.modelo, [texto], esquema_juez(list(candidates)),
                                      self.prompt.temperatura, self.razonamiento)
+        self.ultimo_modelo = self.cliente.modelo_usado()
         return parse_respuesta(crudo)
 
     def preflight(self):
