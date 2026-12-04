@@ -1,0 +1,83 @@
+/* Tarjeta de participantes (participantes-ui.js). Usa los colores de consola.css. */
+
+.participantes .p-modo {
+  border: 1px solid var(--borde);
+  border-radius: 8px;
+  padding: 8px 12px;
+  margin: 0 0 12px;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 20px;
+}
+
+.participantes .p-modo legend {
+  color: var(--suave);
+  padding: 0 4px;
+}
+
+.participantes .p-lista {
+  list-style: none;
+  margin: 0 0 12px;
+  padding: 0;
+  display: grid;
+  gap: 6px;
+}
+
+.participantes .p-fila {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 10px;
+  padding: 6px 8px;
+  border: 1px solid var(--borde);
+  border-radius: 8px;
+}
+
+.participantes .p-fila input[type="text"] {
+  flex: 1 1 10rem;
+  min-width: 0;
+}
+
+.participantes .p-num {
+  min-width: 2ch;
+  font-variant-numeric: tabular-nums;
+  color: var(--suave);
+}
+
+.participantes .p-casilla {
+  white-space: nowrap;
+}
+
+.participantes .p-estado {
+  color: var(--suave);
+  font-size: 0.9em;
+}
+
+.participantes .p-fila[data-participo="true"] {
+  background: var(--ok-fondo);
+}
+
+.participantes .p-fila[data-actual="true"] {
+  border: 2px solid var(--turno);
+}
+
+.participantes .p-fila[data-ausente="true"] {
+  opacity: 0.6;
+}
+
+.participantes .p-nuevo {
+  flex-wrap: wrap;
+}
+
+.participantes textarea {
+  flex: 1 1 14rem;
+  min-width: 0;
+  font: inherit;
+}
+
+.participantes .p-error {
+  background: var(--mal-fondo);
+  color: var(--mal);
+  border-radius: 8px;
+  padding: 8px 12px;
+}

@@ -172,7 +172,7 @@
       metodo.textContent = '';
     } else {
       const texto = j.texto === null ? '(puesto sin registro)' : `“${j.texto}”`;
-      juicio.textContent = `Puesto ${j.seat}: ${texto} → ${j.resultado}`
+      juicio.textContent = `${j.quien}: ${texto} → ${j.resultado}`
         + (j.revision ? ' · QUEDA EN REVISIÓN' : '');
       juicio.dataset.revision = String(Boolean(j.revision));
       metodo.textContent = `Cómo se decidió: ${j.metodoTexto}`;
@@ -253,6 +253,15 @@
     }
     armado = null;
     const args = {};
+    if (cmd === 'start' && window.VeoveoParticipantesUI) {
+      // Modo de turnos y lista del modo nombres (participantes-ui.js); null = no es válida
+      // y la tarjeta de participantes ya dice por qué.
+      const extra = window.VeoveoParticipantesUI.argsStart();
+      if (!extra) {
+        return;
+      }
+      Object.assign(args, extra);
+    }
     if (cmd === 'veto_clue') {
       args.k = Number(b.dataset.k);
     } else if (cmd === 'no_record') {
