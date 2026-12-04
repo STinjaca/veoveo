@@ -32,7 +32,6 @@
 
   const ESTADOS_VISION = ['barrido', 'eleccion'];
 
-  // [lp:permiso-camara-js]
   /** {ok, motivo}: misma regla que permiso() de core/camara.py. */
   function permiso(cmd, st) {
     if (!st) {
@@ -55,7 +54,6 @@
     }
     return { ok: false, motivo: `Comando de cámara desconocido: ${cmd}` };
   }
-  // [/lp]
 
   /** Mensaje de /veoveo/control para la cámara; solo lo manda el operador. */
   function comando(cmd, zona) {

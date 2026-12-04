@@ -53,9 +53,13 @@ Los tópicos llevan JSON dentro de `std_msgs/String`, igual que en Peña. La ún
 | `/veoveo/detect` | servicio `Detect` | gm → vision | req: `zone, catalog_ids[], target_id` (vacío = solo detectar); resp: `ok, detections_json, clues_json, error` |
 | `/veoveo/plan` | tópico | gm → renderer | `{meta:{plan_id}, actions:[…]}` |
 | `/veoveo/plan_done` | tópico | renderer → gm | `{plan_id, ok, ms, says, say_fallidos, say_error}`; con say fallidos el gm alerta, pone `voz` en `/veoveo/state` y puede pausar (`robot.pausa_tras_planes_sin_voz`) |
-| `/veoveo/control` | tópico | consola → gm | `{cmd, args}`: pause, resume, repeat, skip, end, fix_transcript, fix_verdict, veto_clue, no_record |
-| `/veoveo/state` | tópico, QoS transient local | gm → consola | Estado, ronda, modo, k, intentos y puesto actual |
+| `/veoveo/control` | tópico | consola → gm | `{cmd, args}`: pause, resume, repeat, skip, end, fix_transcript, fix_verdict, veto_clue, no_record; y de la cámara (no entran a la FSM): `mirar_zona` y `probar_deteccion`, con `args.zona` |
+| `/veoveo/state` | tópico, QoS transient local | gm → consola | Estado, ronda, modo, k, intentos y puesto actual; `camara` (`consola.camara`) |
 | `/veoveo/events` | tópico | todos → logger | Un evento por mensaje |
+| `/veoveo/barrido` | tópico, QoS transient local (3) | vision → consola del operador | `{zona, jpeg_b64, ancho, alto, detecciones:[{id, box_2d}], error, ts}`: miniatura de la última detección de cada zona |
+| `/veoveo/camara_cmd` | tópico | consola del operador → vision | `{vista: true\|false}`; la consola lo renueva cada 15 s |
+| `/veoveo/camara_vista` | tópico | vision → consola del operador | `{activa, jpeg_b64, ancho, alto, restante_s, motivo, ts}`: cámara en vivo a `consola.vista_fps`; se apaga sola (`motivo`: `sin_renovar`, `maximo`, `apagada`) |
+| `/veoveo/camara_resp` | tópico | gm → consola del operador | `{cmd, zona, ok, motivo, ts, ms?, detectados?}`: resultado o rechazo de `mirar_zona` y `probar_deteccion` |
 | `/veoveo/registro` | tópico, QoS transient local | logger → gm | `{ok, error, perdidos}` al arrancar y cuando cambia; el gm lo pone en `/veoveo/state` (`registro`) y alerta al operador |
 | `/veoveo/robot` | tópico, QoS transient local | renderer → gm | `{ok, faltan[], detalle}` cuando cambia la salud de las interfaces de `/nao` (`renderer.yaml` › `salud`); el gm lo pone en `/veoveo/state` (`robot`) y alerta al operador |
 
@@ -85,7 +89,7 @@ El juez es **híbrido**, con la comparación local como respaldo del LLM:
 - **Cero llamadas a visión durante pistas e intentos (RNF2).** Toda la visión ocurre en Barrido y Elección.
 - Menos de 3 s desde el mute hasta que el robot empieza a hablar (RNF1). No agregar saltos de mensajería en la ruta crítica.
 - Sin red, el juego sigue (RNF3): pistas de la ficha o de la regla del guion, juez determinista (exacto + similitud) y reacciones del banco, con los eventos marcados `degradado`. Whisper no depende de la red.
-- Los frames **nunca** se escriben a disco. Solo se guardan las detecciones. El audio se guarda solo con consentimiento. Los prompts no describen personas.
+- Los frames **nunca** se escriben a disco. Solo se guardan las detecciones. Las imágenes de la consola (`/veoveo/barrido`, `/veoveo/camara_vista`) van solo a la vista del operador, en memoria; el `event_logger` no se suscribe a ellas. El audio se guarda solo con consentimiento. Los prompts no describen personas.
 - El robot no camina: está en Stand y solo mueve cabeza y brazos.
 - Debe funcionar en el Mac (Docker) y en el portátil Ubuntu del laboratorio sin cambiar código (RNF6). Nada de rutas absolutas ni supuestos de macOS dentro del contenedor.
 - Todo lo que cambia entre sesiones va en `catalog.yaml`, `calibration.yaml`, `session.yaml` y los prompts. No va en el código.
@@ -111,7 +115,7 @@ Todo vive en `ros2_naoqi_ws/src/veoveo/`. colcon encuentra los dos paquetes ROS 
 ```
 ros2_naoqi_ws/src/veoveo/  # raíz del repo git, aquí va este CLAUDE.md
 veoveo/                    # ament_python
-  veoveo/core/             # fsm.py, judge.py, determinista.py, judge_llm.py, guion.py, clue_llm.py, catalog.py, plans.py, renderer.py, reacciones.py, frases.py, prompts.py, latencia.py, event_log.py, providers.py, genai_provider.py, temperatura.py, salud_robot.py, calibracion.py, text.py, vision.py (sin ROS)
+  veoveo/core/             # fsm.py, judge.py, determinista.py, judge_llm.py, guion.py, clue_llm.py, catalog.py, plans.py, renderer.py, reacciones.py, frases.py, prompts.py, latencia.py, event_log.py, providers.py, genai_provider.py, temperatura.py, salud_robot.py, calibracion.py, camara.py, text.py, vision.py (sin ROS)
   veoveo/nodes/            # game_manager.py, vision_node.py, behavior_renderer.py, event_logger.py, fake_renderer.py, calibrar.py, fake_joint_states.py
   config/                  # catalog.yaml, calibration.yaml, session.yaml, renderer.yaml, frases.yaml, filtros.yaml, mock_vision.yaml, prompts/ (deteccion, pista1, pista2, juez)
   requirements-genai.txt   # google-genai con versión fija
@@ -120,7 +124,7 @@ veoveo/                    # ament_python
 veoveo_interfaces/         # ament_cmake, srv/Detect.srv
 host/
   mic_client/              # roslibpy + Whisper (faster-whisper o mlx) + servidor HTTPS de la app (web.py); entorno en .venv (make mic-deps)
-  console/                 # HTML estático + roslibjs (vendor/), logica.js probada con node --test; mic.html: app del micrófono
+  console/                 # HTML estático + roslibjs (vendor/), logica.js probada con node --test; camara*.js: cámara del operador; mic.html: app del micrófono
 docker/compose.yaml        # entorno de desarrollo aislado (proyecto compose `veoveo`)
 scripts/                   # pruebas de cierre (cierre_fase3.py, cierre_fase4.py, cierre_fase5.py + navegador_mic.mjs, cierre_fase5_ceros.py, cierre_fase6.mjs, cierre_fase7a.py, cierre_calibracion.py), medir_stt.py, probar_gemini.py, imagen_prueba.py (datos/objetos_prueba.png), params_driver.py y verificar_bringup.py (bringup)
 docs/diseno.md
