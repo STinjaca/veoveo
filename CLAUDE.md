@@ -48,13 +48,13 @@ Los tópicos llevan JSON dentro de `std_msgs/String`, igual que en Peña. La ún
 
 | Nombre | Tipo | De → a | Contenido |
 |---|---|---|---|
-| `/veoveo/turn` | tópico | gm → mic | `{turn_id, seat, hints[]}` |
+| `/veoveo/turn` | tópico | gm → mic | `{turn_id, seat, hints[], sin_registro}`; en modo nombres también `nombre` (solo para mostrarlo en el celular; `seat` es el id del participante) |
 | `/veoveo/asr` | tópico | mic → gm | `{turn_id, seat, text, t_unmute, t_mute, stt_ms}` |
 | `/veoveo/detect` | servicio `Detect` | gm → vision | req: `zone, catalog_ids[], target_id` (vacío = solo detectar); resp: `ok, detections_json, clues_json, error` |
 | `/veoveo/plan` | tópico | gm → renderer | `{meta:{plan_id}, actions:[…]}` |
 | `/veoveo/plan_done` | tópico | renderer → gm | `{plan_id, ok, ms, says, say_fallidos, say_error}`; con say fallidos el gm alerta, pone `voz` en `/veoveo/state` y puede pausar (`robot.pausa_tras_planes_sin_voz`) |
-| `/veoveo/control` | tópico | consola → gm | `{cmd, args}`: pause, resume, repeat, skip, end, fix_transcript, fix_verdict, veto_clue, no_record; y de la cámara (no entran a la FSM): `mirar_zona` y `probar_deteccion`, con `args.zona` |
-| `/veoveo/state` | tópico, QoS transient local | gm → consola | Estado, ronda, modo, k, intentos y puesto actual; `camara` (`consola.camara`) |
+| `/veoveo/control` | tópico | consola → gm | `{cmd, args}`: start (`args: {turnos: puestos\|nombres, participantes: [{nombre, pronunciacion?, sin_registro?}]}`; sin args, puestos), participantes (`{accion: agregar\|editar\|quitar, id?, nombre?, pronunciacion?, sin_registro?, ausente?}`, modo nombres), pause, resume, repeat, skip, end, fix_transcript, fix_verdict, veto_clue, no_record; y de la cámara (no entran a la FSM): `mirar_zona` y `probar_deteccion`, con `args.zona` |
+| `/veoveo/state` | tópico, QoS transient local | gm → consola | Estado, ronda, modo, k, intentos y puesto actual; `camara` (`consola.camara`); `turnos` (`puestos` o `nombres`) y, en modo nombres, `nombre`, `vuelta` y `participantes[]` (`{id, nombre, pronunciacion, sin_registro, ausente, participo, actual}`); `precarga` solo en Inicio. Los nombres solo viajan aquí, en `/veoveo/control` y en `/veoveo/turn`: nunca en `/veoveo/events` |
 | `/veoveo/events` | tópico | todos → logger | Un evento por mensaje |
 | `/veoveo/barrido` | tópico, QoS transient local (3) | vision → consola del operador | `{zona, jpeg_b64, ancho, alto, detecciones:[{id, box_2d}], error, ts}`: miniatura de la última detección de cada zona |
 | `/veoveo/camara_cmd` | tópico | consola del operador → vision | `{vista: true\|false}`; la consola lo renueva cada 15 s |
@@ -115,7 +115,7 @@ Todo vive en `ros2_naoqi_ws/src/veoveo/`. colcon encuentra los dos paquetes ROS 
 ```
 ros2_naoqi_ws/src/veoveo/  # raíz del repo git, aquí va este CLAUDE.md
 veoveo/                    # ament_python
-  veoveo/core/             # fsm.py, judge.py, determinista.py, judge_llm.py, guion.py, clue_llm.py, catalog.py, plans.py, renderer.py, reacciones.py, frases.py, prompts.py, latencia.py, event_log.py, providers.py, genai_provider.py, temperatura.py, salud_robot.py, calibracion.py, camara.py, text.py, vision.py (sin ROS)
+  veoveo/core/             # fsm.py, judge.py, determinista.py, judge_llm.py, guion.py, clue_llm.py, catalog.py, plans.py, renderer.py, reacciones.py, frases.py, prompts.py, latencia.py, event_log.py, providers.py, genai_provider.py, participantes.py, temperatura.py, salud_robot.py, calibracion.py, camara.py, text.py, vision.py (sin ROS)
   veoveo/nodes/            # game_manager.py, vision_node.py, behavior_renderer.py, event_logger.py, fake_renderer.py, calibrar.py, fake_joint_states.py
   config/                  # catalog.yaml, calibration.yaml, session.yaml, renderer.yaml, frases.yaml, filtros.yaml, mock_vision.yaml, prompts/ (deteccion, pista1, pista2, juez)
   requirements-genai.txt   # google-genai con versión fija
@@ -195,6 +195,7 @@ En esta máquina corren otros proyectos ROS 2 (por ejemplo `double3_ros2`). El d
   - Credenciales de cualquier tipo: service accounts de GCP, `GOOGLE_API_KEY`, tokens, `.env`. Usa `.env.example` con valores vacíos.
   - Identificadores internos: ID del proyecto de Vertex del lab, IPs o hostnames de Orion y de la red del lab, usuarios y contraseñas del robot. Van en config local ignorada (`config/local.yaml`, `.env`).
   - La calibración real del salón: va en `veoveo/config/calibration.local.yaml`, ignorado. El `calibration.yaml` del repo es solo el ejemplo.
+  - Listas de participantes del modo nombres: la precarga va en `veoveo/config/participantes.local.yaml`, ignorado (`participantes.example.yaml` es el formato). Los nombres nunca van a eventos, logs ni fixtures.
   - Datos de participantes: logs de sesión, transcripciones, audio, frames, listas de puestos con nombres. Esto aplica también a fixtures de tests: usa frases inventadas.
   - Documentos internos: la propuesta a CREA, consentimientos, PDFs del lab o de cursos.
   - Código de terceros, solo con atribución:

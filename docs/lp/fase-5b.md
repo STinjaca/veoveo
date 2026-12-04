@@ -72,12 +72,16 @@ Presionar y soltar pasan por el mismo `GestorTurnos` que el micrófono físico:
 
 <<<host/mic_client/mic_client/web.py#mic-web-sse>>>
 
+### Modo nombres
+
+Si la sesión es por nombres, el celular dice a quién le toca: `/veoveo/turn` trae `nombre` y el `mic_client` lo guarda en memoria (los últimos turnos, para la frase transcrita), y de `/veoveo/state` toma quién sigue apenas el juego lo elige, antes de abrir el turno. Son `_turno_web` y `_siguiente_web`, al final del fragmento de `estado_web` de arriba. La página muestra "Ana: tu turno" o "Sigue Ana: pásale el celular". El `asr` que vuelve al juego no lleva el nombre, y el log del `mic_client` solo escribe el `turn_id`. En modo puestos todo sigue igual: sin `nombre` ni `siguiente`, la página dice "Puesto 3".
+
 ## Cómo se prueba
 
 | Prueba | Qué cubre |
 |---|---|
-| `host/console/test/mic-logica.test.js` | Unión de bloques, remuestreo desde 48 y 44,1 kHz, conversión a int16 y qué muestra la página en cada estado |
-| `host/mic_client/test/test_web.py` | Presionar y soltar publican unmute, mute y asr; el mute sale antes de leer el audio; sin turno o de otro turno no graba; un intento por turno; turno cerrado mientras graba; audio ilegible; estado para la página y SSE. El servidor HTTPS de punta a punta con un certificado temporal: archivos, API, eventos y que no sirve nada fuera de `host/console/` |
+| `host/console/test/mic-logica.test.js` | Unión de bloques, remuestreo desde 48 y 44,1 kHz, conversión a int16 y qué muestra la página en cada estado, también en modo nombres |
+| `host/mic_client/test/test_web.py` | Presionar y soltar publican unmute, mute y asr; el mute sale antes de leer el audio; sin turno o de otro turno no graba; un intento por turno; turno cerrado mientras graba; audio ilegible; estado para la página (con el nombre del turno y quién sigue en modo nombres) y SSE. El servidor HTTPS de punta a punta con un certificado temporal: archivos, API, eventos y que no sirve nada fuera de `host/console/` |
 | `make cierre-fase5` (`scripts/cierre_fase5.py`) | La app real contra el juego |
 | `make cierre-fase5-ceros` (`scripts/cierre_fase5_ceros.py`) | El respaldo con micrófono físico en modo ceros |
 
