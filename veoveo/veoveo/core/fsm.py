@@ -10,6 +10,11 @@ y ejecuta los efectos que devuelve cada llamada:
 - `Evento`: una línea del registro (el nodo agrega `ts`).
 - `Alerta`: aviso para la consola del operador.
 
+Turnos por puesto o por nombre (`core/participantes.py`): el operador elige el modo en
+`start`. En modo nombres `seat` es el id del participante, y los nombres solo viajan en
+`/veoveo/state`, en `AbrirTurno` (para el celular) y en el plan ya armado: ningún
+`Evento` ni `Alerta` los lleva (`test_participantes_fsm.py`).
+
 El tiempo entra por `clock` (segundos, monótono). Los relojes de la ronda solo
 corren fuera de pausa: se miden en "tiempo activo" (`_active()`). Los
 vencimientos se revisan en `tick()`, que el nodo llama a 10 Hz.
@@ -23,9 +28,12 @@ from dataclasses import dataclass, field
 from typing import Callable, Optional
 
 from veoveo.core.catalog import Catalog
-from veoveo.core.frases import BancoFrases, Muletillas, banco_por_defecto, guion_por_defecto
+from veoveo.core.frases import (MARCA_NOMBRE, BancoFrases, Muletillas, banco_por_defecto,
+                                guion_por_defecto)
 from veoveo.core.guion import GuionInteligente
 from veoveo.core.judge import ACIERTO, AMBIGUO, FALLO, RENDICION, Judge
+from veoveo.core.participantes import (TURNOS, TURNOS_NOMBRES, TURNOS_PUESTOS, Participantes,
+                                       ParticipantesError)
 from veoveo.core.reacciones import FiltroPistas, FiltroReacciones, Reacciones
 from veoveo.core.salud_robot import VozRobot
 from veoveo.core.text import normalize
@@ -108,6 +116,7 @@ class AbrirTurno:
     seat: int
     sin_registro: bool
     hints: list
+    nombre: Optional[str] = None     # modo nombres: para el celular (/veoveo/turn), nunca al registro
 
 
 @dataclass
@@ -244,7 +253,8 @@ class SessionFSM:
                  rng: Optional[random.Random] = None,
                  zonas_objetos: Optional[dict] = None,
                  reacciones: Optional[Reacciones] = None,
-                 muletillas: Optional[Muletillas] = None):
+                 muletillas: Optional[Muletillas] = None,
+                 rng_participantes: Optional[random.Random] = None):
         self.catalog = catalog
         self.judge = judge
         self.cfg = config
@@ -267,7 +277,12 @@ class SessionFSM:
         self.usados: set = set()
         self.sin_registro = set(config.sin_registro)
         self._seat_idx = 0                  # índice en la lista de rotación
-        self.seat: Optional[int] = None     # puesto del turno actual
+        self.seat: Optional[int] = None     # puesto (o id del participante) del turno actual
+        # Modo de turnos, elegido en `start`. En modo nombres, la lista y su rotación (con
+        # su propio generador: el orden no cambia la elección de objetos).
+        self.turnos = TURNOS_PUESTOS
+        self.participantes = Participantes(rng_participantes or random.Random())
+        self.precarga: list = []            # lista local para la consola (solo en Inicio)
 
         self._plan_seq = 0
         self._plan_esperado: Optional[str] = None   # el único plan_done que avanza el estado
@@ -374,10 +389,29 @@ class SessionFSM:
         return inmediatos
     # [/lp]
 
+    @property
+    def por_nombres(self) -> bool:
+        return self.turnos == TURNOS_NOMBRES
+
+    # [lp:turnos-nombres]
     def _siguiente_seat(self) -> int:
+        """Puestos: en orden, sin cortar entre rondas. Nombres: al azar entre quienes no
+        participaron en la vuelta (core/participantes.py); si nadie está presente, que
+        la edición no permite, se queda el mismo."""
+        if self.por_nombres:
+            pid = self.participantes.siguiente()
+            return self.seat if pid is None else pid
         seat = self._seat_idx % self.cfg.n_puestos + 1
         self._seat_idx += 1
         return seat
+
+    def _es_sin_registro(self, seat) -> bool:
+        """Misma semántica en los dos modos: nunca al LLM, sin texto en el registro."""
+        if self.por_nombres:
+            p = self.participantes.get(seat)
+            return bool(p and p.sin_registro)
+        return seat in self.sin_registro
+    # [/lp]
 
     def _tiempo_restante(self) -> Optional[float]:
         r = self.ronda
@@ -404,11 +438,27 @@ class SessionFSM:
             'objeto': r.objeto if r else None,
             'tiempo_restante_s': None if restante is None else round(restante, 1),
             'n_puestos': self.cfg.n_puestos,
-            'sin_registro': sorted(self.sin_registro),
+            'sin_registro': (self.participantes.sin_registro() if self.por_nombres
+                             else sorted(self.sin_registro)),
             'pistas': self._pistas_snapshot(),
             'ultimo_juicio': self._juicio_snapshot(),
             'voz': self.voz.como_dict(),
+            **self._participantes_snapshot(),
         }
+
+    # [lp:snapshot-participantes]
+    def _participantes_snapshot(self) -> dict:
+        """Modo de turnos y, en modo nombres, la lista con quién ya participó en la vuelta.
+        /veoveo/state no lo guarda el event_logger: los nombres se quedan en memoria."""
+        d = {'turnos': self.turnos, 'nombre': None, 'vuelta': None, 'participantes': []}
+        if self.por_nombres:
+            d.update(nombre=self.participantes.nombre(self.seat),
+                     vuelta=self.participantes.vuelta,
+                     participantes=self.participantes.snapshot(actual=self.seat))
+        elif self.estado == INICIO and self.precarga:
+            d['precarga'] = self.precarga
+        return d
+    # [/lp]
 
     # [lp:snapshot-consola]
     def _pistas_snapshot(self) -> list:
@@ -428,7 +478,8 @@ class SessionFSM:
             return None
         return {'turn_id': j['turn_id'], 'seat': j['seat'], 'resultado': j['resultado'],
                 'metodo': j['metodo'], 'revision': j['revision'],
-                'texto': None if j['sin_registro'] else j['texto']}
+                'texto': None if j['sin_registro'] else j['texto'],
+                'nombre': self.participantes.nombre(j['seat']) if self.por_nombres else None}
     # [/lp]
 
     # -------------------------------------------------------------- sesión
@@ -443,13 +494,35 @@ class SessionFSM:
         return not self.cfg.objetos or obj_id in self.cfg.objetos
     # [/lp]
 
-    def start(self) -> list:
+    def start(self, turnos: str = TURNOS_PUESTOS, participantes: Optional[list] = None) -> list:
+        """Inicia la sesión. `turnos`: puestos (por defecto) o nombres, con la lista
+        [{nombre, pronunciacion?, sin_registro?}]. Si la lista no sirve, no inicia y
+        alerta al operador con el motivo (sin nombres)."""
         if self.estado != INICIO:
             return []
+        try:
+            efectos = self._elegir_turnos(turnos, participantes)
+        except ParticipantesError as e:
+            return [Alerta(f'No se inició la sesión: {e}.')]
         self._rondas = self._plan_rondas()
         # El robot se pone de pie al iniciar la sesión (se sentó al terminar la anterior).
-        return self._salida([self._plan('postura', avanza=False, nombre='Stand')]
+        return self._salida(efectos + [self._plan('postura', avanza=False, nombre='Stand')]
                             + self._nueva_ronda())
+
+    # [lp:start-turnos]
+    def _elegir_turnos(self, turnos, participantes) -> list:
+        if turnos not in TURNOS:
+            raise ParticipantesError(f'turnos debe ser {" o ".join(TURNOS)}')
+        if turnos == TURNOS_PUESTOS:
+            if participantes:
+                raise ParticipantesError('la lista de participantes es solo para el modo nombres')
+            return []
+        lista = Participantes(self.participantes.rng)
+        ids = lista.cargar(participantes)          # valida todo antes de cambiar nada
+        self.participantes, self.turnos, self.precarga = lista, TURNOS_NOMBRES, []
+        return [self._evento('participantes', accion='inicio', turnos=TURNOS_NOMBRES, ids=ids,
+                             sin_registro=lista.sin_registro())]
+    # [/lp]
 
     def _nueva_ronda(self) -> list:
         idx = 0 if self.ronda is None else self._ronda_idx + 1
@@ -659,9 +732,16 @@ class SessionFSM:
         self._escuchando = False
         if not ambiguo:
             self.seat = self._siguiente_seat()
-        efectos, anuncio = self._reaccion('anuncio', seat=self.seat)
+        if self.por_nombres:
+            # El marcador {nombre} queda en el evento; plans.py lo reemplaza en memoria.
+            efectos, anuncio = self._reaccion('anuncio_nombre', nombre=MARCA_NOMBRE)
+            extra = {'participante': self.seat}
+        else:
+            efectos, anuncio = self._reaccion('anuncio', seat=self.seat)
+            extra = {}
         return efectos + [self._plan('turno', seat=self.seat, tras_fallo=tras_fallo,
-                                     ambiguo=ambiguo, anuncio=anuncio, reaccion=reaccion)]
+                                     ambiguo=ambiguo, anuncio=anuncio, reaccion=reaccion,
+                                     **extra)]
 
     def _abrir_turno(self) -> list:
         self._turn_seq += 1
@@ -669,10 +749,13 @@ class SessionFSM:
         self._escuchando = True
         self._unmute = False
         self._deadline_unmute = self._active() + self.cfg.espera_unmute_s
-        sin_reg = self.seat in self.sin_registro
+        sin_reg = self._es_sin_registro(self.seat)
         hints = [t for terms in self.catalog.terms().values() for t in terms]
-        return [AbrirTurno(self.turn_id, self.seat, sin_reg, hints),
-                self._evento('turno', seat=self.seat, turn_id=self.turn_id, sin_registro=sin_reg)]
+        extra = {'vuelta': self.participantes.vuelta} if self.por_nombres else {}
+        nombre = self.participantes.nombre(self.seat) if self.por_nombres else None
+        return [AbrirTurno(self.turn_id, self.seat, sin_reg, hints, nombre),
+                self._evento('turno', seat=self.seat, turn_id=self.turn_id, sin_registro=sin_reg,
+                             turnos=self.turnos, **extra)]
 
     def _cerrar_turno(self) -> list:
         efectos = [CerrarTurno(self.turn_id)] if self._escuchando and self.turn_id else []
@@ -725,7 +808,7 @@ class SessionFSM:
             return []
         self._escuchando = False
         self._deadline_unmute = None
-        sin_reg = self.seat in self.sin_registro
+        sin_reg = self._es_sin_registro(self.seat)
         campos = {k: extra.get(k) for k in ('t_unmute', 't_mute', 'stt_ms')}
         efectos = [self._evento('intento', seat=self.seat, turn_id=turn_id,
                                 texto=None if sin_reg else text, sin_registro=sin_reg, **campos)]
@@ -749,7 +832,8 @@ class SessionFSM:
         self._ultimo_juicio = {'turn_id': turn_id, 'texto': text, 'resultado': v.resultado,
                                'metodo': v.metodo, 'revision': v.revision,
                                'seat': self.seat, 'sin_registro': sin_reg,
-                               'ronda': copy.deepcopy(self.ronda), 'seat_idx': self._seat_idx}
+                               'ronda': copy.deepcopy(self.ronda), 'seat_idx': self._seat_idx,
+                               'rotacion': self.participantes.rotacion()}
         if v.resultado == FALLO and not sin_reg:
             self.ronda.intentos_fallidos.append(text)
             if v.objeto:
@@ -905,9 +989,10 @@ class SessionFSM:
         efectos.append(self._evento('revelar', acierto=r.acierto, motivo=motivo,
                                     intentos=r.intentos, pistas=r.k, ms_desde_pista1=ms,
                                     objeto=r.objeto, degradada=r.degradada))
+        extra = {'participante': self.seat} if self.por_nombres and r.acierto else {}
         efectos.append(self._plan('revelar', objeto=r.objeto, acierto=r.acierto,
                                   motivo=motivo, zona=r.zona, correccion=correccion,
-                                  reaccion=reaccion if r.acierto else None))
+                                  reaccion=reaccion if r.acierto else None, **extra))
         return efectos
 
     def retiro_confirmado(self) -> list:
@@ -959,8 +1044,23 @@ class SessionFSM:
         return efectos + handler(args)
 
     def _cmd_start(self, args) -> list:
-        """Inicia la sesión desde la consola (diseño: /veoveo/control)."""
-        return self.start()
+        """Inicia la sesión desde la consola (diseño: /veoveo/control). args:
+        {turnos: puestos|nombres, participantes: [...]}; sin args, por puestos."""
+        return self.start(args.get('turnos') or TURNOS_PUESTOS, args.get('participantes'))
+
+    # [lp:cmd-participantes]
+    def _cmd_participantes(self, args) -> list:
+        """Edición en caliente de la lista (modo nombres): agregar, editar (nombre,
+        pronunciación, sin registro, ausente) o quitar. El evento lleva ids, nunca nombres.
+        Un cambio vale desde el próximo turno: el turno abierto sigue con quien lo tiene."""
+        if not self.por_nombres or self.estado in (INICIO, FIN_SESION):
+            return [Alerta('Participantes: solo se editan en una sesión en curso en modo nombres.')]
+        try:
+            campos = self.participantes.editar(args)
+        except ParticipantesError as e:
+            return [Alerta(f'Participantes: {e}.')]
+        return [self._evento('participantes', **campos)]
+    # [/lp]
 
     def _cmd_pause(self, args) -> list:
         if not self.pausado:
@@ -1034,8 +1134,15 @@ class SessionFSM:
 
     def _cmd_no_record(self, args) -> list:
         seat = args.get('seat', self.seat)
-        if seat is not None:
-            self.sin_registro.add(int(seat))
+        if seat is None:
+            return []
+        if self.por_nombres:
+            if self.participantes.marcar_sin_registro(seat):
+                return [self._evento('participantes', accion='editar', id=int(seat),
+                                     campos=['sin_registro'], sin_registro=True,
+                                     ausente=self.participantes.get(seat).ausente)]
+            return []
+        self.sin_registro.add(int(seat))
         return []
 
     def _cmd_veto_clue(self, args) -> list:
@@ -1099,6 +1206,8 @@ class SessionFSM:
         self.ronda.degradada |= degradada          # la degradación no se deshace
         self.ronda.alertas |= alertas
         self._seat_idx = j['seat_idx']
+        self.participantes.restaurar(j['rotacion'])
+        self.seat = j['seat']               # el acierto corregido es de quien habló
         self._tiempo_vencido = self._tiempo_restante() == 0.0
         efectos += self._aplicar(resultado, correccion=True)
         return self._salida(efectos)
