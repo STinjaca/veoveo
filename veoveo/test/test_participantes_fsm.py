@@ -346,6 +346,17 @@ def test_ningun_evento_ni_alerta_lleva_un_nombre(catalogo_real):
     assert _contiene_nombre(dichos)
 
 
+def test_el_event_logger_solo_escucha_events():
+    """Los nombres viajan por /veoveo/control, /veoveo/state y /veoveo/turn. El
+    event_logger no se suscribe a ninguno de ellos: solo a /veoveo/events."""
+    import re
+    from pathlib import Path
+    fuente = (Path(__file__).parent.parent / 'veoveo' / 'nodes' / 'event_logger.py').read_text(
+        encoding='utf-8')
+    temas = re.findall(r"create_subscription\(\s*\w+\s*,\s*'([^']+)'", fuente)
+    assert temas == ['/veoveo/events']
+
+
 def test_vocativo():
     assert vocativo('¡Muy bien!', 'Zoraida') == '¡Muy bien, Zoraida!'
     assert vocativo('¡Excelente, qué buen ojo!  ', 'Eufrasio') == '¡Excelente, qué buen ojo, Eufrasio!'
