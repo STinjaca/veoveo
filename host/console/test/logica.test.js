@@ -34,7 +34,8 @@ test('comando agrega quien y valida la vista y los argumentos', () => {
 
 test('los comandos son los del diseño y el tallerista tiene sus cuatro botones', () => {
   assert.deepEqual(Object.keys(L.COMANDOS).sort(), ['end', 'fix_transcript', 'fix_verdict',
-    'no_record', 'pause', 'repeat', 'resume', 'retirado', 'skip', 'start', 'veto_clue']);
+    'no_record', 'participantes', 'pause', 'repeat', 'resume', 'retirado', 'skip', 'start',
+    'veto_clue']);
   const tallerista = Object.keys(L.COMANDOS).filter((c) => L.COMANDOS[c].includes('tallerista'));
   assert.deepEqual(tallerista.sort(), ['end', 'pause', 'repeat', 'resume', 'skip']);
 });
