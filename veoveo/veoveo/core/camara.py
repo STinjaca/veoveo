@@ -109,14 +109,16 @@ def _b64(jpeg: Optional[bytes]) -> Optional[str]:
 
 # [lp:mensaje-barrido]
 def mensaje_barrido(zona: str, jpeg: Optional[bytes], ancho: Optional[int],
-                    alto: Optional[int], detecciones, ts: str) -> dict:
+                    alto: Optional[int], detecciones, ts: str,
+                    error: Optional[str] = None) -> dict:
     """Mensaje de `/veoveo/barrido` para una zona.
 
     `detecciones` son las `Detection` del proveedor (o dicts con `id`, `visible`,
     `box_2d`). Solo van las visibles; una visible sin caja válida va con
     `box_2d: null` para que el operador la vea en la lista aunque no se dibuje.
     Sin frame (cámara caída o proveedor mock sin robot), `jpeg_b64` es null y la
-    consola dibuja las cajas sobre un fondo vacío."""
+    consola dibuja las cajas sobre un fondo vacío. Si la detección falló, `error`
+    lo dice y la imagen va sin cajas."""
     dets = []
     for d in detecciones or []:
         get = d.get if isinstance(d, dict) else lambda k, _d=d: getattr(_d, k, None)
@@ -125,7 +127,7 @@ def mensaje_barrido(zona: str, jpeg: Optional[bytes], ancho: Optional[int],
         dets.append({'id': str(get('id')), 'box_2d': caja_valida(get('box_2d'))})
     return {'zona': zona, 'jpeg_b64': _b64(jpeg),
             'ancho': ancho if jpeg else None, 'alto': alto if jpeg else None,
-            'detecciones': dets, 'ts': ts}
+            'detecciones': dets, 'error': error, 'ts': ts}
 # [/lp]
 
 

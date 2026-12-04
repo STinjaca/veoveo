@@ -84,7 +84,7 @@ def test_mensaje_barrido_solo_visibles_con_cajas():
             Detection('dado', True, None),
             {'id': 'olla', 'visible': True, 'box_2d': [10, 20, 30, 40]}]
     m = C.mensaje_barrido('izquierda', b'\xff\xd8jpeg', 480, 360, dets, 'T')
-    assert m['zona'] == 'izquierda' and m['ts'] == 'T'
+    assert m['zona'] == 'izquierda' and m['ts'] == 'T' and m['error'] is None
     assert base64.b64decode(m['jpeg_b64']) == b'\xff\xd8jpeg'
     assert (m['ancho'], m['alto']) == (480, 360)
     assert m['detecciones'] == [{'id': 'taza', 'box_2d': [100, 200, 300, 400]},
@@ -96,6 +96,11 @@ def test_mensaje_barrido_sin_frame():
     m = C.mensaje_barrido('centro', None, 640, 480, [Detection('taza', True, [1, 2, 3, 4])], 'T')
     assert m['jpeg_b64'] is None and m['ancho'] is None and m['alto'] is None
     assert m['detecciones'][0]['id'] == 'taza'
+
+
+def test_mensaje_barrido_con_error():
+    m = C.mensaje_barrido('centro', b'x', 320, 240, [], 'T', error='ConnectionError: caída')
+    assert m['error'] == 'ConnectionError: caída' and m['detecciones'] == []
 
 
 def test_mensaje_vista():
