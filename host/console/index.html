@@ -5,6 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Consola Veo veo</title>
   <link rel="stylesheet" href="consola.css">
+  <link rel="stylesheet" href="camara.css">
 </head>
 <body>
   <header class="barra">
@@ -126,6 +127,40 @@
           <div id="o-puestos" class="puestos"></div>
         </div>
 
+        <!-- Cámara de Orion (camara.js): solo en esta vista; las imágenes no se guardan. -->
+        <div id="o-camara" class="tarjeta ancha camara">
+          <h2>Cámara de Orion</h2>
+          <p class="nota">Último barrido: una imagen por zona con lo que detectó. Toca una imagen para ampliarla. Las imágenes no se guardan.</p>
+          <div id="o-camara-zonas" class="camara-zonas"></div>
+          <h3>Mover la cabeza</h3>
+          <p id="o-camara-permiso" class="nota"></p>
+          <div class="botones">
+            <button data-camara="mirar_zona" data-zona="izquierda">Izquierda</button>
+            <button data-camara="mirar_zona" data-zona="centro">Centro</button>
+            <button data-camara="mirar_zona" data-zona="derecha">Derecha</button>
+            <button data-camara="mirar_zona" data-zona="clase">Clase</button>
+          </div>
+          <h3>Probar la detección</h3>
+          <p class="nota">Mira a la zona y detecta. Cada prueba gasta una llamada a Gemini, y el nivel gratis tiene cuota diaria: una cada 10 s como mucho.</p>
+          <div class="botones">
+            <button data-camara="probar_deteccion" data-zona="izquierda">Probar izquierda</button>
+            <button data-camara="probar_deteccion" data-zona="centro">Probar centro</button>
+            <button data-camara="probar_deteccion" data-zona="derecha">Probar derecha</button>
+          </div>
+          <p id="o-camara-resp" class="destacado" aria-live="polite"></p>
+          <h3>En vivo</h3>
+          <label class="camara-interruptor"><input id="o-camara-switch" type="checkbox"> Ver la cámara en vivo</label>
+          <p id="o-camara-vivo-nota" class="nota"></p>
+          <div id="o-camara-vivo" class="camara-vivo"></div>
+          <dialog id="o-camara-dialogo" class="camara-dialogo">
+            <header>
+              <h2 id="o-camara-dialogo-titulo"></h2>
+              <button id="o-camara-cerrar" type="button">Cerrar</button>
+            </header>
+            <div id="o-camara-dialogo-lienzo"></div>
+          </dialog>
+        </div>
+
         <div class="tarjeta ancha">
           <h2>Alertas de la sesión</h2>
           <ul id="o-alertas" class="lista"></ul>
@@ -137,5 +172,7 @@
   <script src="vendor/roslib.min.js"></script>
   <script src="logica.js"></script>
   <script src="consola.js"></script>
+  <script src="camara-logica.js"></script>
+  <script src="camara.js"></script>
 </body>
 </html>

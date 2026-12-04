@@ -1,0 +1,91 @@
+/* Cámara de Orion en la vista del operador (camara.js). Usa los tokens de consola.css. */
+
+.camara-zonas {
+  display: grid;
+  gap: 12px;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  margin: 8px 0 12px;
+}
+
+.camara-zonas .zona { margin: 0; }
+.camara-zonas figcaption { font-size: 0.85rem; color: var(--suave); margin-top: 4px; }
+.camara-zonas figcaption strong { color: var(--texto); text-transform: capitalize; }
+.camara-zonas figcaption[data-error="true"] { color: var(--mal); }
+
+button.ampliar {
+  display: block;
+  width: 100%;
+  padding: 0;
+  min-height: 0;
+  border: 1px solid var(--borde);
+  background: none;
+  cursor: zoom-in;
+}
+
+.lienzo {
+  position: relative;
+  width: 100%;
+  overflow: hidden;
+  background: var(--fondo);
+  border-radius: 6px;
+}
+.lienzo.vacio {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  aspect-ratio: 4 / 3;
+  border: 1px dashed var(--borde);
+  color: var(--suave);
+  font-size: 0.9rem;
+}
+.lienzo img { display: block; width: 100%; height: 100%; object-fit: fill; }
+.lienzo .sin-imagen {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--suave);
+  font-size: 0.85rem;
+}
+.lienzo .caja {
+  position: absolute;
+  border: 2px solid #ffd400;
+  box-shadow: 0 0 0 1px #000;
+  pointer-events: none;
+}
+.lienzo .caja span {
+  position: absolute;
+  left: -2px;
+  top: -2px;
+  padding: 0 4px;
+  background: #ffd400;
+  color: #000;
+  font-size: 0.75rem;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.camara-vivo { max-width: 360px; margin-top: 8px; }
+
+.camara-interruptor { display: inline-flex; align-items: center; gap: 8px; font-weight: 600; }
+.camara-interruptor input { width: 22px; height: 22px; }
+
+#o-camara-resp[data-ok="false"] { color: var(--mal); font-weight: 600; }
+#o-camara-resp[data-ok="true"] { color: var(--ok); }
+#o-camara-permiso { color: var(--aviso); }
+
+.camara-dialogo {
+  width: min(96vw, 1100px);
+  max-height: 96vh;
+  padding: 12px;
+  border: 1px solid var(--borde);
+  border-radius: 10px;
+  background: var(--tarjeta);
+  color: var(--texto);
+}
+.camara-dialogo::backdrop { background: rgba(0, 0, 0, 0.7); }
+.camara-dialogo header { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-bottom: 8px; }
+.camara-dialogo h2 { margin: 0; }
+.camara-dialogo .lienzo { max-height: 82vh; }
+.camara-dialogo .caja span { font-size: 0.95rem; }
