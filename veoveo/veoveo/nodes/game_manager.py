@@ -49,7 +49,7 @@ from veoveo.core.participantes import ParticipantesError, leer_precarga
 from veoveo.core.latencia import MedidorLatencia
 from veoveo.core.temperatura import FUENTES as FUENTES_TEMPERATURA
 from veoveo.core.temperatura import LectorDiagnostics, MockTemperatura
-from veoveo.core.plans import PlanBuilder
+from veoveo.core.plans import ASENTAR_S, PlanBuilder
 from veoveo.core.providers import load_session, make_providers
 from veoveo.core.salud_robot import alerta_robot
 from veoveo.core.vision import Detection
@@ -140,8 +140,10 @@ class GameManager(Node):
         self.catalog = catalog
         self.cal = calibration
         # Los nombres se ponen en la frase aquí, en memoria (el plan de la FSM trae el id).
+        self.asentar_s = float((session.get('vision') or {}).get('asentar_s', ASENTAR_S))
         self.plans = PlanBuilder(catalog, calibration,
-                                 voz_participante=lambda pid: self.fsm.participantes.voz(pid))
+                                 voz_participante=lambda pid: self.fsm.participantes.voz(pid),
+                                 asentar_s=self.asentar_s)
         self.detect_timeout = float(self.get_parameter('detect_timeout_s').value)
         self.camara = camara.ControlCamara(camara.ConfigCamara.from_session(session),
                                            calibration, time.monotonic)
@@ -510,7 +512,7 @@ class GameManager(Node):
         if not dec.ok:
             self._camara_responder(cmd, zona, False, dec.motivo)
             return
-        self.pub_plan.publish(dumps(camara.plan_camara(dec.pedido, dec.pose)))
+        self.pub_plan.publish(dumps(camara.plan_camara(dec.pedido, dec.pose, self.asentar_s)))
 
     def _camara_plan_done(self, plan_id: str) -> bool:
         pedido = self.camara.plan_terminado(plan_id)

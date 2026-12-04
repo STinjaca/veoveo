@@ -334,3 +334,19 @@ def test_mover_antes_de_iniciar_no_pide_volver():
 def test_respuesta():
     assert C.respuesta('mirar_zona', 'centro', False, 'no', 'T', ms=3) == {
         'cmd': 'mirar_zona', 'zona': 'centro', 'ok': False, 'motivo': 'no', 'ts': 'T', 'ms': 3}
+
+
+def test_la_prueba_espera_a_que_la_cabeza_llegue_antes_de_la_foto():
+    """En Orion la cabeza llega ~1,8 s después de la orden: sin la espera, la foto de
+    'probar detección' salía de la zona anterior."""
+    cc = control()
+    d = cc.pedir(C.CMD_PROBAR, 'derecha', 'inicio', False)
+    acciones = C.plan_camara(d.pedido, d.pose, asentar_s=1.5)['actions']
+    assert [a['type'] for a in acciones] == ['breathing', 'look_at', 'wait']
+    assert acciones[-1]['s'] == 1.5
+
+
+def test_mirar_zona_no_espera():
+    cc = control()
+    d = cc.pedir(C.CMD_MIRAR, 'izquierda', 'inicio', False)
+    assert [a['type'] for a in C.plan_camara(d.pedido, d.pose, asentar_s=1.5)['actions']] == ['look_at']

@@ -48,6 +48,10 @@ juez:
   similitud_umbral: 0.8     # Levenshtein normalizado; valor inicial, se calibra en el piloto
   llm_timeout_s: 2          # sin respuesta: veredicto determinista marcado para revisión
 vision:
+  # Espera tras girar la cabeza antes de tomar la foto del barrido o de "probar detección":
+  # en Orion la cabeza llega ~1,8–2 s después de la orden y el renderer da el giro por
+  # hecho a los 0,8 s. Sin ella, la foto salía de la zona anterior.
+  asentar_s: 1.5
   timeout_s: 6              # detección y pista 1 (Barrido y Elección, fuera de la ruta crítica). En Orion,
                             # Flash-Lite tardó 1,5–3,4 s; con el plazo del juez (2–3 s) vencía. Sin esta clave, usa llm_timeout_s
 # Cámara de Orion en la vista del operador (nunca en la del tallerista ni en el celular):
