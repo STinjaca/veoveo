@@ -121,6 +121,12 @@ class GameManager(Node):
         zonas_objetos = {i: o.get('zona') for i, o in (calibration.get('objetos') or {}).items()}
 
         self.providers = providers
+        # Disyuntor del LLM (core/disyuntor.py): avisa desde hilos de red; el tick vacía
+        # la cola bajo el lock y emite las alertas.
+        self._avisos_llm = queue.Queue()
+        if providers.disyuntor is not None:
+            providers.disyuntor.al_cambiar = (
+                lambda abierto, detalle: self._avisos_llm.put((abierto, detalle)))
         self.pista2 = GeneradorPista2(providers.clue_llm, timeout_s=llm_timeout)
         judge = Judge(catalog, providers.judge_llm, umbral_similitud=umbral,
                       llm_timeout_s=llm_timeout)
@@ -366,9 +372,11 @@ class GameManager(Node):
         if d is None:
             return
         antes, self._robot = self._robot, d
-        mensaje = alerta_robot(antes, d)
-        if mensaje:
-            self._run([Alerta(mensaje)])
+        mensaje = alerta_robot(antes, d, self.fsm.cfg.robot_pausar_si_falta)
+        efectos = [Alerta(mensaje)] if mensaje else []
+        efectos += self.fsm.robot_salud(d)       # pausa sola si falta NAOqi o la voz
+        if efectos:
+            self._run(efectos)
         else:
             self._publicar_estado(forzar=True)
 
@@ -379,6 +387,8 @@ class GameManager(Node):
         snap = self.fsm.snapshot()
         snap['registro'] = self._registro
         snap['robot'] = self._robot
+        d = self.providers.disyuntor
+        snap['llm'] = d.como_dict() if d is not None else None
         snap['camara'] = self.camara.cfg.habilitada
         clave = {k: v for k, v in snap.items() if k != 'tiempo_restante_s'}
         ahora = time.monotonic()
@@ -645,9 +655,31 @@ class GameManager(Node):
         self._publicar_estado()
     # [/lp]
 
+    # [lp:gm-disyuntor]
+    def _avisos_disyuntor(self) -> list:
+        """Alertas de apertura y cierre del disyuntor; con él abierto, le da la ocasión de
+        probar la conexión aunque nadie esté llamando al LLM."""
+        d = self.providers.disyuntor
+        if d is None:
+            return []
+        d.revisar()
+        efectos = []
+        while True:
+            try:
+                abierto, detalle = self._avisos_llm.get_nowait()
+            except queue.Empty:
+                return efectos
+            if abierto:
+                efectos.append(Alerta(
+                    f'El LLM no responde ({detalle}): el juego usa el respaldo sin esperar y '
+                    f'prueba la conexión cada {d.cfg.reintentar_s:g} s.'))
+            else:
+                efectos.append(Alerta('El LLM responde otra vez: el juego vuelve a usarlo.'))
+    # [/lp]
+
     @con_lock
     def _on_tick(self):
-        efectos = self.fsm.tick()
+        efectos = self.fsm.tick() + self._avisos_disyuntor()
         b = self._barrido
         if b and b['pendientes']:
             ahora = time.monotonic()

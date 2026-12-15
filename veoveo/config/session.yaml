@@ -30,6 +30,14 @@ modelos:
   respaldo:
     gemini-3.8-flash: gemini-3.5-flash-lite
     gemini-3.5-flash-lite: gemini-3.1-flash-lite
+  # Disyuntor: tras `fallas` llamadas seguidas sin conexión (plazo vencido, error de red,
+  # 5xx, 429 sin respaldo), el LLM se deja de llamar y decide el respaldo de inmediato, sin
+  # esperar llm_timeout_s en cada intento (RNF1). Cada `reintentar_s` una llamada mínima
+  # en segundo plano prueba la conexión; si responde, el juego vuelve solo al LLM.
+  # fallas: 0 = sin disyuntor.
+  disyuntor:
+    fallas: 3
+    reintentar_s: 20
   stt: mlx-small            # mlx-small en el Mac, faster-base en Ubuntu; se revisa con voces reales
 # Objetos que están hoy en el salón (ids de catalog.yaml), incluida la reserva. Vacío =
 # todo el catálogo. La calibración se da por completa con estos; make preflight dice qué
@@ -44,6 +52,14 @@ robot:
   # tras los que la sesión se pausa sola, para relanzar el bringup y reanudar. La primera
   # falla siempre alerta al operador. 0 = solo alerta, nunca pausa.
   pausa_tras_planes_sin_voz: 2
+  # Reconexión (/veoveo/robot del renderer): si falta algo de esta lista, el juego se pausa
+  # solo ("Reconectando con el robot") y, cuando vuelve y se mantiene `reanudar_tras_s`,
+  # se reanuda solo: el robot avisa que volvió y repite la frase que se perdió. Lo que
+  # falte fuera de la lista (LEDs, cabeza, gestos) solo alerta. Si no vuelve en
+  # `avisar_tras_s`, se le pide al operador revisar la red y el bringup.
+  pausar_si_falta: [NAOqi, /nao/say]
+  reanudar_tras_s: 3
+  avisar_tras_s: 60
 juez:
   similitud_umbral: 0.8     # Levenshtein normalizado; valor inicial, se calibra en el piloto
   llm_timeout_s: 2          # sin respuesta: veredicto determinista marcado para revisión
