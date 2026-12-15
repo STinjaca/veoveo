@@ -135,6 +135,21 @@ def test_repetir_dice_lo_mismo_sin_el_no_es_eso(pb):
     assert dichos(p) == ['Otra pista: es de tela.']
 
 
+def test_repetir_al_volver_la_conexion_dice_el_regreso_primero(pb):
+    p = pb.build(Plan('x', 'repetir', {'tipo_original': 'pista', 'k': 2, 'tipo': 'material',
+                                       'texto': 'de tela', 'regreso': '¡Ya volví! Sigamos.',
+                                       'reaccion': 'vieja'}))
+    assert dichos(p) == ['¡Ya volví! Sigamos. Otra pista: es de tela.']
+    t = pb.build(Plan('y', 'repetir', {'tipo_original': 'turno', 'seat': 3,
+                                       'regreso': '¡Ya volví!'}))
+    assert dichos(t)[0].startswith('¡Ya volví! ') and '3' in dichos(t)[0]
+    ojos = [a for a in t['actions'] if a['type'] == 'set_leds']
+    sin = pb.build(Plan('z', 'turno', {'seat': 3, 'tras_fallo': False}))
+    assert ojos == [a for a in sin['actions'] if a['type'] == 'set_leds']   # no es un fallo
+    c = pb.build(Plan('w', 'repetir', {'tipo_original': 'coro', 'regreso': '¡Ya volví!'}))
+    assert dichos(c)[0] == '¡Ya volví!'
+
+
 def test_articulos_del_catalogo_real(catalogo_real):
     esperados = {'banano': 'el', 'cuchara_de_palo': 'la', 'dado': 'el', 'esponja': 'la',
                  'gorra': 'la', 'manzana': 'la', 'pelota': 'la', 'reloj_despertador': 'el',

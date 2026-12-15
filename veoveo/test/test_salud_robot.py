@@ -5,8 +5,8 @@ from pathlib import Path
 import pytest
 
 from veoveo.core.renderer import cargar_config
-from veoveo.core.salud_robot import (ConfigSalud, MonitorSalud, VozRobot, alerta_robot,
-                                     evaluar_interfaces)
+from veoveo.core.salud_robot import (NAOQI, ConfigSalud, MonitorSalud, SondaNaoqi, VozRobot,
+                                     alerta_robot, evaluar_interfaces, joint_states_viejo)
 
 CONFIG = Path(__file__).resolve().parents[1] / 'config'
 
@@ -109,7 +109,7 @@ def test_alerta_robot_al_caer_al_cambiar_y_al_volver():
 
 def test_config_salud_del_renderer_yaml():
     s = cargar_config(CONFIG / 'renderer.yaml').salud
-    assert s.periodo_s == 5 and s.confirmar == 2
+    assert s.periodo_s == 2 and s.confirmar == 2
     assert s.servicios == ['say', 'go_to_posture', 'point_at']
     assert s.suscriptores == ['set_leds', 'joint_trajectory']
     assert ConfigSalud.desde_dict(None) == ConfigSalud()
@@ -118,3 +118,126 @@ def test_config_salud_del_renderer_yaml():
                  {'confirmar': 0}):
         with pytest.raises(ValueError):
             ConfigSalud.desde_dict(malo)
+
+
+# --- Sonda de NAOqi: que el nodo de voz exista no dice que NAOqi responda ----------
+
+class Reloj:
+    def __init__(self):
+        self.t = 100.0
+
+    def __call__(self):
+        return self.t
+
+
+def test_sonda_una_llamada_a_la_vez_y_respuesta_buena():
+    r = Reloj()
+    s = SondaNaoqi(3.0, r)
+    assert s.error is None and not s.en_curso
+    assert s.lanzar() and s.en_curso
+    assert not s.lanzar()                         # no apila llamadas
+    s.respuesta(60)
+    assert s.error is None and not s.en_curso
+    assert s.lanzar()
+
+
+def test_sonda_vencida_marca_error_y_permite_otra():
+    r = Reloj()
+    s = SondaNaoqi(3.0, r)
+    s.lanzar()
+    r.t += 3.0
+    assert not s.vencida()                        # justo en el plazo, todavía no
+    r.t += 0.1
+    assert s.vencida() and 'sin respuesta en 3 s' in s.error and not s.en_curso
+    assert not s.vencida()
+    s.lanzar()
+    s.respuesta(50)
+    assert s.error is None                        # NAOqi volvió
+
+
+def test_sonda_volumen_cero_o_sin_respuesta_es_falla():
+    s = SondaNaoqi(3.0, Reloj())
+    s.lanzar()
+    s.respuesta(0)                                # lo que devuelve naoqi_speech si NAOqi falla
+    assert 'devolvió 0' in s.error
+    s.lanzar()
+    s.respuesta(None)
+    assert s.error == 'get_volume sin respuesta'
+
+
+def test_sonda_sin_servicio_no_opina():
+    s = SondaNaoqi(3.0, Reloj())
+    s.lanzar()
+    s.respuesta(0)
+    s.sin_servicio()
+    assert s.error is None and not s.en_curso
+
+
+def test_evaluar_con_naoqi_caido_y_alertas():
+    bien = evaluar_interfaces(*TODO_BIEN)
+    caido = evaluar_interfaces(*TODO_BIEN, naoqi='get_volume devolvió 0')
+    assert caido['ok'] is False and caido['faltan'] == [NAOQI]
+    assert caido['detalle'] == 'NAOqi no responde (get_volume devolvió 0)'
+    texto = alerta_robot(bien, caido)
+    assert texto.startswith('Robot: NAOqi no responde') and 'make bringup' in texto
+    assert alerta_robot(caido, bien).startswith('Robot: NAOqi responde otra vez')
+    ambos = evaluar_interfaces({'say': False}, {'set_leds': 1}, naoqi='x')
+    assert ambos['faltan'] == ['/nao/say', NAOQI]
+
+
+def test_monitor_confirma_la_caida_de_naoqi():
+    m = MonitorSalud(confirmar=2)
+    bien = evaluar_interfaces(*TODO_BIEN)
+    caido = evaluar_interfaces(*TODO_BIEN, naoqi='get_volume sin respuesta en 3 s')
+    assert m.revisar(bien) is not None
+    assert m.revisar(caido) is None               # una sola revisión mala no avisa
+    assert m.revisar(caido)['faltan'] == [NAOQI]
+    assert m.revisar(bien)['ok'] is True
+
+
+def test_config_sonda():
+    s = cargar_config(CONFIG / 'renderer.yaml').salud
+    assert s.sonda_naoqi is True and s.sonda_timeout_s == 2
+    assert ConfigSalud.desde_dict({'sonda_naoqi': False}).sonda_naoqi is False
+    with pytest.raises(ValueError):
+        ConfigSalud.desde_dict({'sonda_timeout_s': 0})
+
+
+def test_alerta_con_lo_critico_dice_reconectando_sin_pedir_nada():
+    bien = evaluar_interfaces(*TODO_BIEN)
+    caido = evaluar_interfaces(*TODO_BIEN, naoqi='x')
+    criticos = ('NAOqi', '/nao/say')
+    texto = alerta_robot(bien, caido, criticos)
+    assert 'Reconectando' in texto and 'make bringup' not in texto
+    leds = evaluar_interfaces({'say': True}, {'set_leds': 0})
+    assert 'make bringup' in alerta_robot(bien, leds, criticos)
+
+
+# --- joint_states: NAOqi responde, pero el driver quedó mudo tras un corte ------------
+
+def test_joint_states_viejo_solo_pasado_el_limite():
+    assert joint_states_viejo(100.0, 104.9, 5.0) is None
+    assert joint_states_viejo(100.0, 108.0, 5.0) == pytest.approx(8.0)
+    assert joint_states_viejo(100.0, 900.0, 0) is None          # 0 = sin chequeo
+    assert joint_states_viejo(None, 900.0, 5.0) is None
+
+
+def test_evaluar_con_el_driver_mudo_y_alertas():
+    bien = evaluar_interfaces(*TODO_BIEN)
+    mudo = evaluar_interfaces(*TODO_BIEN, joint_states_hace_s=12.3)
+    assert mudo['ok'] is False and mudo['faltan'] == ['/nao/joint_states']
+    assert 'la cabeza no obedece' in mudo['detalle'] and '12 s' in mudo['detalle']
+    criticos = ('NAOqi', '/nao/say', '/nao/joint_states')
+    assert 'Reconectando' in alerta_robot(bien, mudo, criticos)
+    assert alerta_robot(mudo, bien, criticos) == (
+        'Robot: el driver volvió a publicar y la cabeza obedece otra vez.')
+    ambos = evaluar_interfaces(*TODO_BIEN, naoqi='x', joint_states_hace_s=9)
+    assert ambos['faltan'] == ['NAOqi', '/nao/joint_states']
+
+
+def test_config_joint_states():
+    s = cargar_config(CONFIG / 'renderer.yaml').salud
+    assert s.joint_states_max_s == 5
+    assert ConfigSalud.desde_dict({'joint_states_max_s': 0}).joint_states_max_s == 0
+    with pytest.raises(ValueError):
+        ConfigSalud.desde_dict({'joint_states_max_s': -1})

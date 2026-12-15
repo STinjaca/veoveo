@@ -124,6 +124,16 @@ Antes de iniciar, el `game_manager` verifica la conexión y lo registra; con el 
 
 <<<veoveo/veoveo/nodes/game_manager.py#preflight>>>
 
+#### Disyuntor
+
+El respaldo evita que la ronda se detenga, pero no que espere. Sin red, cada llamada al LLM gasta el plazo completo (`juez.llm_timeout_s`) antes de caer al respaldo, y con eso, por sí sola, rompe los 3 s del mute a la voz (requisito no funcional RNF1). El disyuntor (*circuit breaker*) corta esa espera: cuenta las fallas de conexión seguidas y, con `modelos.disyuntor.fallas`, se abre. Abierto, las llamadas fallan al instante y el llamador usa el respaldo, con `degradado: true` como cualquier falla del LLM. Cada `modelos.disyuntor.reintentar_s` prueba la conexión en segundo plano con la llamada mínima del preflight; si responde, se cierra y el juego vuelve solo al LLM:
+
+<<<veoveo/veoveo/core/disyuntor.py#disyuntor>>>
+
+Vive en `ClienteGemini` (`docs/lp/fase-2.md`), que es la ruta común de `genai` y `openai`. Hay uno por proceso: el `game_manager` comparte el suyo entre el juez y la pista 2, y el `vision_node` tiene el propio. Solo cuentan como falla un plazo vencido, un error de red, un 503 o 504 y un 429 sin respaldo. Una respuesta que llegó, aunque venga bloqueada o vacía, prueba que hay conexión y cuenta como éxito. Un 4xx de configuración no cuenta ni en un sentido ni en el otro. El nodo convierte los cambios en alertas, porque llegan desde hilos de red, y en cada tick le da al disyuntor la ocasión de probar aunque nadie esté llamando al LLM. `/veoveo/state` lleva `llm {abierto, desde_s, error}`:
+
+<<<veoveo/veoveo/nodes/game_manager.py#gm-disyuntor>>>
+
 ### Intento ambiguo
 
 <<<veoveo/veoveo/core/fsm.py#ambiguo>>>

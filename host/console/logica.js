@@ -36,6 +36,7 @@
     skip: ['tallerista', 'operador'],
     end: ['tallerista', 'operador'],
     start: ['operador'],
+    nueva_sesion: ['operador'],    // desde Fin de sesión vuelve a Inicio sin reiniciar el juego
     retirado: ['operador'],
     fix_transcript: ['operador'],
     fix_verdict: ['operador'],
@@ -88,6 +89,7 @@
     }
     const activo = st.estado !== 'inicio' && st.estado !== 'fin_sesion';
     h.start = st.estado === 'inicio' && Boolean(ctx.loggerVivo);
+    h.nueva_sesion = st.estado === 'fin_sesion';
     h.pause = activo && !st.pausado;
     h.resume = activo && Boolean(st.pausado);
     h.repeat = activo && !st.pausado;
@@ -160,6 +162,12 @@
   function accionTallerista(st) {
     if (!st) {
       return 'Esperando la conexión con el juego.';
+    }
+    if (st.pausado && st.pausa_sistema === 'robot') {
+      return 'Un momento: el robot se está reconectando. El juego sigue solo.';
+    }
+    if (st.pausado && st.pausa_sistema === 'sin_voz') {
+      return 'El robot no está hablando. Esperen un momento.';
     }
     if (st.pausado) {
       return 'Juego en pausa. Toca Reanudar para seguir.';
@@ -277,9 +285,41 @@
           : 'Logger caído: el event_logger no responde.' });
     }
     if (st && st.robot && st.robot.ok === false) {
-      const faltan = (st.robot.faltan || []).join(', ') || 'interfaces de /nao';
+      // 'NAOqi' en faltan: la sonda del renderer no obtuvo respuesta de NAOqi (corte de
+      // red: los nodos de SinfonIA siguen vivos, pero su sesión con el robot no).
+      // '<ns>/joint_states': el driver quedó vivo y mudo tras un corte; el guardián del
+      // bringup lo relanza (unos 35 s).
+      const todas = st.robot.faltan || [];
+      const naoqi = todas.includes('NAOqi');
+      const cabeza = todas.some((f) => f.endsWith('/joint_states'));
+      const faltan = todas.filter((f) => f !== 'NAOqi' && !f.endsWith('/joint_states')).join(', ');
+      const partes = [];
+      if (naoqi) {
+        partes.push('NAOqi no responde');
+      }
+      if (cabeza) {
+        partes.push('la cabeza no obedece (el driver se relanza solo)');
+      }
+      if (faltan || (!naoqi && !cabeza)) {
+        partes.push(`falta ${faltan || 'interfaces de /nao'}`);
+      }
+      // robot_caido_s: falta algo que pausa la sesión (robot.pausar_si_falta); el juego
+      // se reanuda solo. Solo si no vuelve (robot_revisar) se le pide algo al operador.
+      const caido = st.robot_caido_s;
+      let remedio = 'Relanza make bringup.';
+      if (st.robot_revisar) {
+        remedio = `No vuelve hace ${Math.round(caido)} s: revisa la red del robot y, si sigue,`
+          + ' relanza make bringup.';
+      } else if (caido !== null && caido !== undefined) {
+        remedio = 'Reconectando: el juego sigue solo cuando vuelva.';
+      }
       out.push({ clave: 'robot', nivel: 'mal',
-        texto: `Robot: falta ${faltan}. Relanza make bringup.` });
+        texto: `Robot: ${partes.join('; ')}. ${remedio}` });
+    }
+    if (st && st.llm && st.llm.abierto) {
+      out.push({ clave: 'llm', nivel: 'aviso',
+        texto: `LLM sin conexión hace ${Math.round(st.llm.desde_s || 0)} s: el juego usa el`
+          + ' respaldo sin esperar y vuelve al LLM solo cuando responda.' });
     }
     if (st && st.voz && st.voz.ok === false) {
       out.push({ clave: 'voz', nivel: 'mal',

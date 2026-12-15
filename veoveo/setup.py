@@ -32,6 +32,7 @@ setup(
             'event_logger = veoveo.nodes.event_logger:main',
             'calibrar = veoveo.nodes.calibrar:main',
             'fake_joint_states = veoveo.nodes.fake_joint_states:main',
+            'guardian_driver = veoveo.nodes.guardian_driver:main',
         ],
     },
 )

@@ -26,8 +26,14 @@ También se puede poner en el `.env` de ese worktree (`.env` no se copia entre w
 
 1. `.env` (copia de `.env.example`): poner `NAO_IP` con la IP de Orion. Nunca se commitea.
 2. `make sinfonia-build`, una sola vez (unos 15 min la primera vez, por libqi y naoqi_driver en C++ bajo Rosetta). Es incremental. Si `cc1plus` muere por memoria, baja `SINFONIA_JOBS` (2 por defecto).
-3. `make bringup` en una terminal. Hace lo mismo que `naoqi_full_bringup.launch.py` de SinfonIA: driver, nodos de manipulación, percepción y habla, y la secuencia de arranque (vida autónoma apagada y postura Stand). Ctrl-C lo apaga. Sin `NAO_IP` falla con un mensaje.
+3. `make bringup` en una terminal. Lanza `veoveo/launch/bringup.launch.py`, que incluye `naoqi_full_bringup.launch.py` de SinfonIA sin cambios (driver, nodos de manipulación, percepción y habla, y la secuencia de arranque: vida autónoma apagada y postura Stand) y agrega el guardián del driver (abajo). Compila veoveo antes de lanzar. Ctrl-C lo apaga. Sin `NAO_IP` falla con un mensaje.
 4. `make bringup-check` en otra terminal: ver abajo.
+
+### Guardián del driver (cortes de red)
+
+Medido en Orion: tras un corte de red, la voz y los LEDs vuelven solos, pero `naoqi_driver` queda vivo y mudo. Deja de publicar `/nao/joint_states` y la cabeza no obedece. El nodo `guardian_driver` lo detecta (sin `joint_states` durante `guardian.sin_datos_s` y con NAOqi respondiendo a `get_volume`) y relanza solo ese proceso con los mismos argumentos. La cabeza vuelve en unos 35 s, sin tocar el resto del bringup ni el juego, que mientras tanto queda en pausa y sigue solo. Se configura en `renderer.yaml` › `guardian`. `make bringup GUARDIAN=off` lanza el bringup sin guardián.
+
+Para probarlo sin cortar la red: congelar el driver con `kill -STOP <pid>` dentro de `veoveo-bringup` (el pid se busca por el ejecutable `naoqi_driver_node`). A los `sin_datos_s` el log del bringup dice `driver mudo (...): lo relanzo`, y unos 35 s después `joint_states` vuelve. Ojo: las pruebas de cierre corren en el dominio de `.env`, el mismo del robot. Con el bringup arriba, córrelas con `VEOVEO_ROS_DOMAIN_ID=18 make …`, o el juego de prueba le manda planes al renderer real.
 
 ### Temperatura: `converters.diag.enabled`
 

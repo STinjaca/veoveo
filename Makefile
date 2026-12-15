@@ -18,13 +18,15 @@ MIC_PY = host/mic_client/.venv/bin/python
 MIC_ARGS ?=
 # Bringup de SinfonIA. DIAG=on enciende converters.diag.enabled (/diagnostics con la temperatura).
 DIAG ?= off
+# GUARDIAN=off: sin el guardián que relanza naoqi_driver cuando queda mudo tras un corte de red.
+GUARDIAN ?= on
 BRINGUP_ARGS ?=
 SINFONIA_JOBS ?= 2
 
 GENAI_REQ = veoveo/requirements-genai.txt
 GENAI_VERSION = $(shell sed -n 's/^google-genai==//p' $(GENAI_REQ))
 
-.PHONY: genai-deps probar-gemini test-gemini test test-consola test-mic mic-deps mic-cert mic medir-stt cierre-fase5 cierre-fase5-ceros ros-build ros-test ros-shell ros-clean ros-bridge juego-consola consola consola-deps cierre-fase3 cierre-fase4 cierre-fase6 cierre-fase7a sinfonia-build bringup bringup-check calibrar calibrar-mock validar-calibracion cierre-calibracion preflight lp lp-check lp-deps
+.PHONY: genai-deps probar-gemini test-gemini test test-consola test-mic mic-deps mic-cert mic medir-stt cierre-fase5 cierre-fase5-ceros ros-build ros-test ros-shell ros-clean ros-bridge juego-consola consola consola-deps cierre-fase3 cierre-reconexion cierre-fase4 cierre-fase6 cierre-fase7a sinfonia-build bringup bringup-check calibrar calibrar-mock validar-calibracion cierre-calibracion preflight lp lp-check lp-deps
 
 # Falla con un mensaje claro si el puerto $(1) del Mac ya está en uso.
 define puerto_libre
@@ -123,15 +125,18 @@ sinfonia-build:
 	       --base-paths /workspace/sinfonia_src/naoqi_* /workspace/sinfonia_src/audio_common \
 	       --packages-up-to naoqi_bringup2_sinfonIA'
 
-## Bringup de SinfonIA contra Orion dentro del proyecto veoveo (dominio 17, red veoveo_default).
-## NAO_IP sale de .env. DIAG=on enciende /diagnostics sin editar SinfonIA. Ctrl-C lo apaga.
+## Bringup de SinfonIA contra Orion dentro del proyecto veoveo (dominio 17, red veoveo_default),
+## por launch/bringup.launch.py: el de SinfonIA sin cambios más el guardián que relanza naoqi_driver
+## si queda mudo tras un corte (GUARDIAN=off lo quita). NAO_IP sale de .env. DIAG=on enciende
+## /diagnostics sin editar SinfonIA. Ctrl-C lo apaga.
 bringup:
 	$(COMPOSE) run --rm --name veoveo-bringup ros bash -lc '$(ROS_ENV) \
 	  && if [ -z "$$NAO_IP" ]; then echo "Falta NAO_IP en .env (ver .env.example)."; exit 1; fi \
 	  && if ! ros2 pkg prefix naoqi_bringup2_sinfonIA >/dev/null 2>&1; then echo "SinfonIA no está compilado: corre make sinfonia-build."; exit 1; fi \
 	  && python3 src/veoveo/scripts/params_driver.py --diag $(DIAG) --out /tmp/naoqi_driver_veoveo.yaml \
 	       --base "$$(ros2 pkg prefix naoqi_bringup2_sinfonIA)/share/naoqi_bringup2_sinfonIA/config/naoqi_driver_nao.yaml" \
-	  && ros2 launch naoqi_bringup2_sinfonIA naoqi_full_bringup.launch.py \
+	  && colcon build --packages-select veoveo_interfaces veoveo >/dev/null && source install/setup.bash \
+	  && ros2 launch veoveo bringup.launch.py guardian:=$(if $(filter off,$(GUARDIAN)),false,true) \
 	       nao_ip:=$$NAO_IP driver_params_file:=/tmp/naoqi_driver_veoveo.yaml $(BRINGUP_ARGS)'
 
 ## Desde OTRO contenedor del proyecto, como los nodos de veoveo: dominio, tópicos /nao/..., un
@@ -172,6 +177,10 @@ cierre-calibracion:
 ## Prueba de cierre de la fase 3 sin robot: el behavior_renderer real contra un NAOqi falso (say que bloquea y que encola)
 cierre-fase3:
 	$(RUN) '$(ROS_ENV) && colcon build && source install/setup.bash && cd src/veoveo && python3 scripts/cierre_fase3.py'
+
+## Prueba de cierre de la resiliencia: el juego se pausa y se reanuda solo si el robot se cae, y el disyuntor del LLM sin red
+cierre-reconexion:
+	$(RUN) '$(ROS_ENV) && colcon build && source install/setup.bash && cd src/veoveo && python3 scripts/cierre_reconexion.py'
 
 ## Prueba de cierre de la fase 4: una sesión llm y una guion completas sin robot (deja los JSONL en logs/)
 cierre-fase4:

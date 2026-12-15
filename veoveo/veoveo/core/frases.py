@@ -19,8 +19,11 @@ MOMENTOS = ('coro', 'anuncio', 'pensando', 'fallo', 'acierto', 'ambiguo', 'timeo
 # Momentos opcionales en frases.yaml, con su frase por defecto. `anuncio_nombre` es el
 # anuncio del modo nombres: lleva el marcador {nombre}, que el FSM deja tal cual (así se
 # registra) y que plans.py reemplaza en memoria por el nombre al armar el plan.
+# `regreso`: lo que dice el robot cuando vuelve la conexión y el juego se reanuda solo.
 MARCA_NOMBRE = '{nombre}'
-OPCIONALES = {'anuncio_nombre': ['{nombre}, ¿qué es?']}
+OPCIONALES = {'anuncio_nombre': ['{nombre}, ¿qué es?'],
+              'regreso': ['¡Ya volví! Sigamos.']}
+MARCAS = {'anuncio_nombre': MARCA_NOMBRE}       # marcador obligatorio por momento
 
 
 def _opcionales(frases: dict, como_lista: bool) -> dict:
@@ -28,9 +31,11 @@ def _opcionales(frases: dict, como_lista: bool) -> dict:
     for m, defecto in OPCIONALES.items():
         valor = frases.get(m) or (defecto if como_lista else defecto[0])
         lista = valor if como_lista else [valor]
-        if not isinstance(lista, list) or not all(isinstance(t, str) and MARCA_NOMBRE in t
+        marca = MARCAS.get(m, '')
+        if not isinstance(lista, list) or not all(isinstance(t, str) and t and marca in t
                                                   for t in lista):
-            raise BancoError(f'frases: cada frase de {m} debe llevar {MARCA_NOMBRE}')
+            raise BancoError(f'frases: cada frase de {m} debe ser texto'
+                             + (f' con {marca}' if marca else ''))
         out[m] = list(lista) if como_lista else valor
     return out
 

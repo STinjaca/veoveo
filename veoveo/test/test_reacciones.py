@@ -135,3 +135,13 @@ def test_anuncio_nombre_es_opcional_y_siempre_lleva_el_marcador():
     assert len(b.frases['anuncio_nombre']) >= 2
     texto, _ = b.elegir('anuncio_nombre', nombre='{nombre}')
     assert '{nombre}' in texto
+
+
+def test_regreso_es_opcional_y_no_lleva_marcador():
+    base = {m: [f'{m} x'] for m in MOMENTOS}
+    assert BancoFrases(base, 1).frases['regreso'] == OPCIONALES['regreso']
+    assert BancoFrases({**base, 'regreso': ['De vuelta.']}, 1).frases['regreso'] == ['De vuelta.']
+    with pytest.raises(BancoError, match='regreso'):
+        BancoFrases({**base, 'regreso': ['']}, 1)
+    guion, banco = load_frases(os.path.join(CONFIG, 'frases.yaml'), semilla=3)
+    assert guion.texto('regreso') and len(banco.frases['regreso']) >= 2

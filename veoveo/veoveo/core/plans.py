@@ -240,7 +240,8 @@ class PlanBuilder:
             prefijo = FRASES['no_es'] if d.get('tras_fallo') else ''
         anuncio = self._anuncio(d)
         # Gesto abierto hacia la clase; nunca señala a un estudiante. Luego espera respirando.
-        color = LED_FALLO if (d.get('tras_fallo') or d.get('reaccion')) else LED_TURNO
+        fallo = d.get('tras_fallo') or (d.get('reaccion') and not d.get('es_regreso'))
+        color = LED_FALLO if fallo else LED_TURNO
         return [leds(color), animation('anuncio'), say(prefijo + anuncio), breathing(True)]
 
     # [lp:plan-escuchando]
@@ -305,6 +306,12 @@ class PlanBuilder:
         return [go_to_posture(d['nombre'])]
 
     def _repetir(self, d: dict) -> list:
-        datos = {k: v for k, v in d.items() if k not in ('tipo_original', 'reaccion')}
+        """Vuelve a decir un plan. Con `regreso` (el juego se reanudó solo tras perder la
+        conexión con el robot), la frase de regreso va antes, como una reacción."""
+        datos = {k: v for k, v in d.items()
+                 if k not in ('tipo_original', 'reaccion', 'regreso')}
         datos['tras_fallo'] = False
+        if d.get('regreso'):
+            datos['intro' if d['tipo_original'] == 'coro' else 'reaccion'] = d['regreso']
+            datos['es_regreso'] = True
         return getattr(self, f'_{d["tipo_original"]}')(datos)
