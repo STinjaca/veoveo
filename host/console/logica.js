@@ -163,6 +163,12 @@
     if (!st) {
       return 'Esperando la conexión con el juego.';
     }
+    if (st.pausado && st.pausa_sistema === 'robot') {
+      return 'Un momento: el robot se está reconectando. El juego sigue solo.';
+    }
+    if (st.pausado && st.pausa_sistema === 'sin_voz') {
+      return 'El robot no está hablando. Esperen un momento.';
+    }
     if (st.pausado) {
       return 'Juego en pausa. Toca Reanudar para seguir.';
     }
@@ -291,8 +297,23 @@
       if (faltan || !naoqi) {
         partes.push(`falta ${faltan || 'interfaces de /nao'}`);
       }
+      // robot_caido_s: falta algo que pausa la sesión (robot.pausar_si_falta); el juego
+      // se reanuda solo. Solo si no vuelve (robot_revisar) se le pide algo al operador.
+      const caido = st.robot_caido_s;
+      let remedio = 'Relanza make bringup.';
+      if (st.robot_revisar) {
+        remedio = `No vuelve hace ${Math.round(caido)} s: revisa la red del robot y, si sigue,`
+          + ' relanza make bringup.';
+      } else if (caido !== null && caido !== undefined) {
+        remedio = 'Reconectando: el juego sigue solo cuando vuelva.';
+      }
       out.push({ clave: 'robot', nivel: 'mal',
-        texto: `Robot: ${partes.join('; ')}. Relanza make bringup.` });
+        texto: `Robot: ${partes.join('; ')}. ${remedio}` });
+    }
+    if (st && st.llm && st.llm.abierto) {
+      out.push({ clave: 'llm', nivel: 'aviso',
+        texto: `LLM sin conexión hace ${Math.round(st.llm.desde_s || 0)} s: el juego usa el`
+          + ' respaldo sin esperar y vuelve al LLM solo cuando responda.' });
     }
     if (st && st.voz && st.voz.ok === false) {
       out.push({ clave: 'voz', nivel: 'mal',

@@ -309,3 +309,25 @@ test('latencia de mute a voz del último intento, marcada si pasa de 3 s', () =>
   const lenta = L.registrarEvento(m, { tipo: 'latencia', ms_mute_a_voz: 3400 });
   assert.deepEqual(L.latenciaTexto(lenta), { texto: '3,4 s', alta: true });
 });
+
+test('reconexión: el tallerista lee que el robot se reconecta; el operador, si debe actuar', () => {
+  assert.equal(L.accionTallerista(estado({ pausado: true, pausa_sistema: 'robot' })),
+    'Un momento: el robot se está reconectando. El juego sigue solo.');
+  assert.equal(L.accionTallerista(estado({ pausado: true, pausa_sistema: null })),
+    'Juego en pausa. Toca Reanudar para seguir.');
+  const robot = { ok: false, faltan: ['NAOqi'], detalle: 'x' };
+  const reconectando = L.alertasSistema(estado({ robot, robot_caido_s: 4 }), null, CONECTADO);
+  assert.equal(reconectando[0].texto,
+    'Robot: NAOqi no responde. Reconectando: el juego sigue solo cuando vuelva.');
+  const revisar = L.alertasSistema(estado({ robot, robot_caido_s: 61.2, robot_revisar: true }),
+    null, CONECTADO);
+  assert.match(revisar[0].texto, /No vuelve hace 61 s: revisa la red del robot/);
+});
+
+test('disyuntor abierto: aviso de que el juego usa el respaldo sin esperar', () => {
+  const a = L.alertasSistema(estado({ llm: { abierto: true, desde_s: 12.4, error: 'timeout' } }),
+    null, CONECTADO);
+  assert.deepEqual(a.map((x) => [x.clave, x.nivel]), [['llm', 'aviso']]);
+  assert.match(a[0].texto, /LLM sin conexión hace 12 s/);
+  assert.deepEqual(L.alertasSistema(estado({ llm: { abierto: false } }), null, CONECTADO), []);
+});
