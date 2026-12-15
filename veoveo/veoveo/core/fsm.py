@@ -160,6 +160,11 @@ class FsmConfig:
     temperatura_alerta_c: float = 68.0  # alerta al operador desde aquí (piernas)
     muletilla_s: float = 2.0           # desde el mute sin juicio: el robot dice una muletilla
     pausa_tras_planes_sin_voz: int = 0  # N planes seguidos con say fallido: pausa (0 = nunca)
+    # Reconexión con el robot (/veoveo/robot): qué falta pausa la sesión, cuánto tiempo
+    # estable antes de reanudar sola y a los cuántos segundos se le pide ayuda al operador.
+    robot_pausar_si_falta: list = field(default_factory=lambda: ['NAOqi', '/nao/say'])
+    robot_reanudar_tras_s: float = 3.0
+    robot_avisar_tras_s: float = 60.0
     objetos: list = field(default_factory=list)   # los que hay hoy (session.yaml); vacío = todos
 
     def __post_init__(self):
@@ -208,6 +213,10 @@ class FsmConfig:
             objetos=list(session.get('objetos') or []),
             pausa_tras_planes_sin_voz=int((session.get('robot') or {}).get(
                 'pausa_tras_planes_sin_voz', 0)),
+            robot_pausar_si_falta=list((session.get('robot') or {}).get(
+                'pausar_si_falta', ['NAOqi', '/nao/say']) or []),
+            robot_reanudar_tras_s=float((session.get('robot') or {}).get('reanudar_tras_s', 3)),
+            robot_avisar_tras_s=float((session.get('robot') or {}).get('avisar_tras_s', 60)),
         )
 
 
@@ -279,6 +288,10 @@ class SessionFSM:
         self.numero_sesion = 1
         self._rng_participantes = rng_participantes or random.Random()
         self.precarga: list = []            # lista local para la consola (solo en Inicio)
+        # Conexión con el robot (de /veoveo/robot): es del robot, no de la sesión.
+        self._robot_caido_desde: Optional[float] = None   # falta algo de pausar_si_falta
+        self._robot_ok_desde: Optional[float] = None      # volvió: cuenta reanudar_tras_s
+        self._robot_avisado = False                        # ya se le pidió ayuda al operador
         self._reiniciar_sesion()
 
     # [lp:reiniciar-sesion]
@@ -313,6 +326,10 @@ class SessionFSM:
         self._pausado_desde: Optional[float] = None
         self._pausado_total = 0.0
         self._buffer: list = []             # efectos retenidos durante la pausa
+        # La pausa la puso el sistema ('robot' o 'sin_voz'), no el operador: se reanuda
+        # sola cuando el robot vuelve. Con ella, la frase a repetir al volver.
+        self._pausa_sistema: Optional[str] = None
+        self._plan_a_repetir: Optional[tuple] = None      # (ronda, Plan)
 
         self._ultimo_juicio: Optional[dict] = None  # para corregir veredicto o transcripción
         self.voz = VozRobot(self.cfg.pausa_tras_planes_sin_voz)
@@ -461,6 +478,7 @@ class SessionFSM:
             'pistas': self._pistas_snapshot(),
             'ultimo_juicio': self._juicio_snapshot(),
             'voz': self.voz.como_dict(),
+            **self._reconexion_snapshot(),
             **self._participantes_snapshot(),
         }
 
@@ -526,8 +544,12 @@ class SessionFSM:
             return [Alerta(f'No se inició la sesión: {e}.')]
         self._rondas = self._plan_rondas()
         # El robot se pone de pie al iniciar la sesión (se sentó al terminar la anterior).
-        return self._salida(efectos + [self._plan('postura', avanza=False, nombre='Stand')]
-                            + self._nueva_ronda())
+        efectos = (efectos + [self._plan('postura', avanza=False, nombre='Stand')]
+                   + self._nueva_ronda())
+        if self._robot_caido_desde is not None:
+            # El robot ya estaba caído: la sesión arranca en pausa y sigue sola cuando vuelva.
+            efectos = self._pausar_sistema('robot') + efectos
+        return self._salida(efectos)
 
     # [lp:start-turnos]
     def _elegir_turnos(self, turnos, participantes) -> list:
@@ -707,10 +729,82 @@ class SessionFSM:
         alertas, pausar = self.voz.plan(says, fallidos, error)
         efectos = [Alerta(m) for m in alertas]
         if pausar and not self.pausado and self.estado not in (INICIO, FIN_SESION):
-            efectos.append(self._evento('control', cmd='pause', quien='sistema',
-                                        motivo='sin_voz'))
-            self._cmd_pause({})
+            efectos += self._pausar_sistema('sin_voz')
         return efectos
+    # [/lp]
+
+    # [lp:reconexion]
+    def robot_salud(self, estado: dict) -> list:
+        """/veoveo/robot del renderer. Si falta algo de `robot_pausar_si_falta` (NAOqi no
+        responde o no hay voz), la sesión se pausa sola; cuando vuelve, `tick` la reanuda
+        después de `robot_reanudar_tras_s` estable. Lo demás (LEDs, cabeza) solo alerta."""
+        criticos = [f for f in (estado.get('faltan') or [])
+                    if f in self.cfg.robot_pausar_si_falta]
+        if not criticos:
+            if self._robot_caido_desde is not None:
+                self._robot_caido_desde = None
+                self._robot_ok_desde = self.clock()
+            return []
+        self._robot_ok_desde = None
+        if self._robot_caido_desde is None:
+            self._robot_caido_desde = self.clock()
+            self._robot_avisado = False
+        if self.estado in (INICIO, FIN_SESION):
+            return []
+        if self.pausado:
+            if self._pausa_sistema:          # sin_voz: ahora se sabe que es la conexión
+                self._pausa_sistema = 'robot'
+            return []
+        return self._pausar_sistema('robot')
+
+    def _pausar_sistema(self, motivo: str) -> list:
+        self._pausar()
+        self._pausa_sistema = motivo
+        r, p = self.ronda, self._ultimo_plan
+        self._plan_a_repetir = (r.numero, p) if r and p else None
+        return [self._evento('control', cmd='pause', quien='sistema', motivo=motivo)]
+
+    def _tick_robot(self) -> list:
+        """Reanuda sola la sesión cuando el robot volvió y sigue bien; si no vuelve,
+        pide ayuda al operador una vez."""
+        ahora = self.clock()
+        efectos = []
+        caido = self._robot_caido_desde
+        if (caido is not None and not self._robot_avisado and self.estado != FIN_SESION
+                and ahora - caido >= self.cfg.robot_avisar_tras_s):
+            self._robot_avisado = True
+            efectos.append(Alerta(
+                f'El robot no responde hace {int(ahora - caido)} s. Revisa su conexión a la '
+                'red (cable o wifi) y, si sigue igual, relanza make bringup.'))
+        ok = self._robot_ok_desde
+        if (ok is not None and ahora - ok >= self.cfg.robot_reanudar_tras_s):
+            self._robot_ok_desde = None
+            if self._pausa_sistema == 'robot' and self.pausado:
+                efectos += [self._evento('control', cmd='resume', quien='sistema',
+                                         motivo='robot_volvio')]
+                efectos += self._reanudar_regreso()
+        return efectos
+
+    def _reanudar_regreso(self) -> list:
+        """Reanuda tras una pausa del sistema: el robot avisa que volvió y repite la
+        frase que se perdió (la pista o el turno de la ronda en curso), y después sale lo
+        que quedó retenido."""
+        repetir = self._plan_a_repetir
+        buffer = self._reanudar()
+        r = self.ronda
+        if (not repetir or r is None or repetir[0] != r.numero
+                or self.estado not in (CORO, PISTA, ESPERA_INTENTO, JUICIO)):
+            return buffer
+        p = repetir[1]
+        ev, texto = self._reaccion('regreso')
+        return ev + [self._plan('repetir', avanza=False, tipo_original=p.tipo,
+                                regreso=texto, **p.datos)] + buffer
+
+    def _reconexion_snapshot(self) -> dict:
+        caido = self._robot_caido_desde
+        return {'pausa_sistema': self._pausa_sistema if self.pausado else None,
+                'robot_caido_s': None if caido is None else round(self.clock() - caido, 1),
+                'robot_revisar': self._robot_avisado and caido is not None}
     # [/lp]
 
     # [lp:plan-done]
@@ -1025,8 +1119,9 @@ class SessionFSM:
 
     # [lp:tick]
     def tick(self) -> list:
+        robot = self._tick_robot()
         if self.pausado or self.ronda is None:
-            return []
+            return robot
         efectos = []
         r = self.ronda
         # 3,5 min desde la Pista 1, en tiempo activo.
@@ -1050,7 +1145,7 @@ class SessionFSM:
             self._ultimo_juicio = None
             ev, reaccion = self._reaccion('timeout')
             efectos += ev + self._aplicar(FALLO, reaccion=reaccion)
-        return self._salida(efectos)
+        return robot + self._salida(efectos)
     # [/lp]
 
     # -------------------------------------------------------- control
@@ -1083,15 +1178,33 @@ class SessionFSM:
     # [/lp]
 
     def _cmd_pause(self, args) -> list:
-        if not self.pausado:
-            self._pausado_desde = self.clock()
+        """Pausa del operador: si el sistema ya había pausado, el operador toma el
+        control y el juego ya no se reanuda solo."""
+        self._pausa_sistema = None
+        self._pausar()
         return []
 
+    def _pausar(self) -> None:
+        if not self.pausado:
+            self._pausado_desde = self.clock()
+
     def _cmd_resume(self, args) -> list:
+        """Reanudar del operador. Con el robot caído no reanuda (el robot no hablaría):
+        el juego queda esperando y sigue solo cuando vuelva."""
         if not self.pausado:
             return []
+        if self._robot_caido_desde is not None and self.estado not in (INICIO, FIN_SESION):
+            self._pausa_sistema = 'robot'
+            return [Alerta('El robot todavía no responde: el juego sigue solo cuando vuelva.')]
+        if self._pausa_sistema:
+            return self._reanudar_regreso()
+        return self._reanudar()
+
+    def _reanudar(self) -> list:
         self._pausado_total += self.clock() - self._pausado_desde
         self._pausado_desde = None
+        self._pausa_sistema = None
+        self._plan_a_repetir = None
         buffer, self._buffer = self._buffer, []
         return buffer
 

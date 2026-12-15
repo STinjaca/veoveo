@@ -1274,3 +1274,143 @@ def test_sin_el_objeto_de_practica_hoy_no_hay_ronda_de_practica(catalogo_real):
     assert m2._plan_rondas() == [True, False, False]
     m3, _ = make(catalogo_real, practica=True)                          # vacío = todos
     assert m3._plan_rondas() == [True, False, False]
+
+
+# --- Reconexión con el robot: pausa y reanudación solas ---------------------------
+
+CAIDO = {'ok': False, 'faltan': ['NAOqi'], 'detalle': 'NAOqi no responde (x)'}
+SIN_LEDS = {'ok': False, 'faltan': ['/nao/set_leds'], 'detalle': 'nadie escucha: /nao/set_leds'}
+BIEN = {'ok': True, 'faltan': [], 'detalle': ''}
+
+
+def controles(eff):
+    return [(e['cmd'], e['quien'], e.get('motivo')) for e in events(eff, 'control')]
+
+
+def test_robot_caido_pausa_la_sesion_sola(catalogo_real):
+    m, _ = make(catalogo_real)
+    hasta_escucha(m)
+    eff = m.robot_salud(CAIDO)
+    assert m.pausado and controles(eff) == [('pause', 'sistema', 'robot')]
+    snap = m.snapshot()
+    assert snap['pausa_sistema'] == 'robot' and snap['robot_caido_s'] == 0
+    assert m.robot_salud(CAIDO) == []           # sigue caído: nada nuevo
+
+
+def test_lo_que_no_es_critico_solo_alerta(catalogo_real):
+    m, _ = make(catalogo_real)
+    hasta_escucha(m)
+    assert m.robot_salud(SIN_LEDS) == [] and not m.pausado
+    assert m.snapshot()['robot_caido_s'] is None
+
+
+def test_vuelve_estable_y_reanuda_sola_repitiendo_la_frase_perdida(catalogo_real):
+    m, clock = make(catalogo_real)
+    eff = m.start()
+    eff = m.barrido_listo(ve('taza'))
+    if of(eff, F.PedirPistas):
+        eff = m.pistas_listas(None)
+    eff = done(m, eff)                          # coro dicho → sale la pista 1
+    pista = plan(eff)
+    assert m.estado == F.PISTA and pista.tipo == 'pista'
+    m.robot_salud(CAIDO)                        # se cae mientras dice la pista
+    eff = m.plan_done(pista.plan_id)            # la pista "terminó" (sin voz)
+    assert of(eff, Plan) == []                  # el turno queda retenido
+    clock.advance(30)
+    assert m.tick() == [] and m.pausado         # 30 s caído: aún sin pedir ayuda
+
+    m.robot_salud(BIEN)
+    clock.advance(2)
+    assert m.tick() == [] and m.pausado         # todavía no está estable
+    clock.advance(1.5)
+    eff = m.tick()
+    assert not m.pausado and controles(eff) == [('resume', 'sistema', 'robot_volvio')]
+    regreso, = [e for e in events(eff, 'reaccion') if e['momento'] == 'regreso']
+    planes = of(eff, Plan)
+    assert [p.tipo for p in planes] == ['repetir', 'turno']   # primero la pista perdida
+    assert planes[0].datos['tipo_original'] == 'pista'
+    assert planes[0].datos['regreso'] == regreso['texto']
+    assert m.snapshot()['pausa_sistema'] is None
+
+
+def test_si_parpadea_no_reanuda(catalogo_real):
+    m, clock = make(catalogo_real)
+    hasta_escucha(m)
+    m.robot_salud(CAIDO)
+    m.robot_salud(BIEN)
+    clock.advance(2)
+    m.robot_salud(CAIDO)                        # se volvió a caer antes de 3 s
+    clock.advance(5)
+    assert m.tick() == [] and m.pausado
+
+
+def test_reanudar_con_el_robot_caido_no_reanuda_y_espera_que_vuelva(catalogo_real):
+    m, clock = make(catalogo_real)
+    hasta_escucha(m)
+    m.control('pause', {'quien': 'operador'})
+    m.robot_salud(CAIDO)                        # pausó el operador: no cambia
+    eff = m.control('resume', {'quien': 'operador'})
+    assert m.pausado and 'todavía no responde' in of(eff, Alerta)[0].mensaje
+    m.robot_salud(BIEN)
+    clock.advance(3)
+    eff = m.tick()                              # el Reanudar quedó pedido: sigue sola
+    assert not m.pausado and ('resume', 'sistema', 'robot_volvio') in controles(eff)
+
+
+def test_si_el_operador_pausa_toma_el_control(catalogo_real):
+    m, clock = make(catalogo_real)
+    hasta_escucha(m)
+    m.robot_salud(CAIDO)
+    m.control('pause', {'quien': 'operador'})
+    m.robot_salud(BIEN)
+    clock.advance(10)
+    assert m.tick() == [] and m.pausado
+    eff = m.control('resume', {'quien': 'operador'})
+    assert not m.pausado and [p.tipo for p in of(eff, Plan)] == []
+
+
+def test_si_no_vuelve_pide_ayuda_una_vez(catalogo_real):
+    m, clock = make(catalogo_real)
+    hasta_escucha(m)
+    m.robot_salud(CAIDO)
+    clock.advance(60)
+    alerta, = of(m.tick(), Alerta)
+    assert 'hace 60 s' in alerta.mensaje and 'make bringup' in alerta.mensaje
+    assert m.snapshot()['robot_revisar'] is True
+    clock.advance(60)
+    assert of(m.tick(), Alerta) == []
+
+
+def test_sin_voz_con_el_robot_bien_no_reanuda_solo(catalogo_real):
+    m, clock = make(catalogo_real, pausa_tras_planes_sin_voz=1)
+    hasta_escucha(m)
+    eff = m.resultado_voz(1, 1, 'Socket is not connected')
+    assert m.pausado and ('pause', 'sistema', 'sin_voz') in controles(eff)
+    clock.advance(10)
+    assert m.tick() == [] and m.pausado         # la sonda no vio nada: decide el operador
+    eff = m.control('resume', {'quien': 'operador'})
+    assert not m.pausado and [p.tipo for p in of(eff, Plan)] == ['repetir']
+
+
+def test_sin_voz_y_despues_la_sonda_confirma_reanuda_sola(catalogo_real):
+    m, clock = make(catalogo_real, pausa_tras_planes_sin_voz=1)
+    hasta_escucha(m)
+    m.resultado_voz(1, 1, 'Socket is not connected')
+    m.robot_salud(CAIDO)
+    assert m.snapshot()['pausa_sistema'] == 'robot'
+    m.robot_salud(BIEN)
+    clock.advance(3)
+    assert not of(m.tick(), Alerta) and not m.pausado
+
+
+def test_en_inicio_no_pausa_pero_la_sesion_arranca_en_pausa(catalogo_real):
+    m, clock = make(catalogo_real)
+    assert m.robot_salud(CAIDO) == [] and not m.pausado
+    eff = m.start()
+    assert m.pausado and ('pause', 'sistema', 'robot') in controles(eff)
+    assert of(eff, Barrer) == [] and of(eff, Plan) == []     # Stand y barrido esperan
+    m.robot_salud(BIEN)
+    clock.advance(3)
+    eff = m.tick()
+    assert not m.pausado and of(eff, Barrer)
+    assert [p.datos.get('nombre') for p in of(eff, Plan)] == ['Stand']

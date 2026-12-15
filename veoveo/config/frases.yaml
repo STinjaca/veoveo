@@ -16,6 +16,7 @@ guion:
   acierto: "¡Muy bien!"
   ambiguo: "Dime solo una cosa, por favor."
   timeout: "Sigamos con el siguiente."
+  regreso: "¡Ya volví! Sigamos."
 
 # Modo llm (el del estudio): varias frases por momento, elegidas al azar con una semilla que queda
 # en el registro. Son la fuente de coro, anuncio, pensando y timeout, y el respaldo de
@@ -51,6 +52,12 @@ banco:
   timeout:
     - "¿Quién se anima? Sigamos."
     - "Nadie habló, pasemos al siguiente."
+  # Vuelve la conexión con el robot y el juego se reanuda solo; después repite la frase
+  # que se perdió.
+  regreso:
+    - "¡Ya volví! Sigamos."
+    - "Perdón, me desconecté un momento. ¡Seguimos!"
+    - "¡Aquí estoy de nuevo! Sigamos jugando."
 
 # Muletillas: si pasan limites.muletilla_s (2 s) desde el mute y el juez aún no
 # respondió, el robot dice una (una vez por turno), sin cambiar los LEDs de pensando.

@@ -201,3 +201,13 @@ def test_config_sonda():
     assert ConfigSalud.desde_dict({'sonda_naoqi': False}).sonda_naoqi is False
     with pytest.raises(ValueError):
         ConfigSalud.desde_dict({'sonda_timeout_s': 0})
+
+
+def test_alerta_con_lo_critico_dice_reconectando_sin_pedir_nada():
+    bien = evaluar_interfaces(*TODO_BIEN)
+    caido = evaluar_interfaces(*TODO_BIEN, naoqi='x')
+    criticos = ('NAOqi', '/nao/say')
+    texto = alerta_robot(bien, caido, criticos)
+    assert 'Reconectando' in texto and 'make bringup' not in texto
+    leds = evaluar_interfaces({'say': True}, {'set_leds': 0})
+    assert 'make bringup' in alerta_robot(bien, leds, criticos)

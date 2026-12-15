@@ -158,14 +158,23 @@ class MonitorSalud:
         return self.publicado
 
 
-def alerta_robot(antes: Optional[dict], nuevo: Optional[dict]) -> Optional[str]:
-    """Texto de la alerta al operador cuando cambia /veoveo/robot; None si no hace falta."""
+RECONECTANDO = 'Reconectando: el juego queda en pausa y sigue solo cuando vuelva.'
+
+
+def alerta_robot(antes: Optional[dict], nuevo: Optional[dict],
+                 criticos: tuple = ()) -> Optional[str]:
+    """Texto de la alerta al operador cuando cambia /veoveo/robot; None si no hace falta.
+    Si lo que falta es de `criticos` (session.yaml › robot.pausar_si_falta), el juego se
+    pausa y se reanuda solo: la alerta dice que está reconectando, no pide nada."""
     if not nuevo:
         return None
     if nuevo.get('ok') is False:
         if antes and antes.get('ok') is False and antes.get('faltan') == nuevo.get('faltan'):
             return None
-        return f'Robot: {nuevo.get("detalle") or "faltan interfaces de /nao"}. {REMEDIO}'
+        faltan = nuevo.get('faltan') or []
+        remedio = (RECONECTANDO if faltan and any(f in criticos for f in faltan)
+                   else REMEDIO)
+        return f'Robot: {nuevo.get("detalle") or "faltan interfaces de /nao"}. {remedio}'
     if antes and antes.get('ok') is False:
         if NAOQI in (antes.get('faltan') or []):
             return 'Robot: NAOqi responde otra vez y volvieron todas las interfaces de /nao.'
