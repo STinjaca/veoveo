@@ -26,13 +26,20 @@ Escenarios, porque no se sabe si `say` bloquea o solo encola (checklist, punto 1
 2. `fin_de_habla: duracion` con un `say` que solo encola: debe pasar.
 3. Control: `bloqueante` con un `say` que solo encola: la prueba debe detectar
    frases pisadas. Si no las detecta, la verificación no sirve y el cierre falla.
+
+Y uno de salud (`salud_naoqi`): el NAOqi falso deja de responder como tras un corte
+de red (sus servicios siguen en el grafo, pero `get_volume` devuelve 0 y luego se
+cuelga) y vuelve; `/veoveo/robot` debe marcar `NAOqi` en `faltan` y recuperarse.
 """
 
 import json
 import os
+import re
+import shutil
 import signal
 import subprocess
 import sys
+import tempfile
 import threading
 import time
 from pathlib import Path
@@ -41,7 +48,9 @@ import rclpy
 import yaml
 from ament_index_python.packages import get_package_share_directory
 from naoqi_utilities_msgs.msg import LedParameters
-from naoqi_utilities_msgs.srv import GoToPosture, PlayAnimation, PointAt, Say, SetBreathing
+from naoqi_utilities_msgs.srv import (GetVolume, GoToPosture, PlayAnimation, PointAt, Say,
+                                      SetBreathing)
+from rclpy.qos import DurabilityPolicy, QoSProfile, ReliabilityPolicy
 from rclpy.callback_groups import ReentrantCallbackGroup
 from rclpy.executors import MultiThreadedExecutor
 from rclpy.node import Node
@@ -52,6 +61,14 @@ from veoveo.core.catalog import load_catalog
 from veoveo.core.fsm import Plan
 from veoveo.core.plans import PlanBuilder
 from veoveo.core.renderer import cargar_config
+
+MARCAS_TTS = re.compile(r'\\[a-z]+=\d+\\')
+
+
+def sin_marcas(texto: str) -> str:
+    """El texto de un say sin las marcas de NAOqi (\\rspd=85\\, \\vct=110\\...)."""
+    return MARCAS_TTS.sub('', texto)
+
 
 PALABRAS_POR_S = 3.0      # velocidad del TTS falso (más rápida que la estimación del renderer)
 EPS = 0.05                # s de tolerancia entre procesos
@@ -76,6 +93,9 @@ class NaoqiFalso(Node):
         self.dones = []           # (t, {plan_id, ok, ms})
         self.progresos = []       # (t, {plan_id, evento})
         self.postura = None
+        # 'vivo' | 'cero' (sesión con NAOqi rota: naoqi_speech devuelve 0) | 'colgado'
+        self.naoqi = 'vivo'
+        self.robot = []           # (t, /veoveo/robot)
         cg = ReentrantCallbackGroup()
         for tipo, nombre, cb in ((Say, 'say', self._say),
                                  (GoToPosture, 'go_to_posture', self._postura),
@@ -83,6 +103,11 @@ class NaoqiFalso(Node):
                                  (SetBreathing, 'toggle_breathing', self._respiracion),
                                  (PointAt, 'point_at', self._point_at)):
             self.create_service(tipo, f'/nao/{nombre}', cb, callback_group=cg)
+        # La sonda de salud: no se registra como llamada (es una lectura, no una acción).
+        self.create_service(GetVolume, '/nao/get_volume', self._volumen, callback_group=cg)
+        qos = QoSProfile(depth=1, reliability=ReliabilityPolicy.RELIABLE,
+                         durability=DurabilityPolicy.TRANSIENT_LOCAL)
+        self.create_subscription(String, '/veoveo/robot', self._robot, qos, callback_group=cg)
         self.create_subscription(LedParameters, '/nao/set_leds', self._leds, 100, callback_group=cg)
         self.create_subscription(JointTrajectory, '/nao/joint_trajectory', self._cabeza, 10,
                                  callback_group=cg)
@@ -109,6 +134,16 @@ class NaoqiFalso(Node):
             time.sleep(max(0.0, fin - self.ahora()))
         resp.success, resp.message = True, ''
         return resp
+
+    def _volumen(self, req, resp):
+        if self.naoqi == 'colgado':
+            time.sleep(3.0)
+        resp.volume = 60 if self.naoqi == 'vivo' else 0
+        return resp
+
+    def _robot(self, msg):
+        with self.lock:
+            self.robot.append((self.ahora(), json.loads(msg.data)))
 
     def _postura(self, req, resp):
         self._reg('postura', nombre=req.posture_name)
@@ -216,8 +251,9 @@ def verificar(nq: NaoqiFalso, planes: list, cal: dict, rcfg) -> list:
     if any(d['asincrono'] for _, tipo, d in nq.llamadas if tipo == 'say'):
         fallos.append('say con asynchronous: true')
 
-    veo = next((f for f in frases if f[2].startswith('Veo veo')), None)
-    cosita = next((f for f in frases if f[2].startswith('Una cosita')), None)
+    # Las frases llegan con las marcas del TTS delante (p. ej. \rspd=85\).
+    veo = next((f for f in frases if sin_marcas(f[2]).startswith('Veo veo')), None)
+    cosita = next((f for f in frases if sin_marcas(f[2]).startswith('Una cosita')), None)
     if not veo or not cosita or cosita[0] - veo[1] < 2.0 - EPS:
         fallos.append(f'pausa del coro menor a 2 s: {veo} → {cosita}')
 
@@ -296,6 +332,74 @@ def correr(escenario: str, fin_de_habla: str, say_bloquea: bool, cfg_dir: Path, 
         nq.destroy_node()
 
 
+def lanzar_renderer(cfg_dir: Path, fin_de_habla: str = 'bloqueante'):
+    return subprocess.Popen(['ros2', 'run', 'veoveo', 'behavior_renderer', '--ros-args',
+                             '-p', f'fin_de_habla:={fin_de_habla}', '-p', f'config_dir:={cfg_dir}'],
+                            stdout=subprocess.DEVNULL if not os.environ.get('VERBOSE') else None,
+                            stderr=subprocess.STDOUT, start_new_session=True)
+
+
+def parar(proc):
+    os.killpg(proc.pid, signal.SIGINT)
+    try:
+        proc.wait(timeout=10)
+    except subprocess.TimeoutExpired:
+        os.killpg(proc.pid, signal.SIGKILL)
+
+
+# [lp:cierre-salud-naoqi]
+def salud_naoqi(cfg_dir: Path) -> list:
+    """NAOqi responde → devuelve 0 → se cuelga → vuelve. Con la salud revisada cada
+    0,5 s (una copia de la configuración), /veoveo/robot debe seguir cada cambio."""
+    tmp = Path(tempfile.mkdtemp(prefix='cierre3-salud-'))
+    shutil.copytree(cfg_dir, tmp, dirs_exist_ok=True)
+    rpath = tmp / 'renderer.yaml'
+    r = yaml.safe_load(rpath.read_text())
+    r['salud'].update(periodo_s=0.5, confirmar=2, sonda_naoqi=True, sonda_timeout_s=1.5)
+    rpath.write_text(yaml.safe_dump(r, allow_unicode=True))
+    nq = NaoqiFalso(say_bloquea=True)
+    ex = MultiThreadedExecutor(num_threads=6)
+    ex.add_node(nq)
+    threading.Thread(target=ex.spin, daemon=True).start()
+    proc = lanzar_renderer(tmp)
+
+    def esperar(ok, naoqi_falta, plazo=15.0):
+        fin = time.monotonic() + plazo
+        while time.monotonic() < fin:
+            with nq.lock:
+                ultimo = nq.robot[-1][1] if nq.robot else None
+            if ultimo and ultimo['ok'] is ok and ('NAOqi' in ultimo['faltan']) is naoqi_falta:
+                return ultimo
+            time.sleep(0.1)
+        return None
+
+    fallos = []
+    try:
+        pasos = [('vivo', True, False, 'arranque con NAOqi vivo'),
+                 ('cero', False, True, 'NAOqi caído (get_volume devuelve 0)'),
+                 ('vivo', True, False, 'NAOqi vuelve'),
+                 ('colgado', False, True, 'NAOqi colgado (get_volume sin respuesta)'),
+                 ('vivo', True, False, 'NAOqi vuelve después de colgarse')]
+        for estado, ok, falta, nombre in pasos:
+            nq.naoqi = estado
+            # Colgado: cada llamada tarda 3 s en soltar (más que el plazo de la sonda).
+            res = esperar(ok, falta, plazo=25.0)
+            if res is None:
+                with nq.lock:
+                    ultimo = nq.robot[-1][1] if nq.robot else None
+                fallos.append(f'{nombre}: /veoveo/robot no llegó a ok={ok} '
+                              f'(último: {ultimo})')
+                break
+            print(f'   {nombre}: ok={res["ok"]} faltan={res["faltan"]}')
+        return fallos
+    finally:
+        parar(proc)
+        ex.shutdown()
+        nq.destroy_node()
+        shutil.rmtree(tmp, ignore_errors=True)
+# [/lp]
+
+
 def main() -> int:
     cfg_dir = Path(get_package_share_directory('veoveo')) / 'config'
     rcfg = cargar_config(cfg_dir / 'renderer.yaml')
@@ -307,6 +411,14 @@ def main() -> int:
     ]
     resultado = 0
     try:
+        print('== salud_naoqi', flush=True)
+        fallos = salud_naoqi(cfg_dir)
+        for f in fallos:
+            print(f'   FALLA: {f}')
+        if fallos:
+            resultado = 1
+        else:
+            print('   OK')
         for nombre, fin, bloquea, espera_pisadas in escenarios:
             print(f'== {nombre}', flush=True)
             fallos = correr(nombre, fin, bloquea, cfg_dir, rcfg)

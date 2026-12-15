@@ -13,7 +13,8 @@ Entradas y salidas:
 - `/veoveo/plan_done` {plan_id, ok, ms, says, say_fallidos, say_error} al terminar cada plan.
 - `/veoveo/plan_progress` {plan_id, evento: "habla_inicio"} antes del primer `say`.
 - `/veoveo/robot` (QoS transient local) {ok, faltan, detalle} cuando cambia la salud
-  de las interfaces de `/nao` (renderer.yaml › salud).
+  de las interfaces de `/nao` o NAOqi deja de responder a la sonda `get_volume`
+  (renderer.yaml › salud).
 
 Interfaces de SinfonIA, bajo `robot_ns` (por defecto `/nao`):
 
@@ -44,8 +45,8 @@ from ament_index_python.packages import get_package_share_directory
 from builtin_interfaces.msg import Duration
 from geometry_msgs.msg import Point
 from naoqi_utilities_msgs.msg import LedParameters
-from naoqi_utilities_msgs.srv import (GoToPosture, PlayAnimation, PointAt, Say, SetBreathing,
-                                      SetOpenCloseHand)
+from naoqi_utilities_msgs.srv import (GetVolume, GoToPosture, PlayAnimation, PointAt, Say,
+                                      SetBreathing, SetOpenCloseHand)
 from rclpy.callback_groups import ReentrantCallbackGroup
 from rclpy.executors import MultiThreadedExecutor
 from rclpy.node import Node
@@ -54,7 +55,7 @@ from std_msgs.msg import String
 from trajectory_msgs.msg import JointTrajectory, JointTrajectoryPoint
 
 from veoveo.core.renderer import FINES_DE_HABLA, Renderer, Resultado, Robot, cargar_config
-from veoveo.core.salud_robot import MonitorSalud, evaluar_interfaces
+from veoveo.core.salud_robot import MonitorSalud, SondaNaoqi, evaluar_interfaces
 
 QOS_ROBOT = QoSProfile(depth=1, reliability=ReliabilityPolicy.RELIABLE,
                        durability=DurabilityPolicy.TRANSIENT_LOCAL)
@@ -210,6 +211,10 @@ class BehaviorRenderer(Node):
         self.cfg_salud = cfg.salud
         self.salud = MonitorSalud(cfg.salud.confirmar)
         self.pub_robot = self.create_publisher(String, '/veoveo/robot', QOS_ROBOT)
+        ns = '/' + self.robot_ns.strip('/') if self.robot_ns.strip('/') else ''
+        self.cli_volumen = self.create_client(GetVolume, f'{ns}/get_volume', callback_group=cg)
+        self.sonda = SondaNaoqi(cfg.salud.sonda_timeout_s, time.monotonic)
+        self._sonda_fut = None
         if cfg.salud.periodo_s > 0:
             self.create_timer(cfg.salud.periodo_s, self._revisar_salud, callback_group=cg)
 
@@ -227,10 +232,33 @@ class BehaviorRenderer(Node):
     def _log(self, nivel: str, texto: str) -> None:
         getattr(self.get_logger(), nivel, self.get_logger().info)(texto)
 
+    # [lp:sonda-naoqi-nodo]
+    def _sondear_naoqi(self):
+        """Error de la sonda o None. No espera: recoge la respuesta de la llamada
+        anterior (o la da por vencida) y lanza la siguiente; una a la vez."""
+        sonda, fut = self.sonda, self._sonda_fut
+        if sonda.en_curso and fut is not None:
+            if fut.done():
+                try:
+                    r = fut.result()
+                except Exception:  # noqa: BLE001 — una llamada rota es una sonda fallida
+                    r = None
+                sonda.respuesta(None if r is None else r.volume)
+            elif sonda.vencida():
+                fut.cancel()
+        if not sonda.en_curso:
+            if not self.cli_volumen.service_is_ready():
+                sonda.sin_servicio()
+            elif sonda.lanzar():
+                self._sonda_fut = self.cli_volumen.call_async(GetVolume.Request())
+        return sonda.error
+    # [/lp]
+
     def _revisar_salud(self):
         s = self.cfg_salud
         servicios, subs = self.robot.interfaces(s.servicios, s.suscriptores)
-        nuevo = self.salud.revisar(evaluar_interfaces(servicios, subs, self.robot_ns))
+        naoqi = self._sondear_naoqi() if s.sonda_naoqi else None
+        nuevo = self.salud.revisar(evaluar_interfaces(servicios, subs, self.robot_ns, naoqi))
         if nuevo is None:
             return
         if nuevo['ok']:

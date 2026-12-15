@@ -86,7 +86,13 @@ Un `say` fallido solo se ve cuando el robot intenta hablar. Para enterarse antes
 
 <<<veoveo/veoveo/core/salud_robot.py#salud-robot>>>
 
-Lo que el chequeo no ve es un nodo de voz vivo que perdió su conexión con NAOqi: el servicio está, pero cada `say` responde "Socket is not connected". Ese caso lo cubren los `say_fallidos` de `plan_done`.
+Que una interfaz esté en el grafo no dice que NAOqi responda. Tras un corte de red, el nodo de voz de SinfonIA sigue vivo y su servicio `say` sigue publicado, pero la sesión con el robot está muerta: cada `say` responde "Socket is not connected". `naoqi_speech` intenta reconectar solo si `session.isConnected()` da falso, y con una conexión TCP cortada sin cierre sigue diciendo que está conectada. Por eso, con `salud.sonda_naoqi`, en cada revisión el nodo le pregunta el volumen a NAOqi por `/nao/get_volume`: es una lectura sin efectos, en el mismo nodo y la misma sesión de NAOqi que `say`. La sonda manda una llamada a la vez y no la espera: en la revisión siguiente recoge la respuesta o, pasado `salud.sonda_timeout_s`, la da por perdida. `naoqi_speech` no avisa cuando la llamada a NAOqi falla, sino que devuelve el volumen en 0, así que un 0 cuenta como falla (aunque fuera el volumen real, el robot no se oiría). Si `get_volume` no está, la sonda no opina: el nodo de voz caído ya lo reporta el chequeo de interfaces. La falla entra en `faltan` como `NAOqi` y pasa por el mismo `MonitorSalud`, con la misma confirmación:
+
+<<<veoveo/veoveo/core/salud_robot.py#sonda-naoqi>>>
+
+<<<veoveo/veoveo/nodes/behavior_renderer.py#sonda-naoqi-nodo>>>
+
+Los `say_fallidos` de `plan_done` siguen siendo el aviso definitivo y el que pausa la sesión. La sonda adelanta el aviso: el operador se entera entre rondas, antes de que el robot intente hablar.
 
 La normalización es la de Peña: quita duplicados seguidos, agrega la postura que pide un gesto y colapsa cadenas de posturas. La única diferencia es que compara las posturas sin distinguir mayúsculas, como naoqi_manipulation:
 
@@ -155,7 +161,11 @@ La **prueba de cierre** es `make cierre-fase3` (`scripts/cierre_fase3.py`). Lanz
 
 <<<scripts/cierre_fase3.py#naoqi-falso>>>
 
-Publica de una vez los planes de una ronda armados con `PlanBuilder` (Stand, coro, pista, turno, escuchando, pensando, revelar con acierto, revelar sin acierto y Sit) y verifica que no haya frases pisadas:
+Primero corre el escenario de salud. El NAOqi falso también ofrece `get_volume` y puede pasar por tres estados: vivo, roto (devuelve 0, como `naoqi_speech` con la sesión muerta) y colgado (no responde dentro del plazo). Con la salud revisada cada 0,5 s sobre una copia de la configuración, `/veoveo/robot` tiene que marcar `NAOqi` en `faltan` en los dos estados malos y volver a `ok` cada vez que NAOqi responde:
+
+<<<scripts/cierre_fase3.py#cierre-salud-naoqi>>>
+
+Después publica de una vez los planes de una ronda armados con `PlanBuilder` (Stand, coro, pista, turno, escuchando, pensando, revelar con acierto, revelar sin acierto y Sit) y verifica que no haya frases pisadas:
 
 <<<scripts/cierre_fase3.py#sin-pisadas>>>
 
@@ -163,6 +173,7 @@ Además revisa `plan_done` en orden y con `ok`, `habla_inicio` junto a la primer
 
 **Lo que no cubre:**
 
+- Un corte de red real: que `get_volume` devuelva 0 o se cuelgue con la sesión rota se dedujo del código de `naoqi_speech`, no se ha visto en Orion.
 - NAOqi real: si `say` bloquea, si el giro de cabeza dura `t`, el marco de `point_at`, los nombres y duraciones de los gestos y los grupos `FaceLed0`…`FaceLed7`. Todo eso se verifica en Orion.
 - Frases que se pisan por otra causa que no sea el renderer, como una muletilla del `game_manager` mal sincronizada: eso lo prueban los tests de la fase 4e.
 
