@@ -18,6 +18,8 @@ MIC_PY = host/mic_client/.venv/bin/python
 MIC_ARGS ?=
 # Bringup de SinfonIA. DIAG=on enciende converters.diag.enabled (/diagnostics con la temperatura).
 DIAG ?= off
+# GUARDIAN=off: sin el guardián que relanza naoqi_driver cuando queda mudo tras un corte de red.
+GUARDIAN ?= on
 BRINGUP_ARGS ?=
 SINFONIA_JOBS ?= 2
 
@@ -123,15 +125,18 @@ sinfonia-build:
 	       --base-paths /workspace/sinfonia_src/naoqi_* /workspace/sinfonia_src/audio_common \
 	       --packages-up-to naoqi_bringup2_sinfonIA'
 
-## Bringup de SinfonIA contra Orion dentro del proyecto veoveo (dominio 17, red veoveo_default).
-## NAO_IP sale de .env. DIAG=on enciende /diagnostics sin editar SinfonIA. Ctrl-C lo apaga.
+## Bringup de SinfonIA contra Orion dentro del proyecto veoveo (dominio 17, red veoveo_default),
+## por launch/bringup.launch.py: el de SinfonIA sin cambios más el guardián que relanza naoqi_driver
+## si queda mudo tras un corte (GUARDIAN=off lo quita). NAO_IP sale de .env. DIAG=on enciende
+## /diagnostics sin editar SinfonIA. Ctrl-C lo apaga.
 bringup:
 	$(COMPOSE) run --rm --name veoveo-bringup ros bash -lc '$(ROS_ENV) \
 	  && if [ -z "$$NAO_IP" ]; then echo "Falta NAO_IP en .env (ver .env.example)."; exit 1; fi \
 	  && if ! ros2 pkg prefix naoqi_bringup2_sinfonIA >/dev/null 2>&1; then echo "SinfonIA no está compilado: corre make sinfonia-build."; exit 1; fi \
 	  && python3 src/veoveo/scripts/params_driver.py --diag $(DIAG) --out /tmp/naoqi_driver_veoveo.yaml \
 	       --base "$$(ros2 pkg prefix naoqi_bringup2_sinfonIA)/share/naoqi_bringup2_sinfonIA/config/naoqi_driver_nao.yaml" \
-	  && ros2 launch naoqi_bringup2_sinfonIA naoqi_full_bringup.launch.py \
+	  && colcon build --packages-select veoveo_interfaces veoveo >/dev/null && source install/setup.bash \
+	  && ros2 launch veoveo bringup.launch.py guardian:=$(if $(filter off,$(GUARDIAN)),false,true) \
 	       nao_ip:=$$NAO_IP driver_params_file:=/tmp/naoqi_driver_veoveo.yaml $(BRINGUP_ARGS)'
 
 ## Desde OTRO contenedor del proyecto, como los nodos de veoveo: dominio, tópicos /nao/..., un
