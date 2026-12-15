@@ -92,7 +92,15 @@ Que una interfaz esté en el grafo no dice que NAOqi responda. Tras un corte de 
 
 <<<veoveo/veoveo/nodes/behavior_renderer.py#sonda-naoqi-nodo>>>
 
-Los `say_fallidos` de `plan_done` siguen siendo el aviso definitivo y el que pausa la sesión. La sonda adelanta el aviso: el operador se entera entre rondas, antes de que el robot intente hablar.
+Los `say_fallidos` de `plan_done` siguen siendo el aviso definitivo. La sonda adelanta el aviso: se sabe entre rondas, antes de que el robot intente hablar.
+
+#### Reconexión: el juego se pausa y sigue solo
+
+Un corte de red no debe obligar a nadie a tocar la consola. El `game_manager` le pasa cada `/veoveo/robot` a la máquina de estados (`robot_salud`). Si falta algo de `robot.pausar_si_falta` de `session.yaml` (por defecto `NAOqi` y `/nao/say`: sin ellos el robot no habla), la sesión se pausa sola, con `control {cmd: pause, quien: sistema, motivo: robot}`. Lo que falte fuera de esa lista (LEDs, cabeza, gestos) solo alerta. La pausa es la de siempre: el reloj de la ronda y el plazo de 30 s sin unmute se detienen, y los planes quedan retenidos. Cuando NAOqi vuelve y se mantiene `robot.reanudar_tras_s`, el `tick` reanuda la sesión. El robot dice la frase de regreso (el momento `regreso` de `frases.yaml`, registrado como `reaccion`) delante de la pista o el turno que se perdió, y después sale lo que quedó retenido. Si no vuelve en `robot.avisar_tras_s`, una sola alerta le pide al operador revisar la red y el bringup:
+
+<<<veoveo/veoveo/core/fsm.py#reconexion>>>
+
+El operador conserva el control. Si pausa durante una pausa del sistema, el juego ya no se reanuda solo. Si pulsa Reanudar con el robot caído, el juego no se reanuda, porque el robot no hablaría (es el bucle de Reanudar y volver a pausar que se vio en Orion el 4 de diciembre), y queda esperando para seguir solo cuando el robot vuelva. Una pausa por `say` fallidos (`sin_voz`) solo se reanuda sola si la sonda confirma la caída y la vuelta; sin eso, decide el operador. Una sesión que inicia con el robot caído arranca en pausa. En la consola, el tallerista lee "el robot se está reconectando" en lugar de "Toca Reanudar", y el operador ve qué falta y cuánto lleva.
 
 La normalización es la de Peña: quita duplicados seguidos, agrega la postura que pide un gesto y colapsa cadenas de posturas. La única diferencia es que compara las posturas sin distinguir mayúsculas, como naoqi_manipulation:
 
@@ -170,6 +178,10 @@ Después publica de una vez los planes de una ronda armados con `PlanBuilder` (S
 <<<scripts/cierre_fase3.py#sin-pisadas>>>
 
 Además revisa `plan_done` en orden y con `ok`, `habla_inicio` junto a la primera frase de cada plan, los 2 s entre "Veo, veo" y "Una cosita", las poses de cabeza de la calibración, LArm para la taza y RArm para la pelota, la respiración solo en Stand, las rutas de los gestos y el giro de los ojos. Corre tres escenarios: `bloqueante` con un `say` que bloquea, `duracion` con un `say` que solo encola, y un control (`bloqueante` con un `say` que encola) en el que la prueba tiene que encontrar frases pisadas; si no las encuentra, la verificación no sirve y el cierre falla.
+
+La reconexión del juego se prueba con `make cierre-reconexion` (`scripts/cierre_reconexion.py`), con el juego completo sin robot. Con un turno abierto, publica que NAOqi no responde. El juego debe pausarse solo, seguir en pausa mientras dure la caída y, cuando NAOqi vuelve, reanudarse solo después de `robot.reanudar_tras_s`, con la frase de regreso, sin que el operador intervenga. La misma prueba cubre el disyuntor del LLM (`docs/lp/fase-4b.md`): con `provider: openai` apuntando a un puerto cerrado, el disyuntor se abre en el preflight y el juez decide en milisegundos, no en el plazo:
+
+<<<scripts/cierre_reconexion.py#cierre-reconexion>>>
 
 **Lo que no cubre:**
 
