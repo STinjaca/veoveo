@@ -34,8 +34,8 @@ test('comando agrega quien y valida la vista y los argumentos', () => {
 
 test('los comandos son los del diseño y el tallerista tiene sus cuatro botones', () => {
   assert.deepEqual(Object.keys(L.COMANDOS).sort(), ['end', 'fix_transcript', 'fix_verdict',
-    'no_record', 'participantes', 'pause', 'repeat', 'resume', 'retirado', 'skip', 'start',
-    'veto_clue']);
+    'no_record', 'nueva_sesion', 'participantes', 'pause', 'repeat', 'resume', 'retirado',
+    'skip', 'start', 'veto_clue']);
   const tallerista = Object.keys(L.COMANDOS).filter((c) => L.COMANDOS[c].includes('tallerista'));
   assert.deepEqual(tallerista.sort(), ['end', 'pause', 'repeat', 'resume', 'skip']);
 });
@@ -83,13 +83,18 @@ test('en plena ronda: pausar, no reanudar; vetar en L si hay pista del LLM', () 
   assert.equal(L.habilitados(estado({ ultimo_juicio: null }), CONECTADO).fix_verdict, false);
 });
 
-test('retiro: solo retirado (y terminar); fin de sesión: nada', () => {
+test('retiro: solo retirado (y terminar); fin de sesión: solo nueva sesión', () => {
   const r = L.habilitados(estado({ estado: 'retiro' }), CONECTADO);
   assert.equal(r.retirado, true);
   assert.equal(r.skip, false);
   assert.equal(r.end, true);
   const f = L.habilitados(estado({ estado: 'fin_sesion' }), CONECTADO);
-  assert.ok(Object.values(f).every((v) => v === false));
+  assert.deepEqual(Object.keys(f).filter((c) => f[c]), ['nueva_sesion']);
+  assert.equal(L.habilitados(estado({ estado: 'inicio' }), CONECTADO).nueva_sesion, false);
+  assert.equal(L.habilitados(estado(), CONECTADO).nueva_sesion, false);
+  assert.deepEqual(L.comando('nueva_sesion', null, 'operador'),
+    { cmd: 'nueva_sesion', args: { quien: 'operador' } });
+  assert.throws(() => L.comando('nueva_sesion', null, 'tallerista'));
 });
 
 test('la vista del tallerista no tiene el objeto ni las pistas', () => {
@@ -288,6 +293,12 @@ test('alerta del sistema si faltan interfaces del robot (/veoveo/robot en el est
   assert.deepEqual(L.alertasSistema(estado({ robot: { ok: true, faltan: [], detalle: '' } }),
     null, CONECTADO), []);
   assert.deepEqual(L.alertasSistema(estado({ robot: null }), null, CONECTADO), []);
+  const sinNaoqi = estado({ robot: { ok: false, faltan: ['NAOqi'], detalle: 'x' } });
+  assert.equal(L.alertasSistema(sinNaoqi, null, CONECTADO)[0].texto,
+    'Robot: NAOqi no responde. Relanza make bringup.');
+  const ambos = estado({ robot: { ok: false, faltan: ['/nao/say', 'NAOqi'], detalle: 'x' } });
+  assert.equal(L.alertasSistema(ambos, null, CONECTADO)[0].texto,
+    'Robot: NAOqi no responde; falta /nao/say. Relanza make bringup.');
 });
 
 test('latencia de mute a voz del último intento, marcada si pasa de 3 s', () => {

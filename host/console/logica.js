@@ -36,6 +36,7 @@
     skip: ['tallerista', 'operador'],
     end: ['tallerista', 'operador'],
     start: ['operador'],
+    nueva_sesion: ['operador'],    // desde Fin de sesión vuelve a Inicio sin reiniciar el juego
     retirado: ['operador'],
     fix_transcript: ['operador'],
     fix_verdict: ['operador'],
@@ -88,6 +89,7 @@
     }
     const activo = st.estado !== 'inicio' && st.estado !== 'fin_sesion';
     h.start = st.estado === 'inicio' && Boolean(ctx.loggerVivo);
+    h.nueva_sesion = st.estado === 'fin_sesion';
     h.pause = activo && !st.pausado;
     h.resume = activo && Boolean(st.pausado);
     h.repeat = activo && !st.pausado;
@@ -277,9 +279,20 @@
           : 'Logger caído: el event_logger no responde.' });
     }
     if (st && st.robot && st.robot.ok === false) {
-      const faltan = (st.robot.faltan || []).join(', ') || 'interfaces de /nao';
+      // 'NAOqi' en faltan: la sonda del renderer no obtuvo respuesta de NAOqi (corte de
+      // red: los nodos de SinfonIA siguen vivos, pero su sesión con el robot no).
+      const todas = st.robot.faltan || [];
+      const naoqi = todas.includes('NAOqi');
+      const faltan = todas.filter((f) => f !== 'NAOqi').join(', ');
+      const partes = [];
+      if (naoqi) {
+        partes.push('NAOqi no responde');
+      }
+      if (faltan || !naoqi) {
+        partes.push(`falta ${faltan || 'interfaces de /nao'}`);
+      }
       out.push({ clave: 'robot', nivel: 'mal',
-        texto: `Robot: falta ${faltan}. Relanza make bringup.` });
+        texto: `Robot: ${partes.join('; ')}. Relanza make bringup.` });
     }
     if (st && st.voz && st.voz.ok === false) {
       out.push({ clave: 'voz', nivel: 'mal',
