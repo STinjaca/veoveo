@@ -75,7 +75,7 @@ Los requisitos salen de la Actividad 3 de la propuesta a CREA.
 | RNF1 | Menos de 3 s desde el mute hasta que el robot empieza a responder un intento |
 | RNF2 | Ningún llamado a visión durante las pistas y los intentos |
 | RNF3 | El sistema depende de internet (visión, juez, pista 2 y reacciones), pero es resiliente: una falla de red no detiene la ronda. Si el LLM no responde a tiempo, decide el juez determinista, la reacción sale del banco de frases y la pista 2 sale de la regla del guion. Si la visión falla en el barrido, el objeto se elige con la calibración y las pistas salen del catálogo; si falla una sola zona, se suman como candidatos los objetos que la calibración ubica en esa zona. Cada evento producido así lleva degradado: true, la ronda queda marcada y el operador ve una alerta. Antes de iniciar, la sesión verifica la conexión y avisa si falla; el operador decide si arranca. La transcripción es local |
-| RNF4 | Las imágenes no se guardan después de la sesión; solo se guarda la lista de detecciones. El audio se guarda solo con consentimiento |
+| RNF4 | Las imágenes no se guardan después de la sesión; solo se guarda la lista de detecciones. Las imágenes de la cámara en la consola van solo a la vista del operador (nunca a la del tallerista ni al celular), solo en memoria, y el event\_logger no se suscribe a ellas; consola.camara: false apaga todo. El audio se guarda solo con consentimiento |
 | RNF5 | El robot no camina: está en postura Stand sobre la mesa y solo mueve la cabeza y los brazos |
 | RNF6 | Funciona en el Mac de desarrollo (Docker) y en el portátil Ubuntu del laboratorio sin cambiar código |
 
@@ -83,7 +83,7 @@ Los requisitos salen de la Actividad 3 de la propuesta a CREA.
 
 El micrófono y la consola corren en el Mac, fuera de Docker, y entran a ROS 2 por `rosbridge_server`. Así el audio no tiene que cruzar el NAT de Docker, que ya bloqueó el audio del driver, y el host no depende de que DDS descubra los nodos del contenedor (por confirmar en tu Mac). Los demás nodos corren en el contenedor, y el bringup de SinfonIA corre dentro del proyecto veoveo, en el dominio 17 (make bringup; con DIAG=on enciende /diagnostics).
 
-&#91;embedded content: arquitectura · 6 nodos ROS 2, 2 clientes en el host, 2 servicios en la nube\]
+*Diagram: El juego corre en ROS 2; la nube solo mira y desempata (arquitectura · 6 nodos ROS 2, 2 clientes en el host, 2 servicios en la nube)*
 
 El `game_manager` es el único nodo nuevo con lógica de juego. Los demás se adaptan del código de Peña o son piezas de infraestructura. El juez de intentos se implementa como un módulo Python dentro del `game_manager`, igual que Murillo integró su agente dentro de un nodo existente, para no sumar un salto de mensajería en la ruta crítica.
 
@@ -102,7 +102,7 @@ El `game_manager` es el único nodo nuevo con lógica de juego. Los demás se ad
 
 El `game_manager` implementa la ronda como una máquina de estados explícita. Todo el trabajo de visión queda en Barrido y Elección, antes del coro.
 
-&#91;embedded content: máquina de estados de una ronda · 8 estados, 2 lazos\]
+*Diagram: Cada ronda: hasta 3 pistas con 3 intentos, y siempre termina señalando (máquina de estados de una ronda · 8 estados, 2 lazos)*
 
 “Fin” agrupa las tres salidas sin acierto: nueve intentos fallidos, “nos rendimos” o 3,5 minutos. En todas, el robot pasa a Revelar.
 
@@ -127,7 +127,7 @@ Como en Peña, los tópicos llevan JSON dentro de `std_msgs/String`, para iterar
 
 | Nombre | Tipo | De → a | Contenido |
 | --- | --- | --- | --- |
-| `/veoveo/turn` | tópico | `game_manager` → `mic_client` | `{turn_id, seat, sin_registro}`: abre un turno de escucha. El mic\_client no usa hints\[\]: arma el initial\_prompt desde catalog.yaml. {turn\_id, cerrar: true} cierra un turno abierto (timeout, rendición o salto) y mic\_client debe descartar lo que esté grabando |
+| `/veoveo/turn` | tópico | `game_manager` → `mic_client` | `{turn_id, seat, sin_registro}`: abre un turno de escucha. El mic\_client no usa hints\[\]: arma el initial\_prompt desde catalog.yaml. {turn\_id, cerrar: true} cierra un turno abierto (timeout, rendición o salto) y mic\_client debe descartar lo que esté grabando. En modo nombres, seat es el id del participante y el mensaje lleva también nombre, solo para el celular, que muestra «Sigue Ana: pásale el celular» |
 | `/veoveo/asr` | tópico | `mic_client` → `game_manager` | `{turn_id, seat, text, t_unmute, t_mute, stt_ms}` |
 | /veoveo/mic\_event | tópico | mic\_client → game\_manager | {turn\_id, evento: "unmute" \| "mute"}: avisa que empezó o terminó un intento, antes de transcribir; sin este aviso no se puede medir el límite de 30 s sin unmute |
 | `/veoveo/mic_manual` | tópico | consola del operador → mic\_client | `{turn_id, accion}`: marca el inicio y el fin del intento en modo manual, cuando el micrófono no entrega ceros al silenciarlo; turn\_id puede ser nulo y se aplica al turno abierto |
@@ -135,11 +135,15 @@ Como en Peña, los tópicos llevan JSON dentro de `std_msgs/String`, para iterar
 | `/veoveo/plan` | tópico | `game_manager` → `behavior_renderer` | Plan JSON en el formato de Peña: `{meta:{plan_id}, actions:[…]}` |
 | `/veoveo/plan_done` | tópico | `behavior_renderer` → `game_manager` | `{plan_id, ok, ms, says, say_fallidos, say_error}`: el gestor espera este mensaje antes de pasar de estado. says es el número de say del plan, say\_fallidos cuántos fallaron (por ejemplo, el nodo de voz sin conexión a NAOqi) y say\_error el primer error, recortado a 200 caracteres, o null |
 | /veoveo/robot | tópico, QoS transient local | behavior\_renderer → game\_manager | {ok, faltan\[\], detalle}: salud de las interfaces de /nao (servicios say, go\_to\_posture y point\_at; suscriptores de set\_leds y joint\_trajectory). Se publica solo cuando cambia |
-| `/veoveo/control` | tópico | consola → `game_manager` | `{cmd, args}`: `pause`, `resume`, `repeat`, `skip`, `end`, `fix_transcript`, `fix_verdict`, `veto_clue`, `no_record`, retirado, start (inicia la sesión desde la consola); los argumentos de cada comando están en docs/lp/fase-6.md |
-| `/veoveo/state` | tópico, QoS *transient local* | `game_manager` → consola | Estado, ronda, pista k, intentos, puesto actual, modo, pistas, ultimo\_juicio, sin\_registro, registro, voz ({ok, racha, error}: planes seguidos con algún say fallido) y robot (el último /veoveo/robot, o null). El objeto elegido solo lo ve la vista del operador |
+| `/veoveo/control` | tópico | consola → `game_manager` | `{cmd, args}`: `pause`, `resume`, `repeat`, `skip`, `end`, `fix_transcript`, `fix_verdict`, `veto_clue`, `no_record`, retirado, start (inicia la sesión desde la consola; args {turnos: "puestos" \| "nombres", participantes: \[{nombre, pronunciacion?, sin\_registro?}\]}; sin args se juega por puestos), participantes (edita la lista en modo nombres; ver game\_manager) y, de la cámara, mirar\_zona y probar\_deteccion (args.zona), que no entran a la máquina de estados; los argumentos de cada comando están en docs/lp/fase-6.md |
+| `/veoveo/state` | tópico, QoS *transient local* | `game_manager` → consola | Estado, ronda, pista k, intentos, puesto actual, modo, pistas, ultimo\_juicio, sin\_registro, registro, voz ({ok, racha, error}: planes seguidos con algún say fallido), robot (el último /veoveo/robot, o null), camara (bool, consola.camara) y turnos (puestos o nombres). En modo nombres, también nombre (quién tiene el turno), vuelta, participantes\[\] ({id, nombre, pronunciacion, sin\_registro, ausente, participo, actual}) y ultimo\_juicio.nombre; precarga solo en Inicio. El objeto elegido solo lo ve la vista del operador |
 | `/veoveo/events` | tópico | todos → `event_logger` | Un evento por mensaje (ver Registro de datos) |
 | `/veoveo/registro` | tópico, QoS transient local | `event_logger` → `game_manager` | Estado del registro `{ok, error, perdidos}`: sale al arrancar y cuando cambia (avisa cuando el logger no puede escribir y cuando vuelve); el `game_manager` lo pone en `/veoveo/state` (`registro`) y alerta al operador |
 | /veoveo/plan\_progress | tópico | behavior\_renderer → game\_manager | {plan\_id, evento: "habla\_inicio"}: avisa cuándo se pide la primera frase del plan, no cuando suena, para medir la latencia: ms\_mute\_a\_voz no incluye el arranque del TTS |
+| /veoveo/barrido | tópico, QoS transient local, depth 3 | vision\_node → consola del operador | {zona, jpeg\_b64, ancho, alto, detecciones: \[{id, box\_2d}\], error, ts}: miniatura de la última detección de cada zona, con las cajas de lo detectado |
+| /veoveo/camara\_cmd | tópico | consola del operador → vision\_node | {vista: true \| false}: enciende o apaga la vista en vivo; la consola lo renueva cada 15 s |
+| /veoveo/camara\_vista | tópico, QoS volátil | vision\_node → consola del operador | {activa, jpeg\_b64, ancho, alto, restante\_s, motivo, ts}: cámara en vivo a consola.vista\_fps; al apagarse sola avisa el motivo (sin\_renovar, maximo o apagada) |
+| /veoveo/camara\_resp | tópico | game\_manager → consola del operador | {cmd, zona, ok, motivo, ts, ms?, detectados?}: resultado o rechazo, con su motivo, de mirar\_zona y probar\_deteccion |
 
 ### `game_manager` (nuevo)
 
@@ -185,6 +189,14 @@ Si el operador corrige un veredicto, el robot dice “Perdón, me equivoqué” 
 - **Reacción a un fallo:** si el objeto nombrado comparte color, forma o material con el elegido (se revisan en ese orden), usa la plantilla “La {intento} también es {atributo}, pero no es”, concordada en género; si no comparte nada, una frase fija por momento. Nunca menciona un atributo del elegido que no comparta con el intento, para no regalar pistas. Los atributos se comparan sin género (“redondo” coincide con “redonda”).
 - **Pista 2:** entre los atributos de la ficha del elegido (forma, material, uso), elige el que descarta más objetos de los que la clase ya dijo; los empates se resuelven con el orden forma, material, uso. Los puestos sin registro no cuentan en lo que la clase ya dijo. La pista de uso se dice “Es para jugar.” o “Se come.”.
 - **Acierto, timeout, ambiguo y demás momentos:** una frase fija por momento, de la sección `guion` de `config/frases.yaml`.
+
+**Turnos por puesto o por nombre.** `start` elige cómo llama el robot a quien sigue: por puestos (sin `args`, como siempre) o por nombres, con `{turnos: "nombres", participantes: [{nombre, pronunciacion?, sin_registro?}]}`. Una lista inválida no inicia la sesión y emite una `alerta`.
+
+- **Lista:** de 1 a 60 participantes; nombre de hasta 40 caracteres y pronunciación de hasta 60. Cada participante recibe un id estable que no se reutiliza: dos personas con el mismo nombre tienen ids distintos.
+- **Orden:** al azar por vueltas entre quienes no han participado, reproducible con la semilla. La vuelta cruza las rondas. Un intento ambiguo repite a la misma persona sin gastar su vuelta.
+- **Edición en caliente:** el comando `participantes`, solo con una sesión en curso en modo nombres: `{accion: agregar, nombre, pronunciacion?, sin_registro?}`, `{accion: editar, id, nombre?, pronunciacion?, sin_registro?, ausente?}` y `{accion: quitar, id}`. Un cambio en la lista vale desde el próximo turno. En modo nombres, `no_record` marca el id.
+- **Anuncio:** sale del momento `anuncio_nombre` de `config/frases.yaml`, con el marcador `{nombre}`.
+- **Privacidad (regla dura):** los nombres y las pronunciaciones nunca van al LLM ni al registro. El plan de la máquina de estados lleva solo el id, y el nombre se pone en la frase en memoria, después de los filtros. Los eventos llevan solo ids, y un test lo verifica.
 
 ### Expresividad del robot
 
@@ -292,6 +304,16 @@ Es una página estática con `roslibjs` contra `ws://<host>:9090`, igual que el 
 
 Las vistas dicen qué pasa y qué hacer. En la franja de avisos fijos, en rojo, salen: rosbridge sin conexión, logger caído (`/veoveo/registro`), proveedor `mock`, calibración de ejemplo, temperatura alta, modo degradado, “Robot sin voz: falló say en N plan(es) seguidos. Relanza make bringup” y “Robot: falta /nao/set\_leds. Relanza make bringup”. El operador ve además el turno, la latencia de mute a voz (en rojo si pasa de 3 s), la pista actual con su fuente, el último juicio con cómo se decidió (local, LLM o degradado) y si queda en revisión, y los puestos con sus intentos fallidos. El tallerista ve una frase grande de qué hacer ahora y tres números (turno, pista e intentos que quedan), y nunca el objeto ni el texto de las pistas; un test recorre todos los estados para comprobarlo. La página del celular muestra un estado grande con color (conectando, listo, te escucho, procesando, hablando el robot, error con la causa), el puesto actual, la última frase transcrita (no la muestra si el puesto es sin registro) y una barra de nivel del micrófono.
 
+**Cámara de Orion (vista del operador).** La vista del operador muestra la miniatura del último barrido por zona con las cajas detectadas (`/veoveo/barrido`), la cámara en vivo a baja frecuencia mientras el operador la pide (`/veoveo/camara_vista`, encendida con `/veoveo/camara_cmd`) y botones para llevar la cabeza a una zona o a la clase (`mirar_zona`, zona ∈ izquierda, centro, derecha, clase) y para probar la detección en una zona (`probar_deteccion`, zona ∈ izquierda, centro, derecha). Los dos comandos van por `/veoveo/control` pero no entran a la máquina de estados: se registran como evento `control` con `zona`, `ok` y `motivo`, y la respuesta sale en `/veoveo/camara_resp`.
+
+- Mover la cabeza desde la consola solo antes de iniciar, en pausa o al terminar; nunca en Barrido ni en Elección.
+- Probar la detección solo antes de iniciar, al terminar o en pausa durante el Retiro (RNF2).
+- Si el operador movió la cabeza en pausa, al reanudar la cabeza vuelve a la pose de la clase antes de los planes retenidos.
+- La vista en vivo se apaga sola a los 45 s sin renovación y a los 5 min en total.
+- Las imágenes cumplen RNF4. `consola.camara: false` apaga todo, y `/veoveo/state` lleva `camara` para que la página oculte la sección.
+
+**Participantes (modo nombres).** Antes de iniciar, el operador elige puestos o nombres y escribe la lista, o la toma de la precarga local; con la sesión en curso, la tarjeta de participantes la edita con el comando `participantes`.
+
 ### `event_logger` (nuevo)
 
 Se suscribe a `/veoveo/events` y escribe una línea JSON por evento en `logs/<sesion>.jsonl`, con `flush` en cada línea para no perder datos si algo se cae.
@@ -394,6 +416,10 @@ robot:
 
 El plazo `juez.llm_timeout_s` vale para el juez y las pistas. La detección y la pista 1 tienen su propio plazo, `vision.timeout_s` (6 s): en Orion, Flash-Lite tardó de 1,5 a 3,4 s y con el plazo del juez vencía siempre; sin esa clave, usan el plazo del juez. La API no acepta plazos menores de 10 s, así que lo aplica el cliente, y los reintentos por 503 o 504 caben dentro de él. Si el plazo no alcanza, se usa el respaldo con `degradado: true`.
 
+**Modelo de respaldo ante un 429.** `modelos.respaldo` es un mapa `{modelo: modelo de respaldo}`; el repo trae `gemini-3.8-flash` → `gemini-3.5-flash-lite` y `gemini-3.5-flash-lite` → `gemini-3.1-flash-lite`. Ante un 429 (cuota agotada; en AI Studio la cuota es por modelo), el cliente prueba el respaldo dentro del mismo plazo, sin esperar, en cadena y sin repetir modelos, mientras queden al menos 0,3 s. Solo si todos fallan decide el respaldo determinista (`degradado: true`). Un 503 o 504 reintenta el mismo modelo. El campo `modelo` del evento `juez_llm` es el modelo que respondió. Un mapa mal formado o un modelo que se respalda a sí mismo hace fallar la creación de los proveedores.
+
+**Nivel gratuito y privacidad.** En el nivel gratuito de AI Studio, Google puede usar los prompts para mejorar sus productos. El nivel gratuito se usa solo para desarrollo, sin datos de estudiantes. Las sesiones con participantes en CREA usan un nivel pago: Vertex AI (Gemini Enterprise Agent Platform) o AI Studio con facturación.
+
 Claves nuevas de configuración (noviembre de 2026):
 
 | Archivo | Clave | Valor en el repo | Qué hace |
@@ -410,6 +436,20 @@ Claves nuevas de configuración (noviembre de 2026):
 | `renderer.yaml` | `point_at.sostener_s` | 2.5 | cuánto sostiene el gesto |
 | `renderer.yaml` | `salud.{periodo_s, confirmar, servicios, suscriptores}` | 5, 2, … | chequeo de salud de `/nao` |
 | `catalog.yaml` | `reglas.colores_compartidos` | ausente (= true) | en false apaga la regla de que cada color esté en 2 o 3 objetos de juego; sirve para probar con pocos objetos sueltos |
+
+Claves nuevas de configuración (diciembre de 2026):
+
+| Archivo | Clave | Valor en el repo | Qué hace |
+| --- | --- | --- | --- |
+| `session.yaml` | `modelos.respaldo` | `gemini-3.8-flash: gemini-3.5-flash-lite`, `gemini-3.5-flash-lite: gemini-3.1-flash-lite` | modelo de respaldo ante un 429 (ver arriba) |
+| `session.yaml` | `consola.camara` | true | cámara de Orion en la vista del operador; false apaga todo |
+| `session.yaml` | `consola.{miniatura_px, vista_px, vista_fps, calidad_jpeg}` | 480, 320, 2, 70 | lado mayor de las miniaturas y de la vista en vivo, cuadros por segundo y calidad JPEG |
+| `session.yaml` | `consola.vista_renovar_s` | 45 | sin renovación en ese tiempo, la vista en vivo se apaga sola |
+| `session.yaml` | `consola.vista_max_s` | 300 | tope de la vista en vivo desde que se enciende |
+| `session.yaml` | `consola.prueba_intervalo_s` | 10 | mínimo entre dos pruebas de detección: cada una es una llamada a Gemini |
+| `frases.yaml` | `anuncio_nombre` | 1 frase en `guion`, 3 en `banco` | momento opcional del modo nombres; cada frase lleva `{nombre}` |
+| nodo `game_manager` | `participantes_file` | vacío (= `config/participantes.local.yaml`) | archivo de precarga de la lista del modo nombres |
+| `config/participantes.local.yaml` | `participantes` | no está en el repo (ignorado por git) | precarga local con nombres reales; el formato está en `participantes.example.yaml` |
 
 Un `session.yaml` con el campo `condicion` no carga. Junto a estos tres archivos: `config/frases.yaml` (sección `guion`, con una frase fija por momento; sección `banco`, con varias frases por momento para el respaldo cuando el LLM falla; y sección `muletillas`, con frases cortas de espera), `config/filtros.yaml` (palabras prohibidas del filtro de tono), `config/prompts/*.yaml` (cada prompt con una versión que se registra en cada llamada) y el parámetro `semilla_frases` del nodo `game_manager`, que queda registrado en el evento `preflight`.
 
@@ -446,28 +486,29 @@ Cada evento es una línea JSON con campos comunes: `ts` (marca de tiempo ISO con
 | `pista_generada` | `k`, `fuente` (`ficha`, `regla` o `llm`), `texto`, `intentos_previos`, `filtrada`, `ms`, `degradado`. Las de `llm` llevan además `modelo` y `version_prompt` (la pista 2 también `respuesta_cruda` y `error`); las de `regla`, `atributo` y `descartados`. | Pistas generadas filtradas y latencia de la pista 2 (PI1) |
 | `pista_dicha` | `k`, `texto` | Pistas usadas; inicio del tiempo hasta adivinar |
 | `pista_vetada` | `k`, `texto_original` | Pistas generadas vetadas |
-| `turno` | `seat`, `turn_id`, `sin_registro` | Orden de la lista de rotación |
+| `turno` | `seat`, `turn_id`, `sin_registro`, `turnos` (`puestos` o `nombres`) y, en modo nombres, `vuelta`. En modo nombres, `seat` es el id del participante | Orden de la lista de rotación |
 | `intento` | `seat`, `texto`, `t_unmute`, `t_mute`, `stt_ms` | Intentos hasta adivinar |
 | `veredicto` | `resultado`, `metodo` (`exacto`, `similitud`, `llm`, `operador`, `comando`, `timeout`), `ms_juez`, via (local o llm), turn\_id, objeto | Intentos; fallos del juez |
 | `transcripcion_corregida` | `antes`, `despues` | Errores de STT |
 | `revelar` | `acierto`, `motivo` (`acierto`, `9_fallos`, `rendicion`, `tiempo`), `intentos`, `pistas`, `ms_desde_pista1` | PI3: intentos, pistas y tiempo |
 | `latencia` | turn\_id, plan\_id, ms\_mute\_a\_respuesta, `ms_mute_a_voz`. La emite el game\_manager con un solo reloj, el del contenedor: desde que llega el mic\_event mute hasta que el renderer reporta que el robot empezó a hablar | RNF1 |
-| `control` | `cmd`, `quien`. También lo emite el sistema (`quien: sistema`, con `motivo: sin_voz`) en la pausa automática por planes sin voz | Intervenciones del tallerista |
+| `control` | `cmd`, `quien`. También lo emite el sistema (`quien: sistema`, con `motivo: sin_voz`) en la pausa automática por planes sin voz. Los comandos de cámara (mirar\_zona y probar\_deteccion) lo llevan con zona, ok y motivo | Intervenciones del tallerista |
 | ronda\_saltada | objeto (campos exactos en docs/lp/fase-4.md) | Excluir la ronda del análisis |
 | alerta | `mensaje` (campos exactos en docs/lp/fase-4.md). Casos nuevos: el robot no está hablando y volvió a hablar, sesión en pausa por planes sin voz, y faltan o volvieron las interfaces de `/nao` | Incidentes de la sesión: objeto no visto, calibración faltante |
-| juez\_llm | modelo, version\_prompt, respuesta\_cruda, ms, ambiguo, veredicto\_determinista, acuerdo | Reproducibilidad; acuerdo entre el LLM y el juez determinista |
+| juez\_llm | modelo (el que respondió, que puede ser el de modelos.respaldo), version\_prompt, respuesta\_cruda, ms, ambiguo, veredicto\_determinista, acuerdo | Reproducibilidad; acuerdo entre el LLM y el juez determinista |
 | reaccion | texto, fuente (llm, banco, guion o regla), filtrada; las de regla llevan además atributo y sin\_registro (texto: null si el puesto es sin registro) | Variedad y calidad de las reacciones del robot |
 | fin\_sesion | (solo los campos comunes) | Duración de la sesión; cierre limpio del registro |
 | preflight | provider, resultado (ok, fallo u omitido), semilla\_frases, juez\_llm {ok, detalle}, vision {ok, detalle}, pista2 {ok, detalle}; las comprobaciones son llamadas reales | Estado de la conexión al iniciar; contexto para interpretar rondas degradadas |
 | temperatura | max\_c, articulacion, fuente, umbral\_c, error. Uno por ronda: temperatura máxima de las articulaciones de las piernas | Estado del robot durante la sesión; alerta al operador sobre el umbral |
 | muletilla | turn\_id, ms, texto, indice, semilla. Se dice una sola vez por turno, a los 2 s desde el mute sin juicio | Latencia de mute a respuesta (RNF1): cuándo hizo falta cubrir la espera |
+| participantes | Modo nombres. accion (inicio, agregar, editar o quitar) e id; en inicio, turnos, ids y sin\_registro (ids); en editar, campos (qué cambió, sin los valores de texto), sin\_registro y ausente. Nunca lleva nombres ni pronunciaciones | Quién participó y cambios de la lista durante la sesión, solo por id |
 
 En los turnos de puestos marcados como sin registro, el evento `intento` se guarda sin `texto` y sin audio. Se conserva solo el resultado, para no romper la secuencia de la ronda.
 
 Todo evento producido en modo degradado lleva `degradado: true`, y los veredictos que el operador debe revisar llevan `revision: true`. Además:
 
 - `veredicto` admite el método `determinista` (respaldo cuando el LLM no responde) y el resultado `ambiguo`.
-- `reaccion` lleva `momento` y, si la frase sale del banco, `semilla`, `indice` y `motivo_filtro`.
+- `reaccion` lleva `momento` (el anuncio del modo nombres usa el momento anuncio\_nombre) y, si la frase sale del banco, `semilla`, `indice` y `motivo_filtro`.
 - `juez_llm` lleva `error` y `corrige_turno` (cuando se vuelve a juzgar una transcripción corregida por el operador).
 - `eleccion` lleva `metodo`: `vision`, `calibracion`, `reserva` o `practica`.
 - `barrido_zona` lleva `error`.
@@ -495,6 +536,10 @@ Todo evento producido en modo degradado lleva `degradado: true`, y los veredicto
 | NAOqi se reinicia solo | Muere naoqi\_miscellaneous (no existe ALAutonomousLife), vuelve la vida autónoma y la cabeza se va hacia arriba | Relanzar make bringup; la consola avisa por /veoveo/robot cuando faltan interfaces de /nao |
 | El robot no habla (el nodo de voz pierde la conexión a NAOqi) | Los planes terminan sin voz y la ronda avanza en silencio | plan\_done informa say\_fallidos; alerta al operador y pausa automática tras N planes sin voz (robot.pausa\_tras\_planes\_sin\_voz) |
 | Gemini Flash saturado en AI Studio (503 y 504) | No se pudo medir la visión ni la pista 1 con Flash; con el plazo del juez, la visión con Flash-Lite vencería siempre | Flash-Lite para la visión (1,5 a 2,6 s), plazo propio vision.timeout\_s y medir en Vertex; si no basta, un proveedor alternativo detrás de las mismas interfaces |
+| Cuota del nivel gratuito de AI Studio (dic. 2026) | Flash: 5 solicitudes por minuto y 20 por día. Flash-Lite 3.5 y 3.1: 15 por minuto y 500 por día cada uno, con cuota aparte. La cuota es por proyecto, no por key, y el límite diario se reinicia a las 3:00 a. m. de Bogotá. Al agotarse, la API responde 429 | modelos.respaldo pasa al siguiente modelo dentro del mismo plazo; si todos fallan, respaldo determinista con degradado: true. El nivel gratuito es solo para desarrollo |
+| La vista en vivo se congela mientras una detección espera a Gemini | El vision\_node atiende la cámara en un solo hilo: la vista del operador se detiene unos segundos | Ninguna por ahora: queda como riesgo abierto |
+| La vista en vivo en plena ronda puede mostrar estudiantes | Riesgo de privacidad en la consola del operador | Las imágenes van solo a la vista del operador y no se guardan (RNF4). Si se permite se decide en el protocolo de ética; consola.camara: false la apaga |
+| Los nombres del modo nombres quedan fuera del registro, pero no de todos los logs | El nodo de voz de SinfonIA imprime en su terminal cada frase con el nombre (no es nuestro código), y fake\_renderer guarda las frases en \~/.ros/log | No usar fake\_renderer con nombres reales |
 
 ### Decisiones abiertas
 
