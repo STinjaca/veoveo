@@ -27,7 +27,7 @@ Juego "Veo veo" para un salón de clase con el robot NAO V6 (Orion), en el grupo
   - Repos de Peña y Murillo, clonados en `~/dev/proyectos/robotica-social/refs/`. Son solo referencia de lectura y tienen `COLCON_IGNORE`:
     - Peña (2026): `refs/ArquitecturaEmocionalNAO`, https://github.com/juanppjaime/ArquitecturaEmocionalNAO
     - Murillo (2026): `refs/PersonalAgentNAO`, https://github.com/nicolas23589/PersonalAgentNAO. Es un fork del de Peña, con trabajo significativamente distinto.
-  - Bringup: `make bringup` (`naoqi_full_bringup.launch.py` dentro del proyecto `veoveo`, con `NAO_IP` de `.env`; `DIAG=on` enciende `/diagnostics`). Se compila una vez con `make sinfonia-build` y se verifica con `make bringup-check`. Guía en `docs/bringup.md`.
+  - Bringup: `make bringup` (`veoveo/launch/bringup.launch.py`: `naoqi_full_bringup.launch.py` sin cambios más el guardián que relanza `naoqi_driver` si queda mudo tras un corte, dentro del proyecto `veoveo`, con `NAO_IP` de `.env`; `DIAG=on` enciende `/diagnostics`; `GUARDIAN=off` lo quita). Se compila una vez con `make sinfonia-build` y se verifica con `make bringup-check`. Guía en `docs/bringup.md`.
   - No tocar: `double3_ros2_bringup2/` es del robot Double 3, otro proyecto. Tampoco `build/`, `install/` ni `log/`.
 
 ## Arquitectura
@@ -61,7 +61,7 @@ Los tópicos llevan JSON dentro de `std_msgs/String`, igual que en Peña. La ún
 | `/veoveo/camara_vista` | tópico | vision → consola del operador | `{activa, jpeg_b64, ancho, alto, restante_s, motivo, ts}`: cámara en vivo a `consola.vista_fps`; se apaga sola (`motivo`: `sin_renovar`, `maximo`, `apagada`) |
 | `/veoveo/camara_resp` | tópico | gm → consola del operador | `{cmd, zona, ok, motivo, ts, ms?, detectados?}`: resultado o rechazo de `mirar_zona` y `probar_deteccion` |
 | `/veoveo/registro` | tópico, QoS transient local | logger → gm | `{ok, error, perdidos}` al arrancar y cuando cambia; el gm lo pone en `/veoveo/state` (`registro`) y alerta al operador |
-| `/veoveo/robot` | tópico, QoS transient local | renderer → gm | `{ok, faltan[], detalle}` cuando cambia la salud de las interfaces de `/nao` o NAOqi deja de responder a la sonda `/nao/get_volume` (`faltan` incluye `NAOqi`; `renderer.yaml` › `salud`); el gm lo pone en `/veoveo/state` (`robot`), alerta al operador y, si falta algo de `robot.pausar_si_falta`, pausa la sesión y la reanuda sola cuando el robot vuelve |
+| `/veoveo/robot` | tópico, QoS transient local | renderer → gm | `{ok, faltan[], detalle}` cuando cambia la salud de las interfaces de `/nao`, NAOqi deja de responder a la sonda `/nao/get_volume` (`faltan` incluye `NAOqi`) o `/nao/joint_states` deja de llegar (el driver quedó mudo; `faltan` incluye `/nao/joint_states`) (`renderer.yaml` › `salud`); el gm lo pone en `/veoveo/state` (`robot`), alerta al operador y, si falta algo de `robot.pausar_si_falta`, pausa la sesión y la reanuda sola cuando el robot vuelve |
 
 ### Estados de la ronda (game_manager)
 
@@ -115,11 +115,11 @@ Todo vive en `ros2_naoqi_ws/src/veoveo/`. colcon encuentra los dos paquetes ROS 
 ```
 ros2_naoqi_ws/src/veoveo/  # raíz del repo git, aquí va este CLAUDE.md
 veoveo/                    # ament_python
-  veoveo/core/             # fsm.py, judge.py, determinista.py, judge_llm.py, guion.py, clue_llm.py, catalog.py, plans.py, renderer.py, reacciones.py, frases.py, prompts.py, latencia.py, event_log.py, providers.py, genai_provider.py, participantes.py, temperatura.py, salud_robot.py, calibracion.py, camara.py, disyuntor.py, text.py, vision.py (sin ROS)
-  veoveo/nodes/            # game_manager.py, vision_node.py, behavior_renderer.py, event_logger.py, fake_renderer.py, calibrar.py, fake_joint_states.py
+  veoveo/core/             # fsm.py, judge.py, determinista.py, judge_llm.py, guion.py, clue_llm.py, catalog.py, plans.py, renderer.py, reacciones.py, frases.py, prompts.py, latencia.py, event_log.py, providers.py, genai_provider.py, participantes.py, temperatura.py, salud_robot.py, guardian_driver.py, calibracion.py, camara.py, disyuntor.py, text.py, vision.py (sin ROS)
+  veoveo/nodes/            # game_manager.py, vision_node.py, behavior_renderer.py, event_logger.py, fake_renderer.py, calibrar.py, fake_joint_states.py, guardian_driver.py
   config/                  # catalog.yaml, calibration.yaml, session.yaml, renderer.yaml, frases.yaml, filtros.yaml, mock_vision.yaml, prompts/ (deteccion, pista1, pista2, juez)
   requirements-genai.txt   # google-genai con versión fija
-  launch/                  # juego_sin_robot.launch.py
+  launch/                  # juego_sin_robot.launch.py, bringup.launch.py (make bringup)
   test/
 veoveo_interfaces/         # ament_cmake, srv/Detect.srv
 host/
@@ -144,7 +144,7 @@ docs/lp/                   # literate programming: 00-intro.md, fase-<n>.md, bui
 - Gemini real: `make genai-deps` instala el SDK en el volumen `veoveo_pydeps`; `make probar-gemini` hace una llamada por interfaz y reporta latencia, calidad y cuántos intentos dieron 429, 503, 504 o vencieron (`ARGS="--repeticiones 8 --pausa 4 --timeout 15"`); `make test-gemini` corre las pruebas reales. Solo el juez con casos y su resultado esperado: `ARGS="--juez-casos scripts/datos/juez_negaciones.yaml"` (deja la respuesta cruda de cada intento en `logs/gemini/`). Credenciales en `docs/gcp.md`.
 - Todo junto: `ros2 launch veoveo juego_sin_robot.launch.py` (args `speed`, `seed`, `autostart`). La sesión se inicia con `{cmd: start}` en `/veoveo/control`; `autostart:=true` es solo para pruebas. Los avisos de unmute van a `/veoveo/mic_event` y la confirmación del retiro es `{cmd: retirado}` en `/veoveo/control`.
 - Modo: `modo: llm` en `session.yaml` es el del estudio (con `provider: mock` corre sin red). `modo: guion` hace que el guion inteligente genere todas las frases, sin LLM; es solo para desarrollo y no forma parte del estudio.
-- Resiliencia: `make cierre-reconexion` (`scripts/cierre_reconexion.py`) prueba que el juego se pausa y se reanuda solo cuando NAOqi deja de responder y vuelve, y que con el LLM sin red el disyuntor se abre y el juez decide sin esperar el plazo.
+- Resiliencia: `make cierre-reconexion` (`scripts/cierre_reconexion.py`) prueba que el juego se pausa y se reanuda solo cuando NAOqi deja de responder y vuelve, que con el LLM sin red el disyuntor se abre y el juez decide sin esperar el plazo, y que el guardián relanza un driver mudo solo cuando NAOqi responde. Con el bringup de Orion arriba, las pruebas de cierre van en otro dominio (`VEOVEO_ROS_DOMAIN_ID=18 make …`): en el mismo, el juego de prueba le manda planes al renderer real.
 - Prueba de cierre de la fase 4, reproducible: `make cierre-fase4` (`scripts/cierre_fase4.py`), con una sesión en cada modo.
 - Registro: `event_logger` escribe `logs/<sesion>.jsonl` (en el contenedor, `logs/` del repo). Prueba de cierre de la fase 7a: `make cierre-fase7a`.
 - Micrófono: `make mic-deps` crea el entorno del `mic_client`, `make mic-cert` el certificado local y `make mic` lo conecta a rosbridge e imprime la dirección de la app para el celular (guía en `docs/mic_web.md`). Respaldo con micrófono físico: `MIC_ARGS="--modo ceros"` o `"--modo manual"` (el operador marca inicio y fin en la consola). `make medir-stt` mide Whisper con frases sintetizadas, `make cierre-fase5` prueba la app en Chrome contra el juego y `make cierre-fase5-ceros` el respaldo.
