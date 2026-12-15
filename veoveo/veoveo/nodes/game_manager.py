@@ -108,6 +108,8 @@ class GameManager(Node):
         calibration = self._load_calibration(cfg_dir, catalog, session)
         for m in self._alertas_config:
             self.get_logger().warning(m)
+        # Cada sesión (también las de `nueva_sesion`) registra las alertas de configuración.
+        self._alertas_config_sesion = list(self._alertas_config)
         providers = make_providers(session, cfg_dir)
         juez = session.get('juez') or {}
         umbral = float(juez.get('similitud_umbral', 0.8))
@@ -133,7 +135,8 @@ class GameManager(Node):
                               clock=time.monotonic, rng=rng, zonas_objetos=zonas_objetos,
                               reacciones=reacciones, muletillas=muletillas,
                               rng_participantes=rng_participantes)
-        self.fsm.precarga = self._load_precarga(cfg_dir)
+        self._precarga = self._load_precarga(cfg_dir)
+        self.fsm.precarga = list(self._precarga)
         self._aplicar_falla_mock(self.get_parameter('mock_llm_falla').value)
         self._aplicar_falla_mock(self.get_parameter('mock_clue_falla').value, 'clue_llm')
         self.add_on_set_parameters_callback(self._on_set_parameters)
@@ -625,7 +628,22 @@ class GameManager(Node):
         if d and d.get('cmd'):
             if d['cmd'] == 'start' and self.fsm.estado == 'inicio':
                 self._run(self._preflight())
+            fin = self.fsm.estado == 'fin_sesion'
             self._run(self.fsm.control(str(d['cmd']), d.get('args') or {}))
+            if d['cmd'] == 'nueva_sesion' and fin and self.fsm.estado == 'inicio':
+                self._nueva_sesion()
+
+    # [lp:gm-nueva-sesion]
+    def _nueva_sesion(self):
+        """Lo que el nodo guarda por sesión vuelve a cero junto con la máquina de estados
+        (`SessionFSM._cmd_nueva_sesion`); el próximo `start` hace el preflight."""
+        self.latencia = MedidorLatencia(time.monotonic)
+        self._barrido = None
+        self._alertas_config = list(self._alertas_config_sesion)
+        self.fsm.precarga = list(self._precarga)    # el start en modo nombres la consume
+        self.get_logger().info(f'nueva sesión: {self.fsm.cfg.sesion}')
+        self._publicar_estado()
+    # [/lp]
 
     @con_lock
     def _on_tick(self):

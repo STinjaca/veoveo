@@ -111,6 +111,20 @@ Saltar ronda va a Retiro sin revelar y deja la ronda registrada:
 
 <<<veoveo/veoveo/core/fsm.py#skip>>>
 
+### Otra sesión sin reiniciar el game_manager
+
+Fin de sesión no tiene salida por `start`: un `start` en ese estado no hace nada y le dice al operador que use Nueva sesión. El comando `nueva_sesion`, que solo se acepta en Fin de sesión, vuelve a Inicio. El id de la sesión pasa a `<sesion>-2`, `<sesion>-3`, y así sucesivamente, y como el `event_logger` escribe un archivo por id, cada sesión queda en su propio JSONL. El evento `control` del comando queda en la sesión que termina. El robot sigue sentado hasta el próximo `start`, que lo pone de pie y, en el nodo, hace otra vez el preflight:
+
+<<<veoveo/veoveo/core/fsm.py#nueva-sesion>>>
+
+Todo lo que vive una sesión se inicializa en un solo método, que usan el constructor y `nueva_sesion`. Lo que no está ahí se conserva: el catálogo, el juez, las reacciones y los generadores al azar, y también los contadores de planes, turnos y pistas 2. Que estos sigan creciendo garantiza que un `plan_done`, un `asr` o una pista 2 de la sesión anterior que llegue tarde no coincida con nada de la nueva:
+
+<<<veoveo/veoveo/core/fsm.py#reiniciar-sesion>>>
+
+El nodo pone en cero lo suyo: la latencia pendiente y el barrido. También vuelve a emitir las alertas de configuración en el primer `start` y repone la precarga de participantes, que el `start` en modo nombres consume:
+
+<<<veoveo/veoveo/nodes/game_manager.py#gm-nueva-sesion>>>
+
 ### Turnos por puesto o por nombre
 
 El operador elige el modo en `start`. Por puestos (el de siempre, y el que se usa si `start` no trae `args`), el robot llama "Puesto 3" y la rotación recorre 1..`n_puestos` sin cortar entre rondas. Por nombres, `start` trae la lista; la máquina de estados la valida completa antes de cambiar nada, y si no sirve no inicia y alerta con el motivo (posiciones e ids, nunca nombres):

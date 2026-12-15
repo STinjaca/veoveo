@@ -697,6 +697,83 @@ def test_terminar_sesion(catalogo_real):
     assert m.estado == F.FIN_SESION and of(eff, CerrarTurno)
 
 
+# --- Nueva sesión sin reiniciar el game_manager --------------------------------
+
+def test_start_despues_de_terminar_alerta_y_no_inicia(catalogo_real):
+    m, _ = make(catalogo_real)
+    hasta_escucha(m)
+    m.control('end')
+    eff = m.control('start')
+    assert m.estado == F.FIN_SESION and of(eff, Barrer) == []
+    assert 'Nueva sesión' in of(eff, Alerta)[0].mensaje
+
+
+def test_nueva_sesion_solo_desde_fin_de_sesion(catalogo_real):
+    m, _ = make(catalogo_real)
+    eff = m.control('nueva_sesion')
+    assert m.estado == F.INICIO and m.cfg.sesion == 'T' and of(eff, Alerta)
+    hasta_escucha(m)
+    eff = m.control('nueva_sesion')
+    assert m.estado == F.ESPERA_INTENTO and m.cfg.sesion == 'T' and of(eff, Alerta)
+
+
+def test_nueva_sesion_vuelve_a_inicio_con_otro_id_y_se_juega_entera(catalogo_real):
+    m, clock = make(catalogo_real)
+    eff = hasta_escucha(m)
+    m.usados.add('taza')
+    m.control('pause')
+    eff = m.control('end')
+    assert m.estado == F.FIN_SESION and m.pausado
+
+    eff = m.control('nueva_sesion', {'quien': 'operador'})
+    ctl, = events(eff, 'control')               # el comando queda en la sesión que termina
+    assert ctl['cmd'] == 'nueva_sesion' and ctl['sesion'] == 'T'
+    assert ctl['estado'] == F.FIN_SESION
+    assert of(eff, Plan) == []                  # el robot sigue sentado hasta el start
+    assert m.estado == F.INICIO and m.cfg.sesion == 'T-2' and m.numero_sesion == 2
+    assert m.ronda is None and m.usados == set() and not m.pausado
+    assert m.turn_id is None and m.voz.ok
+    snap = m.snapshot()
+    assert snap['sesion'] == 'T-2' and snap['estado'] == F.INICIO and snap['ronda'] is None
+
+    # La sesión nueva se juega igual que la primera: de pie, ronda 1, eventos con su id.
+    eff = m.control('start')
+    assert [p.datos.get('nombre') for p in of(eff, Plan) if p.tipo == 'postura'] == ['Stand']
+    assert of(eff, Barrer) and m.estado == F.BARRIDO and m.ronda.numero == 1
+    assert all(e['sesion'] == 'T-2' for e in events(eff))
+    m.control('end')
+    m.control('nueva_sesion')
+    assert m.cfg.sesion == 'T-3' and m.estado == F.INICIO
+
+
+def test_nueva_sesion_ignora_lo_que_llega_tarde_de_la_anterior(catalogo_real):
+    m, _ = make(catalogo_real)
+    hasta_escucha(m)
+    viejo_turno = m.turn_id
+    plan_viejo = m._ultimo_plan.plan_id
+    m.control('end')
+    m.control('nueva_sesion')
+    m.control('start')
+    assert m.estado == F.BARRIDO
+    m.asr(viejo_turno, 'una taza')
+    m.plan_done(plan_viejo)
+    assert m.estado == F.BARRIDO and m.ronda.intentos == 0
+
+
+def test_nueva_sesion_olvida_la_lista_y_puede_cambiar_de_modo(catalogo_real):
+    m, _ = make(catalogo_real)
+    m.control('start', {'turnos': 'nombres',
+                        'participantes': [{'nombre': 'Zoraida'}, {'nombre': 'Eufrasio'}]})
+    assert m.turnos == 'nombres'
+    m.control('end')
+    m.control('nueva_sesion')
+    assert m.turnos == 'puestos' and m.snapshot()['participantes'] == []
+    m.precarga = [{'nombre': 'Zoraida'}]         # el nodo vuelve a poner la lista local
+    assert m.snapshot()['precarga'] == [{'nombre': 'Zoraida'}]
+    m.control('start')
+    assert m.turnos == 'puestos' and m.estado == F.BARRIDO
+
+
 def test_start_desde_la_consola_inicia_una_sola_vez(catalogo_real):
     m, _ = make(catalogo_real)
     eff = m.control('start', {'quien': 'tallerista'})

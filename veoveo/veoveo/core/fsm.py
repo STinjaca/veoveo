@@ -21,6 +21,7 @@ vencimientos se revisan en `tick()`, que el nodo llama a 10 Hz.
 """
 
 import copy
+import dataclasses
 import random
 import re
 import time
@@ -267,27 +268,42 @@ class SessionFSM:
         self.filtro_pistas = FiltroPistas(catalog)
         self.muletillas = muletillas or Muletillas(['Déjame pensar un momento.'])
         self.guion = GuionInteligente(catalog)
+        # Contadores que no vuelven a cero con una sesión nueva: un plan_done, un turno o
+        # una pista 2 de la sesión anterior que llegue tarde nunca coincide con uno nuevo.
         self._pista2_token = 0
+        self._plan_seq = 0
+        self._turn_seq = 0
+        # Varias sesiones en el mismo proceso (`nueva_sesion`): la primera usa el id de
+        # session.yaml y las siguientes `<id>-2`, `<id>-3`... (un JSONL por sesión).
+        self._sesion_base = config.sesion
+        self.numero_sesion = 1
+        self._rng_participantes = rng_participantes or random.Random()
+        self.precarga: list = []            # lista local para la consola (solo en Inicio)
+        self._reiniciar_sesion()
+
+    # [lp:reiniciar-sesion]
+    def _reiniciar_sesion(self) -> None:
+        """Todo lo que vive una sesión, en su valor de Inicio. Lo usan el constructor y
+        `nueva_sesion`; lo que no está aquí (catálogo, juez, reacciones, generadores y
+        contadores) se conserva entre sesiones."""
         self._esperando_pista2: Optional[int] = None   # token de la pista 2 pendiente
         self._juicio_pendiente: Optional[tuple] = None  # (turn_id, texto, sin_registro)
         self._reaccion_pista2: Optional[str] = None
 
         self.estado = INICIO
         self.ronda: Optional[Ronda] = None
+        self._rondas: list = []
         self.usados: set = set()
-        self.sin_registro = set(config.sin_registro)
+        self.sin_registro = set(self.cfg.sin_registro)
         self._seat_idx = 0                  # índice en la lista de rotación
         self.seat: Optional[int] = None     # puesto (o id del participante) del turno actual
         # Modo de turnos, elegido en `start`. En modo nombres, la lista y su rotación (con
         # su propio generador: el orden no cambia la elección de objetos).
         self.turnos = TURNOS_PUESTOS
-        self.participantes = Participantes(rng_participantes or random.Random())
-        self.precarga: list = []            # lista local para la consola (solo en Inicio)
+        self.participantes = Participantes(self._rng_participantes)
 
-        self._plan_seq = 0
         self._plan_esperado: Optional[str] = None   # el único plan_done que avanza el estado
         self._ultimo_plan: Optional[Plan] = None    # para `repeat`
-        self._turn_seq = 0
         self.turn_id: Optional[str] = None
         self._escuchando = False            # el turno está abierto en el mic
         self._unmute = False
@@ -299,7 +315,8 @@ class SessionFSM:
         self._buffer: list = []             # efectos retenidos durante la pausa
 
         self._ultimo_juicio: Optional[dict] = None  # para corregir veredicto o transcripción
-        self.voz = VozRobot(config.pausa_tras_planes_sin_voz)
+        self.voz = VozRobot(self.cfg.pausa_tras_planes_sin_voz)
+    # [/lp]
 
     # ------------------------------------------------------------------ util
 
@@ -424,6 +441,7 @@ class SessionFSM:
         r = self.ronda
         restante = self._tiempo_restante()
         return {
+            'sesion': self.cfg.sesion,
             'estado': self.estado,
             'pausado': self.pausado,
             'ronda': r.numero if r else None,
@@ -498,6 +516,8 @@ class SessionFSM:
         """Inicia la sesión. `turnos`: puestos (por defecto) o nombres, con la lista
         [{nombre, pronunciacion?, sin_registro?}]. Si la lista no sirve, no inicia y
         alerta al operador con el motivo (sin nombres)."""
+        if self.estado == FIN_SESION:
+            return [Alerta('La sesión ya terminó: usa Nueva sesión para preparar otra.')]
         if self.estado != INICIO:
             return []
         try:
@@ -1111,6 +1131,21 @@ class SessionFSM:
         self._plan_esperado = None
         self.estado = FIN_SESION
         return efectos + [self._evento('fin_sesion'), self._plan_sentarse()]
+
+    # [lp:nueva-sesion]
+    def _cmd_nueva_sesion(self, args) -> list:
+        """Desde Fin de sesión vuelve a Inicio, sin reiniciar el game_manager: otra
+        sesión con id `<sesion>-<n>`, que el event_logger escribe en su propio archivo.
+        El robot sigue sentado hasta el próximo `start`, que lo pone de pie. El evento
+        `control` de este comando queda en la sesión que termina."""
+        if self.estado != FIN_SESION:
+            return [Alerta('Nueva sesión: solo después de terminar la sesión actual.')]
+        self.numero_sesion += 1
+        self.cfg = dataclasses.replace(self.cfg,
+                                       sesion=f'{self._sesion_base}-{self.numero_sesion}')
+        self._reiniciar_sesion()
+        return []
+    # [/lp]
 
     # [lp:postura-temperatura]
     def _plan_sentarse(self) -> 'Plan':
