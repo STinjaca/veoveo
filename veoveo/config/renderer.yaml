@@ -95,7 +95,7 @@ animaciones:
 # /nao que usa y que alguien escuche los tópicos que publica (set_leds lo atiende
 # naoqi_miscellaneous; joint_trajectory, naoqi_driver). Si falta algo `confirmar`
 # veces seguidas, publica /veoveo/robot {ok: false, faltan, detalle} y el operador
-# ve el aviso; el remedio es relanzar make bringup. Es una consulta local al grafo
+# ve el aviso. Es una consulta local al grafo
 # de ROS y no toca la ruta mute → voz. 0 = sin chequeo.
 # Que estén en el grafo no dice que NAOqi responda: tras un corte de red el nodo de
 # voz sigue vivo con la sesión muerta ("Socket is not connected"). Por eso, con
@@ -105,10 +105,33 @@ animaciones:
 # cuando la llamada a NAOqi falla), marca NAOqi en faltan. Si get_volume no está,
 # la sonda no opina. Los say fallidos de plan_done siguen pausando la sesión
 # (session.yaml › robot.pausa_tras_planes_sin_voz).
+# Que NAOqi responda tampoco dice que la cabeza obedezca: medido en Orion, tras un
+# corte de red la voz vuelve sola pero naoqi_driver queda vivo y mudo (no vuelve a
+# registrar sus convertidores). Si /nao/joint_states lleva más de joint_states_max_s
+# sin llegar, marca /nao/joint_states en faltan (0 = sin chequeo); el guardián de
+# abajo relanza el driver. Con periodo 2, plazo 2 y confirmar 2, un corte se
+# detecta en unos 4 a 6 s.
 salud:
-  periodo_s: 5
+  periodo_s: 2
   confirmar: 2
   servicios: [say, go_to_posture, point_at]
   suscriptores: [set_leds, joint_trajectory]
   sonda_naoqi: true
+  sonda_timeout_s: 2
+  joint_states_max_s: 5
+
+# Guardián del driver (nodo guardian_driver, dentro de make bringup; no lo lee el
+# renderer). Si joint_states lleva sin_datos_s sin llegar y NAOqi responde a
+# get_volume, para el proceso de naoqi_driver (SIGINT; SIGKILL a los parar_s) y lo
+# vuelve a lanzar con los mismos argumentos. Medido en Orion: el driver nuevo publica
+# a los ~35 s, así que tras arrancar o relanzar espera gracia_s antes de juzgarlo.
+# Sin NAOqi no relanza: un driver nuevo tampoco conectaría. patron: cómo se reconoce
+# el proceso del driver en su línea de comando.
+guardian:
+  activo: true
+  periodo_s: 2
+  sin_datos_s: 8
+  gracia_s: 60
+  parar_s: 5
   sonda_timeout_s: 3
+  patron: lib/naoqi_driver/naoqi_driver_node

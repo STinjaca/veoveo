@@ -13,6 +13,11 @@
   el volumen a NAOqi (`get_volume`, una lectura sin efectos, en el mismo nodo y la
   misma sesión que `say`) y marca `NAOqi` en `faltan` si no responde a tiempo.
   `alerta_robot` arma el texto que el `game_manager` le muestra al operador.
+- Que NAOqi responda tampoco dice que la cabeza obedezca: tras un corte, `naoqi_driver`
+  sigue vivo pero no vuelve a registrar sus convertidores, así que deja de publicar
+  `/nao/joint_states` y no atiende `/nao/joint_trajectory`. Si `joint_states` lleva
+  más de `salud.joint_states_max_s` sin llegar, `evaluar_interfaces` lo marca en
+  `faltan`; el guardián del bringup (`guardian_driver.py`) relanza el driver.
 """
 
 from dataclasses import dataclass, field
@@ -72,6 +77,7 @@ SERVICIOS_CONOCIDOS = ('say', 'go_to_posture', 'play_animation', 'toggle_breathi
                        'point_at', 'set_open_close_hand')
 TOPICOS_CONOCIDOS = ('set_leds', 'joint_trajectory')
 NAOQI = 'NAOqi'                   # en `faltan` cuando la sonda falla
+JOINT_STATES = 'joint_states'     # en `faltan` (con el ns) cuando el driver no publica
 
 
 @dataclass
@@ -83,6 +89,7 @@ class ConfigSalud:
     suscriptores: list = field(default_factory=lambda: list(TOPICOS_CONOCIDOS))
     sonda_naoqi: bool = True         # preguntarle a NAOqi por `get_volume` en cada revisión
     sonda_timeout_s: float = 3.0     # sin respuesta en este plazo: NAOqi no responde
+    joint_states_max_s: float = 5.0  # joint_states más viejo que esto: el driver no publica (0 = sin chequeo)
 
     @classmethod
     def desde_dict(cls, d: Optional[dict]) -> 'ConfigSalud':
@@ -93,7 +100,9 @@ class ConfigSalud:
                   servicios=list(d.get('servicios', base.servicios) or []),
                   suscriptores=list(d.get('suscriptores', base.suscriptores) or []),
                   sonda_naoqi=bool(d.get('sonda_naoqi', base.sonda_naoqi)),
-                  sonda_timeout_s=float(d.get('sonda_timeout_s', base.sonda_timeout_s)))
+                  sonda_timeout_s=float(d.get('sonda_timeout_s', base.sonda_timeout_s)),
+                  joint_states_max_s=float(d.get('joint_states_max_s',
+                                                 base.joint_states_max_s)))
         cfg.validar()
         return cfg
 
@@ -104,6 +113,8 @@ class ConfigSalud:
             raise ValueError('salud.confirmar debe ser >= 1')
         if self.sonda_timeout_s <= 0:
             raise ValueError('salud.sonda_timeout_s debe ser > 0')
+        if self.joint_states_max_s < 0:
+            raise ValueError('salud.joint_states_max_s debe ser >= 0')
         malos = [s for s in self.servicios if s not in SERVICIOS_CONOCIDOS]
         if malos:
             raise ValueError(f'salud.servicios: {malos} no son de {SERVICIOS_CONOCIDOS}')
@@ -114,10 +125,13 @@ class ConfigSalud:
 
 # [lp:salud-robot]
 def evaluar_interfaces(servicios: dict, suscriptores: dict, ns: str = '/nao',
-                       naoqi: Optional[str] = None) -> dict:
+                       naoqi: Optional[str] = None,
+                       joint_states_hace_s: Optional[float] = None) -> dict:
     """{ok, faltan, detalle} a partir de lo que vio el nodo: `servicios` es
-    {nombre: disponible}, `suscriptores` es {tópico: cuántos suscriptores} y `naoqi`
-    el error de la sonda (None si respondió o no hay sonda)."""
+    {nombre: disponible}, `suscriptores` es {tópico: cuántos suscriptores}, `naoqi`
+    el error de la sonda (None si respondió o no hay sonda) y `joint_states_hace_s`
+    cuánto lleva `joint_states` sin llegar, solo si pasó del límite (None si está bien
+    o no se revisa)."""
     ns = '/' + ns.strip('/') if ns.strip('/') else ''
     sin_servicio = [f'{ns}/{s}' for s, listo in servicios.items() if not listo]
     sin_suscriptor = [f'{ns}/{t}' for t, n in suscriptores.items() if not n]
@@ -130,6 +144,10 @@ def evaluar_interfaces(servicios: dict, suscriptores: dict, ns: str = '/nao',
     if naoqi:
         faltan.append(NAOQI)
         partes.append(f'NAOqi no responde ({naoqi})')
+    if joint_states_hace_s is not None:
+        faltan.append(f'{ns}/{JOINT_STATES}')
+        partes.append(f'el driver no publica {ns}/{JOINT_STATES} hace '
+                      f'{joint_states_hace_s:.0f} s: la cabeza no obedece')
     return {'ok': not faltan, 'faltan': faltan, 'detalle': '; '.join(partes)}
 
 
@@ -178,6 +196,8 @@ def alerta_robot(antes: Optional[dict], nuevo: Optional[dict],
     if antes and antes.get('ok') is False:
         if NAOQI in (antes.get('faltan') or []):
             return 'Robot: NAOqi responde otra vez y volvieron todas las interfaces de /nao.'
+        if any(f.endswith('/' + JOINT_STATES) for f in antes.get('faltan') or []):
+            return 'Robot: el driver volvió a publicar y la cabeza obedece otra vez.'
         return 'Robot: volvieron todas las interfaces de /nao.'
     return None
 # [/lp]
@@ -231,3 +251,12 @@ class SondaNaoqi:
         self.error = f'get_volume sin respuesta en {self.timeout_s:g} s'
         return True
 # [/lp]
+
+
+def joint_states_viejo(ultimo: Optional[float], ahora: float, max_s: float) -> Optional[float]:
+    """Segundos sin `joint_states` si pasan de `max_s`; None si está fresco o `max_s` es 0.
+    `ultimo` es la hora del último mensaje (o la del arranque, si aún no llega ninguno)."""
+    if not max_s or ultimo is None:
+        return None
+    hace = ahora - ultimo
+    return hace if hace > max_s else None

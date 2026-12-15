@@ -50,12 +50,14 @@ from naoqi_utilities_msgs.srv import (GetVolume, GoToPosture, PlayAnimation, Poi
 from rclpy.callback_groups import ReentrantCallbackGroup
 from rclpy.executors import MultiThreadedExecutor
 from rclpy.node import Node
-from rclpy.qos import DurabilityPolicy, QoSProfile, ReliabilityPolicy
+from rclpy.qos import DurabilityPolicy, QoSProfile, ReliabilityPolicy, qos_profile_sensor_data
+from sensor_msgs.msg import JointState
 from std_msgs.msg import String
 from trajectory_msgs.msg import JointTrajectory, JointTrajectoryPoint
 
 from veoveo.core.renderer import FINES_DE_HABLA, Renderer, Resultado, Robot, cargar_config
-from veoveo.core.salud_robot import MonitorSalud, SondaNaoqi, evaluar_interfaces
+from veoveo.core.salud_robot import (MonitorSalud, SondaNaoqi, evaluar_interfaces,
+                                     joint_states_viejo)
 
 QOS_ROBOT = QoSProfile(depth=1, reliability=ReliabilityPolicy.RELIABLE,
                        durability=DurabilityPolicy.TRANSIENT_LOCAL)
@@ -215,6 +217,11 @@ class BehaviorRenderer(Node):
         self.cli_volumen = self.create_client(GetVolume, f'{ns}/get_volume', callback_group=cg)
         self.sonda = SondaNaoqi(cfg.salud.sonda_timeout_s, time.monotonic)
         self._sonda_fut = None
+        # Frescura de joint_states: tras un corte, el driver sigue vivo y mudo.
+        self._ult_js = time.monotonic()
+        if cfg.salud.joint_states_max_s > 0:
+            self.create_subscription(JointState, f'{ns}/joint_states', self._on_joint_states,
+                                     qos_profile_sensor_data, callback_group=cg)
         if cfg.salud.periodo_s > 0:
             self.create_timer(cfg.salud.periodo_s, self._revisar_salud, callback_group=cg)
 
@@ -258,14 +265,18 @@ class BehaviorRenderer(Node):
         s = self.cfg_salud
         servicios, subs = self.robot.interfaces(s.servicios, s.suscriptores)
         naoqi = self._sondear_naoqi() if s.sonda_naoqi else None
-        nuevo = self.salud.revisar(evaluar_interfaces(servicios, subs, self.robot_ns, naoqi))
+        js = joint_states_viejo(self._ult_js, time.monotonic(), s.joint_states_max_s)
+        nuevo = self.salud.revisar(evaluar_interfaces(servicios, subs, self.robot_ns, naoqi, js))
         if nuevo is None:
             return
         if nuevo['ok']:
             self.get_logger().info('robot: todas las interfaces de /nao disponibles')
         else:
-            self.get_logger().warning(f'robot: {nuevo["detalle"]}. Relanza make bringup.')
+            self.get_logger().warning(f'robot: {nuevo["detalle"]}')
         self.pub_robot.publish(String(data=json.dumps(nuevo, ensure_ascii=False)))
+
+    def _on_joint_states(self, _msg):
+        self._ult_js = time.monotonic()
 
     def _on_plan(self, msg: String):
         self.renderer.recibir(msg.data)

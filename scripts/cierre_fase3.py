@@ -29,7 +29,9 @@ Escenarios, porque no se sabe si `say` bloquea o solo encola (checklist, punto 1
 
 Y uno de salud (`salud_naoqi`): el NAOqi falso deja de responder como tras un corte
 de red (sus servicios siguen en el grafo, pero `get_volume` devuelve 0 y luego se
-cuelga) y vuelve; `/veoveo/robot` debe marcar `NAOqi` en `faltan` y recuperarse.
+cuelga) y vuelve; `/veoveo/robot` debe marcar `NAOqi` en `faltan` y recuperarse. Después
+el driver queda mudo (NAOqi responde, pero `/nao/joint_states` deja de llegar, como medido
+en Orion) y vuelve: `/veoveo/robot` marca `/nao/joint_states` y se recupera.
 """
 
 import json
@@ -54,6 +56,7 @@ from rclpy.qos import DurabilityPolicy, QoSProfile, ReliabilityPolicy
 from rclpy.callback_groups import ReentrantCallbackGroup
 from rclpy.executors import MultiThreadedExecutor
 from rclpy.node import Node
+from sensor_msgs.msg import JointState
 from std_msgs.msg import String
 from trajectory_msgs.msg import JointTrajectory
 
@@ -115,6 +118,11 @@ class NaoqiFalso(Node):
         self.create_subscription(String, '/veoveo/plan_progress', self._progreso, 10,
                                  callback_group=cg)
         self.pub_plan = self.create_publisher(String, '/veoveo/plan', 10)
+        # El driver: publica joint_states mientras no quede mudo (tras un corte, naoqi_driver
+        # sigue vivo pero deja de publicar).
+        self.driver_mudo = False
+        self.pub_js = self.create_publisher(JointState, '/nao/joint_states', 10)
+        self.create_timer(0.1, self._joint_states, callback_group=cg)
 
     def ahora(self):
         return time.monotonic() - self.t0
@@ -134,6 +142,10 @@ class NaoqiFalso(Node):
             time.sleep(max(0.0, fin - self.ahora()))
         resp.success, resp.message = True, ''
         return resp
+
+    def _joint_states(self):
+        if not self.driver_mudo:
+            self.pub_js.publish(JointState(name=['HeadYaw', 'HeadPitch'], position=[0.0, 0.0]))
 
     def _volumen(self, req, resp):
         if self.naoqi == 'colgado':
@@ -349,13 +361,15 @@ def parar(proc):
 
 # [lp:cierre-salud-naoqi]
 def salud_naoqi(cfg_dir: Path) -> list:
-    """NAOqi responde → devuelve 0 → se cuelga → vuelve. Con la salud revisada cada
-    0,5 s (una copia de la configuración), /veoveo/robot debe seguir cada cambio."""
+    """NAOqi responde → devuelve 0 → se cuelga → vuelve → el driver queda mudo → vuelve.
+    Con la salud revisada cada 0,5 s (una copia de la configuración), /veoveo/robot debe
+    seguir cada cambio."""
     tmp = Path(tempfile.mkdtemp(prefix='cierre3-salud-'))
     shutil.copytree(cfg_dir, tmp, dirs_exist_ok=True)
     rpath = tmp / 'renderer.yaml'
     r = yaml.safe_load(rpath.read_text())
-    r['salud'].update(periodo_s=0.5, confirmar=2, sonda_naoqi=True, sonda_timeout_s=1.5)
+    r['salud'].update(periodo_s=0.5, confirmar=2, sonda_naoqi=True, sonda_timeout_s=1.5,
+                      joint_states_max_s=1.5)
     rpath.write_text(yaml.safe_dump(r, allow_unicode=True))
     nq = NaoqiFalso(say_bloquea=True)
     ex = MultiThreadedExecutor(num_threads=6)
@@ -363,25 +377,28 @@ def salud_naoqi(cfg_dir: Path) -> list:
     threading.Thread(target=ex.spin, daemon=True).start()
     proc = lanzar_renderer(tmp)
 
-    def esperar(ok, naoqi_falta, plazo=15.0):
+    def esperar(ok, falta, plazo=15.0):
         fin = time.monotonic() + plazo
         while time.monotonic() < fin:
             with nq.lock:
                 ultimo = nq.robot[-1][1] if nq.robot else None
-            if ultimo and ultimo['ok'] is ok and ('NAOqi' in ultimo['faltan']) is naoqi_falta:
+            if ultimo and ultimo['ok'] is ok and ultimo['faltan'] == falta:
                 return ultimo
             time.sleep(0.1)
         return None
 
     fallos = []
     try:
-        pasos = [('vivo', True, False, 'arranque con NAOqi vivo'),
-                 ('cero', False, True, 'NAOqi caído (get_volume devuelve 0)'),
-                 ('vivo', True, False, 'NAOqi vuelve'),
-                 ('colgado', False, True, 'NAOqi colgado (get_volume sin respuesta)'),
-                 ('vivo', True, False, 'NAOqi vuelve después de colgarse')]
-        for estado, ok, falta, nombre in pasos:
-            nq.naoqi = estado
+        js = ['/nao/joint_states']
+        pasos = [('vivo', False, True, [], 'arranque con NAOqi vivo'),
+                 ('cero', False, False, ['NAOqi'], 'NAOqi caído (get_volume devuelve 0)'),
+                 ('vivo', False, True, [], 'NAOqi vuelve'),
+                 ('colgado', False, False, ['NAOqi'], 'NAOqi colgado (get_volume sin respuesta)'),
+                 ('vivo', False, True, [], 'NAOqi vuelve después de colgarse'),
+                 ('vivo', True, False, js, 'driver mudo (joint_states no llega)'),
+                 ('vivo', False, True, [], 'driver relanzado: joint_states vuelve')]
+        for estado, mudo, ok, falta, nombre in pasos:
+            nq.naoqi, nq.driver_mudo = estado, mudo
             # Colgado: cada llamada tarda 3 s en soltar (más que el plazo de la sonda).
             res = esperar(ok, falta, plazo=25.0)
             if res is None:
