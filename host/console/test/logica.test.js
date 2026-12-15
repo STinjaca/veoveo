@@ -324,6 +324,17 @@ test('reconexión: el tallerista lee que el robot se reconecta; el operador, si 
   assert.match(revisar[0].texto, /No vuelve hace 61 s: revisa la red del robot/);
 });
 
+test('reconexión: el driver mudo se lee como la cabeza que no obedece', () => {
+  const robot = { ok: false, faltan: ['/nao/joint_states'], detalle: 'x' };
+  const a = L.alertasSistema(estado({ robot, robot_caido_s: 12 }), null, CONECTADO);
+  assert.equal(a[0].texto, 'Robot: la cabeza no obedece (el driver se relanza solo). '
+    + 'Reconectando: el juego sigue solo cuando vuelva.');
+  const ambos = { ok: false, faltan: ['NAOqi', '/nao/joint_states', '/nao/set_leds'], detalle: 'x' };
+  assert.equal(L.alertasSistema(estado({ robot: ambos }), null, CONECTADO)[0].texto,
+    'Robot: NAOqi no responde; la cabeza no obedece (el driver se relanza solo); '
+    + 'falta /nao/set_leds. Relanza make bringup.');
+});
+
 test('disyuntor abierto: aviso de que el juego usa el respaldo sin esperar', () => {
   const a = L.alertasSistema(estado({ llm: { abierto: true, desde_s: 12.4, error: 'timeout' } }),
     null, CONECTADO);

@@ -287,14 +287,20 @@
     if (st && st.robot && st.robot.ok === false) {
       // 'NAOqi' en faltan: la sonda del renderer no obtuvo respuesta de NAOqi (corte de
       // red: los nodos de SinfonIA siguen vivos, pero su sesión con el robot no).
+      // '<ns>/joint_states': el driver quedó vivo y mudo tras un corte; el guardián del
+      // bringup lo relanza (unos 35 s).
       const todas = st.robot.faltan || [];
       const naoqi = todas.includes('NAOqi');
-      const faltan = todas.filter((f) => f !== 'NAOqi').join(', ');
+      const cabeza = todas.some((f) => f.endsWith('/joint_states'));
+      const faltan = todas.filter((f) => f !== 'NAOqi' && !f.endsWith('/joint_states')).join(', ');
       const partes = [];
       if (naoqi) {
         partes.push('NAOqi no responde');
       }
-      if (faltan || !naoqi) {
+      if (cabeza) {
+        partes.push('la cabeza no obedece (el driver se relanza solo)');
+      }
+      if (faltan || (!naoqi && !cabeza)) {
         partes.push(`falta ${faltan || 'interfaces de /nao'}`);
       }
       // robot_caido_s: falta algo que pausa la sesión (robot.pausar_si_falta); el juego

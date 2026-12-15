@@ -162,9 +162,10 @@ class FsmConfig:
     pausa_tras_planes_sin_voz: int = 0  # N planes seguidos con say fallido: pausa (0 = nunca)
     # Reconexión con el robot (/veoveo/robot): qué falta pausa la sesión, cuánto tiempo
     # estable antes de reanudar sola y a los cuántos segundos se le pide ayuda al operador.
-    robot_pausar_si_falta: list = field(default_factory=lambda: ['NAOqi', '/nao/say'])
+    robot_pausar_si_falta: list = field(
+        default_factory=lambda: ['NAOqi', '/nao/say', '/nao/joint_states'])
     robot_reanudar_tras_s: float = 3.0
-    robot_avisar_tras_s: float = 60.0
+    robot_avisar_tras_s: float = 90.0
     objetos: list = field(default_factory=list)   # los que hay hoy (session.yaml); vacío = todos
 
     def __post_init__(self):
@@ -736,8 +737,9 @@ class SessionFSM:
     # [lp:reconexion]
     def robot_salud(self, estado: dict) -> list:
         """/veoveo/robot del renderer. Si falta algo de `robot_pausar_si_falta` (NAOqi no
-        responde o no hay voz), la sesión se pausa sola; cuando vuelve, `tick` la reanuda
-        después de `robot_reanudar_tras_s` estable. Lo demás (LEDs, cabeza) solo alerta."""
+        responde, no hay voz o el driver no publica), la sesión se pausa sola; cuando vuelve,
+        `tick` la reanuda después de `robot_reanudar_tras_s` estable. Lo demás (LEDs,
+        gestos) solo alerta."""
         criticos = [f for f in (estado.get('faltan') or [])
                     if f in self.cfg.robot_pausar_si_falta]
         if not criticos:

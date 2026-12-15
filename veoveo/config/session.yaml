@@ -55,11 +55,13 @@ robot:
   # Reconexión (/veoveo/robot del renderer): si falta algo de esta lista, el juego se pausa
   # solo ("Reconectando con el robot") y, cuando vuelve y se mantiene `reanudar_tras_s`,
   # se reanuda solo: el robot avisa que volvió y repite la frase que se perdió. Lo que
-  # falte fuera de la lista (LEDs, cabeza, gestos) solo alerta. Si no vuelve en
-  # `avisar_tras_s`, se le pide al operador revisar la red y el bringup.
-  pausar_si_falta: [NAOqi, /nao/say]
+  # falte fuera de la lista (LEDs, gestos) solo alerta. /nao/joint_states falta cuando el
+  # driver quedó mudo tras un corte: la cabeza no obedece hasta que el guardián del
+  # bringup lo relanza (~35 s). Si no vuelve en `avisar_tras_s` (corte + relanzamiento
+  # suman ~70 s), se le pide al operador revisar la red y el bringup.
+  pausar_si_falta: [NAOqi, /nao/say, /nao/joint_states]
   reanudar_tras_s: 3
-  avisar_tras_s: 60
+  avisar_tras_s: 90
 juez:
   similitud_umbral: 0.8     # Levenshtein normalizado; valor inicial, se calibra en el piloto
   llm_timeout_s: 2          # sin respuesta: veredicto determinista marcado para revisión

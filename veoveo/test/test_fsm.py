@@ -1369,13 +1369,34 @@ def test_si_el_operador_pausa_toma_el_control(catalogo_real):
     assert not m.pausado and [p.tipo for p in of(eff, Plan)] == []
 
 
+def test_tras_el_corte_espera_al_driver_antes_de_reanudar(catalogo_real):
+    # Medido en Orion: la voz vuelve sola, el driver queda mudo hasta que el guardián
+    # del bringup lo relanza. Mientras la cabeza no obedezca, el juego sigue en pausa.
+    m, clock = make(catalogo_real)
+    hasta_escucha(m)
+    m.robot_salud(CAIDO)
+    clock.advance(30)
+    mudo = {'ok': False, 'faltan': ['/nao/joint_states'], 'detalle': 'driver mudo'}
+    assert m.robot_salud(mudo) == [] and m.pausado
+    clock.advance(10)
+    assert m.tick() == [] and m.pausado         # NAOqi responde, la cabeza todavía no
+    clock.advance(30)
+    m.robot_salud(BIEN)                         # el driver relanzado publica otra vez
+    clock.advance(3)
+    eff = m.tick()
+    assert not m.pausado and controles(eff) == [('resume', 'sistema', 'robot_volvio')]
+    assert not of(eff, Alerta)                  # 73 s caído: sin pedirle nada al operador
+
+
 def test_si_no_vuelve_pide_ayuda_una_vez(catalogo_real):
     m, clock = make(catalogo_real)
     hasta_escucha(m)
     m.robot_salud(CAIDO)
-    clock.advance(60)
+    clock.advance(89)
+    assert of(m.tick(), Alerta) == []           # corte + relanzar el driver: ~70 s
+    clock.advance(1)
     alerta, = of(m.tick(), Alerta)
-    assert 'hace 60 s' in alerta.mensaje and 'make bringup' in alerta.mensaje
+    assert 'hace 90 s' in alerta.mensaje and 'make bringup' in alerta.mensaje
     assert m.snapshot()['robot_revisar'] is True
     clock.advance(60)
     assert of(m.tick(), Alerta) == []
