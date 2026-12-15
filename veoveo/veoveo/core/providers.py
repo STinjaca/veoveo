@@ -16,11 +16,13 @@
 
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Optional
 
 import yaml
 
 from veoveo.core.catalog import Catalog, load_catalog
 from veoveo.core.clue_llm import ClueLLM, MockClueLLM
+from veoveo.core.disyuntor import ConfigDisyuntor, Disyuntor
 from veoveo.core.frases import BancoFrases, load_banco
 from veoveo.core.judge_llm import JudgeLLM, MockJudgeLLM
 from veoveo.core.prompts import load_prompts
@@ -43,6 +45,9 @@ class Providers:
     vision: VisionProvider
     judge_llm: JudgeLLM
     clue_llm: ClueLLM
+    # Con genai u openai: el del cliente compartido (core/disyuntor.py). El nodo le
+    # pone `al_cambiar` para avisar al operador. None con mock.
+    disyuntor: Optional[Disyuntor] = None
 
 
 def load_session(path) -> dict:
@@ -141,6 +146,16 @@ def _make_genai(session: dict, config_dir: Path, transporte=None,
                                     respaldos=respaldos_de(session))
     except GenaiError as e:
         raise ProviderError(f'provider {nombre}: {e}') from None
+    try:
+        cfg_d = ConfigDisyuntor.desde_dict((session.get('modelos') or {}).get('disyuntor'))
+    except (TypeError, ValueError) as e:
+        raise ProviderError(str(e)) from None
+    modelo_sonda, razon_sonda = modelos['juez']
+    disyuntor = None
+    if cfg_d.fallas:
+        disyuntor = Disyuntor(
+            cfg_d, sondear=lambda: cliente.preflight(modelo_sonda, razon_sonda, sonda=True)[0])
+        cliente.disyuntor = disyuntor
     vision = GenaiVisionProvider(cliente, modelos['vision'][0], prompts['deteccion'],
                                  modelos['pista1'][0], prompts['pista1'],
                                  razonamiento_deteccion=modelos['vision'][1],
@@ -151,5 +166,5 @@ def _make_genai(session: dict, config_dir: Path, transporte=None,
                          razonamiento=modelos['juez'][1])
     clue = GenaiClueLLM(cliente, modelos['pista2'][0], prompts['pista2'],
                         razonamiento=modelos['pista2'][1])
-    return Providers(nombre, vision, juez, clue)
+    return Providers(nombre, vision, juez, clue, disyuntor)
 # [/lp]

@@ -184,6 +184,21 @@ MIN_INTENTO_S = 0.3       # no vale la pena un intento con menos tiempo que esto
 ESPERA_S = 0.1            # pausa antes de reintentar
 
 
+# Fallas que dicen que no hay conexión útil con el servicio: cuentan para el disyuntor.
+# Un error sin código (conexión rechazada, DNS, socket) también. Los demás 4xx son de
+# configuración (modelo, credencial, petición): no dicen nada de la red.
+DE_CONEXION = SATURACION + (CUOTA, 'timeout')
+
+
+class _FallaConexion(Exception):
+    """Interna de ClienteGemini: una GenaiError que además cuenta para el disyuntor."""
+
+    def __init__(self, mensaje: str, detalle):
+        super().__init__(mensaje)
+        self.mensaje = mensaje
+        self.detalle = str(detalle)
+
+
 def codigo_error(e: Exception):
     """503/504 de la API, 'timeout' si venció el plazo del cliente, o None."""
     codigo = getattr(e, 'code', None)
@@ -218,6 +233,9 @@ class ClienteGemini:
         # Un intento que venció sigue en su hilo hasta que la API responda (máximo
         # MIN_SERVIDOR_MS); el llamador ya siguió con el respaldo.
         self._pool = ThreadPoolExecutor(max_workers=8, thread_name_prefix='gemini')
+        # core/disyuntor.py: sin conexión, las llamadas fallan sin esperar el plazo.
+        # Lo pone la fábrica de proveedores (modelos.disyuntor); None = sin disyuntor.
+        self.disyuntor = None
 
     @property
     def transporte(self):
@@ -233,7 +251,7 @@ class ClienteGemini:
     # [lp:reintentos]
     def json(self, modelo: str, partes: list, esquema: dict, temperatura: float = 0.0,
              razonamiento: Optional[str] = None, registro: Optional[list] = None,
-             timeout_s: Optional[float] = None) -> tuple:
+             timeout_s: Optional[float] = None, sonda: bool = False) -> tuple:
         """(texto crudo, ms). Lanza GenaiError con el mensaje saneado.
 
         Un 503 o 504 se reintenta, pero todos los intentos caben en `timeout_s`
@@ -244,7 +262,29 @@ class ClienteGemini:
         reemplaza el plazo del cliente en esta llamada (la visión usa `vision.timeout_s`).
         Un 429 pasa al modelo de respaldo (`respaldos`), sin espera y en cadena, sin
         repetir modelos; `modelo_usado()` dice cuál respondió.
+        Con el disyuntor abierto falla de inmediato, salvo la sonda (`sonda=True`).
         """
+        d = self.disyuntor
+        if d is not None and not sonda and not d.permitir():
+            raise GenaiError('sin conexión con el LLM: disyuntor abierto, '
+                             'se prueba solo en segundo plano')
+        try:
+            crudo_ms = self._json(modelo, partes, esquema, temperatura, razonamiento,
+                                  registro, timeout_s)
+        except _FallaConexion as e:
+            if d is not None:
+                d.falla(e.detalle)
+            raise GenaiError(e.mensaje) from None
+        except GenaiError:
+            if d is not None:
+                d.exito()          # respondió (bloqueada o vacía): hay conexión
+            raise
+        if d is not None:
+            d.exito()
+        return crudo_ms
+
+    def _json(self, modelo, partes, esquema, temperatura, razonamiento, registro,
+              timeout_s) -> tuple:
         plazo = self.timeout_s if timeout_s is None else float(timeout_s)
         t0 = self.reloj()
         fin = t0 + plazo
@@ -269,8 +309,8 @@ class ClienteGemini:
                 if registro is not None:
                     registro.append({'codigo': 'timeout',
                                      'ms': round((self.reloj() - ti) * 1000, 1), 'modelo': modelo})
-                raise GenaiError(f'sin respuesta en {plazo} s ({intentos} intento'
-                                 f'{"s" if intentos > 1 else ""})') from None
+                raise _FallaConexion(f'sin respuesta en {plazo} s ({intentos} intento'
+                                     f'{"s" if intentos > 1 else ""})', 'timeout') from None
             except Exception as e:  # noqa: BLE001 — el llamador decide el respaldo (RNF3)
                 codigo = codigo_error(e)
                 if registro is not None:
@@ -288,22 +328,26 @@ class ClienteGemini:
                     continue
                 ms = round((self.reloj() - t0) * 1000)
                 # `from None`: la causa original podría traer cabeceras de la petición.
-                raise GenaiError(sanear(f'{type(e).__name__}: {e} ({intentos} intento'
-                                        f'{"s" if intentos > 1 else ""} en {ms} ms)',
-                                        self.env)) from None
+                mensaje = sanear(f'{type(e).__name__}: {e} ({intentos} intento'
+                                 f'{"s" if intentos > 1 else ""} en {ms} ms)', self.env)
+                if codigo in DE_CONEXION or codigo is None:
+                    raise _FallaConexion(mensaje, codigo or type(e).__name__) from None
+                raise GenaiError(mensaje) from None
     # [/lp]
 
     def modelo_usado(self) -> Optional[str]:
         """El modelo que respondió la última llamada exitosa de este hilo."""
         return getattr(self._local, 'modelo', None)
 
-    def preflight(self, modelo: str, razonamiento: Optional[str] = None) -> tuple:
-        """Llamada real mínima con el modelo de un servicio: (ok, detalle)."""
+    def preflight(self, modelo: str, razonamiento: Optional[str] = None,
+                  sonda: bool = False) -> tuple:
+        """Llamada real mínima con el modelo de un servicio: (ok, detalle). Con `sonda`,
+        es la prueba del disyuntor: sale aunque esté abierto."""
         esquema = {'type': 'object', 'properties': {'ok': {'type': 'boolean'}},
                    'required': ['ok']}
         try:
             crudo, ms = self.json(modelo, ['Responde solo JSON {"ok": true}.'], esquema,
-                                  0.0, razonamiento)
+                                  0.0, razonamiento, sonda=sonda)
             ok = json.loads(crudo).get('ok') is True
             return ok, f'{modelo} ({self.backend}) en {ms:.0f} ms' if ok else \
                 f'{modelo}: respuesta inesperada {sanear(crudo, self.env)!r}'
